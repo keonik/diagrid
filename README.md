@@ -72,9 +72,9 @@ The layout is usually less tangled as well. On 8 real schemas it has fewer edge 
 
 ## Limits
 
-- The Mermaid parser covers what `prisma-erd-generator` emits and most ER syntax, not all of it: 167 of Mermaid's 239 ER test fixtures parse. Subgraphs, aliases and a few cardinality spellings are not supported.
+- The Mermaid parser handles what `prisma-erd-generator` emits plus aliases, word cardinalities (`zero or more`, `optionally to`), inline blocks and subgraphs (drawn ungrouped): 235 of Mermaid's 239 ER test fixtures parse. Not supported: the `u` cardinality, operators with no spaces around them, and one fixture of exotic punctuation. Styles and `classDef` are ignored.
 - No PDF, `themeVariables` or `mermaidConfig`.
-- The layout ignores edge direction, so it is not a layered top-down layout. Labels can still crowd a table when two tables sit close together.
+- The layout ignores edge direction, so it is not a layered top-down layout. On diagrams up to 60 relations the layout leaves room for each relation's label; bigger ones do not, so labels there can sit on a table's edge.
 - Tested on macOS locally; CI builds and smoke-tests Linux and Windows.
 
 ## Development

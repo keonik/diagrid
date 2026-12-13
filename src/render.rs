@@ -317,8 +317,13 @@ fn marker(out: &mut String, c: Card, p: P, u: P, t: &Theme) {
 
 /// the point halfway along a polyline
 fn along(pts: &[P]) -> P {
+    along_at(pts, 0.5)
+}
+
+/// the point `frac` (0..1) of the way along a polyline
+fn along_at(pts: &[P], frac: f32) -> P {
     let total: f32 = pts.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum();
-    let mut left = total / 2.0;
+    let mut left = total * frac;
     for w in pts.windows(2) {
         let l = ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt();
         if left <= l && l > 0.0 {
@@ -420,11 +425,9 @@ pub fn svg(s: &Scene, m: &Metrics, meta: &str) -> String {
         let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"1.5\"/></g>", b.size.w, b.size.h);
     }
     // labels last, so no table hides one
-    for (k, (e, r)) in s.edges.iter().zip(&s.model.rels).enumerate() {
-        if r.label.is_empty() {
-            continue;
-        }
-        let mid = if e.pts.len() == 4 && e.pts[0].0 == e.pts[3].0 { (e.pts[1].0 + 24.0, e.pts[1].1) } else { along(&e.pts) };
+    let spots = label_spots(s, m);
+    for (k, (_, r)) in s.edges.iter().zip(&s.model.rels).enumerate() {
+        let Some(mid) = spots[k] else { continue };
         let _ = write!(o, "<g class=\"label\" data-for=\"r{k}\">");
         let tw = m.width(&r.label, FONT - 2.0) + 10.0;
         let _ = write!(o, "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"17\" rx=\"4\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1\"/>", mid.0 - tw / 2.0, mid.1 - 8.5, tw, t.label_bg, t.line);
@@ -434,4 +437,48 @@ pub fn svg(s: &Scene, m: &Metrics, meta: &str) -> String {
 
     o.push_str("</svg>");
     o
+}
+
+fn overlap(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> f32 {
+    let w = (a.2.min(b.2) - a.0.max(b.0)).max(0.0);
+    let h = (a.3.min(b.3) - a.1.max(b.1)).max(0.0);
+    w * h
+}
+
+/// Where each relation's label pill is centred. A pill on the middle of a short edge
+/// lands on the tables' text, so try other points along the edge and keep the one that
+/// covers the least of any table or earlier label (ties keep the middle).
+pub(crate) fn label_spots(s: &Scene, m: &Metrics) -> Vec<Option<P>> {
+    let tables: Vec<_> = (0..s.boxes.len()).map(|i| (s.pos[i].0, s.pos[i].1, s.pos[i].0 + s.boxes[i].size.w, s.pos[i].1 + s.boxes[i].size.h)).collect();
+    let mut placed: Vec<(f32, f32, f32, f32)> = vec![];
+    let mut out = vec![None; s.edges.len()];
+    for (k, (e, r)) in s.edges.iter().zip(&s.model.rels).enumerate() {
+        if r.label.is_empty() {
+            continue;
+        }
+        let (tw, th) = (m.width(&r.label, FONT - 2.0) + 10.0, 17.0);
+        let pill = |c: P| (c.0 - tw / 2.0, c.1 - th / 2.0, c.0 + tw / 2.0, c.1 + th / 2.0);
+        if e.pts.len() == 4 && e.pts[0].0 == e.pts[3].0 {
+            let c = (e.pts[1].0 + 24.0, e.pts[1].1); // self-relation: beside the loop
+            placed.push(pill(c));
+            out[k] = Some(c);
+            continue;
+        }
+        let mut best: Option<(f32, P)> = None;
+        for (i, f) in [0.5f32, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78].into_iter().enumerate() {
+            let c = along_at(&e.pts, f);
+            let rect = pill(c);
+            let cost = tables.iter().map(|t| overlap(rect, *t)).sum::<f32>() + 2.0 * placed.iter().map(|p| overlap(rect, *p)).sum::<f32>() + i as f32;
+            if best.map_or(true, |b| cost < b.0) {
+                best = Some((cost, c));
+            }
+            if cost < 1.0 {
+                break;
+            }
+        }
+        let c = best.map(|b| b.1).unwrap_or_else(|| along(&e.pts));
+        placed.push(pill(c));
+        out[k] = Some(c);
+    }
+    out
 }

@@ -271,3 +271,10 @@ SVG, ms (peak memory: erd-rs 3–5 MB, v13 81–123 MB, mmdc 657–1069 MB):
 Default mode got 2–3× faster from two changes that leave the layouts byte-identical: the restarts run on separate threads (so the gain depends on core count; this machine has 16), and the stress loop uses precomputed weights. PNG (`--fast`) is 197–744 ms against v13's 574–1407 ms and mmdc's 705–1965 ms; it is dominated by rasterising and PNG encoding. `--scale N` sets the PNG zoom (default 2).
 
 Tried and rejected: an x-sweep for the overlap push (cal.com crossings doubled), and fast PNG compression (1.5× quicker, 3× bigger files).
+
+
+## 2026-12-13: labels and syntax coverage
+
+- **Syntax:** the parser went from 167 to 235 of the 239 Mermaid ER fixtures: `id[alias]` entities, bare entity names, one-line blocks, `subgraph`/`end` (entities drawn ungrouped), word cardinalities, `1--1`, `1.-1`, and `:::class` suffixes.
+- **Labels:** the label pill used to sit on the middle of the line between two tables, which for close tables covers their text. The layout now reserves horizontal room for the label between related tables, and the label picks the least-covered point along its line. That room made cal.com 3x slower and trigger.dev's crossings 1045 to 1619, so it applies only up to 60 relations.
+- **Not built:** an automatic `--fast` switch. With threaded restarts the default mode already beats the Node Mermaid 13 path on all 8 schemas on a 16-core machine, so there was no gap left to close; on a machine with few cores that may differ.

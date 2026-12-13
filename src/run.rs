@@ -3,6 +3,8 @@
 use crate::{check, layout, layout_io, parse::Model, render, text};
 use std::time::Instant;
 
+/// diagrams with more relations than this do not reserve room for labels
+const LABEL_ROOM_MAX_RELS: usize = 60;
 const FONT_DATA: &[u8] = include_bytes!("../assets/Arimo.ttf");
 
 #[derive(Default)]
@@ -47,7 +49,16 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
     let mut pos = if !model.entities.is_empty() && pinned.len() == model.entities.len() {
         vec![(0.0, 0.0); model.entities.len()]
     } else {
-        layout::layout(&sizes, &edges, &layout::Params { fast: job.fast, ..Default::default() })
+        {
+            // A relation's label needs room between its two tables. On big schemas that extra room
+            // costs speed and adds crossings (cal.com: 3x slower), so it is for small diagrams only.
+            let mut extra = std::collections::HashMap::new();
+            for r in model.rels.iter().filter(|r| model.rels.len() <= LABEL_ROOM_MAX_RELS && !r.label.is_empty() && r.a != r.b) {
+                let e = extra.entry((r.a.min(r.b), r.a.max(r.b))).or_insert(0.0f32);
+                *e = e.max(metrics.width(&r.label, render::FONT - 2.0) + 18.0);
+            }
+            layout::layout(&sizes, &edges, &layout::Params { fast: job.fast, pair_extra: std::sync::Arc::new(extra), ..Default::default() })
+        }
     };
     for (&i, &p) in &pinned {
         pos[i] = p;
