@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Cold-process benchmark: mmdc (Chromium) vs Mermaid v13 + resvg (Node) vs erd-rs, same schemas, same machine.
+"""Cold-process benchmark: mmdc (Chromium) vs Mermaid v13 + resvg (Node) vs diagrid, same schemas, same machine.
 Each run is a fresh process. Wall time is the median of N runs. Peak memory: /usr/bin/time -l for the single-process
 tools; for mmdc the sum of RSS over the whole process tree, sampled every 20 ms (a lower bound: short-lived children can be missed)."""
 import subprocess, time, json, os, sys, statistics, re, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOME = ROOT
-SCH = f'{ROOT}/schemas'; BENCH = os.environ.get('V13_BENCH', f'{ROOT}/../erd-render-bench'); ERD = f'{ROOT}/target/release/erd'
+SCH = f'{ROOT}/schemas'; BENCH = os.environ.get('V13_BENCH', f'{ROOT}/../erd-render-bench'); ERD = f'{ROOT}/target/release/diagrid'
 OUT = tempfile.mkdtemp(prefix='erdbench-')
 NAMES = sys.argv[1].split(',') if len(sys.argv) > 1 else ['hoppscotch', 'dub', 'rallly', 'documenso', 'papermark', 'calcom', 'formbricks', 'triggerdev']
 REPS = {'erd': 7, 'erdfast': 7, 'v13': 5, 'mmdc': 3}

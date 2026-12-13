@@ -3,7 +3,7 @@
 import json, subprocess, sys
 MMD, LAYOUT = sys.argv[1], sys.argv[2]
 def run(layout_path, out='out/rt/demo.svg'):
-    r = subprocess.run(['./target/release/erd', MMD, '-o', out, '--layout', layout_path, '--check'], capture_output=True, text=True)
+    r = subprocess.run(['./target/release/diagrid', MMD, '-o', out, '--layout', layout_path, '--check'], capture_output=True, text=True)
     t = r.stdout; return json.loads(t[t.index('{'):t.rindex('}') + 1]), r.stderr
 d = json.load(open(LAYOUT)); by = {e['id']: e for e in d['entities']}
 # 1. vandalise: drag three tables onto the biggest one

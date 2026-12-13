@@ -1,27 +1,27 @@
-# erd-rs
+# diagrid
 
-Entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, in a single 3 MB binary. No Node, no Puppeteer, no Chromium.
+A small, fast diagram engine in a single 3 MB binary. No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, default theme](docs/images/shop-default.png)
 
 ```sh
-erd schema.mmd -o ERD.svg          # also .png and .excalidraw
+diagrid schema.mmd -o ERD.svg          # also .png and .excalidraw
 ```
 
 It exists because the usual path to a rendered Mermaid diagram is a headless browser: about 450 MB of packages plus about 600 MB of Chromium, 0.7 to 2.3 s per diagram and 650 MB to 1 GB of memory. This does the same job in 4 to 135 ms and 3 to 5 MB for SVG.
 
 ## Install
 
-Prebuilt binaries for Linux, macOS and Windows are attached to each [release](https://github.com/keonik/erd-rs/releases). Or build from source:
+Prebuilt binaries for Linux, macOS and Windows are attached to each [release](https://github.com/keonik/diagrid/releases). Or build from source:
 
 ```sh
-cargo install --git https://github.com/keonik/erd-rs
+cargo install --git https://github.com/keonik/diagrid
 ```
 
 ## Use
 
 ```sh
-erd <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw> [options]
+diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw> [options]
 ```
 
 | option | |
@@ -35,11 +35,11 @@ erd <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw> [options]
 
 ### As a Prisma generator
 
-`erd` with no arguments speaks the Prisma generator protocol, so it reads your datamodel directly with no `.mmd` step:
+`diagrid` with no arguments speaks the Prisma generator protocol, so it reads your datamodel directly with no `.mmd` step:
 
 ```prisma
-generator erd {
-  provider = "/path/to/erd"
+generator diagrid {
+  provider = "/path/to/diagrid"
   output   = "../docs/ERD.svg"   // .svg, .png or .excalidraw
   theme    = "dark"
 }
@@ -53,13 +53,13 @@ Every SVG carries its own layout: `data-*` attributes on each table and relation
 
 ### Not just tables
 
-`erd graph.json -o graph.svg` draws any boxes-and-arrows graph. See [docs/NOTES.md](docs/NOTES.md#generic-box-and-edge-input) for the format.
+`diagrid graph.json -o graph.svg` draws any boxes-and-arrows graph. See [docs/NOTES.md](docs/NOTES.md#generic-box-and-edge-input) for the format.
 
 ## How it compares
 
 Cold process, one run per invocation, macOS arm64 (16 cores), SVG, median. Schemas are real open-source Prisma schemas; peak memory in brackets.
 
-| schema | entities | mmdc (Chromium) | Mermaid 13 + resvg (Node) | erd |
+| schema | entities | mmdc (Chromium) | Mermaid 13 + resvg (Node) | diagrid |
 |---|---|---|---|---|
 | hoppscotch | 27 | 684 ms (657 MB) | 93 ms (81 MB) | 8 ms (3 MB) |
 | rallly | 62 | 987 ms | 99 ms | 16 ms |

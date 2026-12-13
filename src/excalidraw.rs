@@ -207,7 +207,7 @@ pub fn write(s: &Scene, metrics: &Metrics) -> String {
     serde_json::to_string_pretty(&json!({
         "type": "excalidraw",
         "version": 2,
-        "source": "erd-rs",
+        "source": "diagrid",
         "elements": els,
         "appState": {"viewBackgroundColor": t.bg, "gridSize": null},
         "files": {}
@@ -239,7 +239,7 @@ pub fn read(text: &str, model: &Model) -> Result<(HashMap<usize, (f32, f32)>, Ve
         }
     }
     if !seen_any {
-        return Err("no tables found in that .excalidraw file (was it written by erd?)".into());
+        return Err("no tables found in that .excalidraw file (was it written by diagrid?)".into());
     }
     Ok((pinned, unknown))
 }

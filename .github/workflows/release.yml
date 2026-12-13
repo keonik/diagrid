@@ -25,13 +25,13 @@ jobs:
         run: |
           mkdir dist
           EXT=""; [ "${{ matrix.os }}" = "windows-latest" ] && EXT=".exe"
-          cp target/${{ matrix.target }}/release/erd$EXT dist/
+          cp target/${{ matrix.target }}/release/diagrid$EXT dist/
           cp LICENSE README.md dist/
-          cd dist && tar czf ../erd-${{ github.ref_name }}-${{ matrix.name }}.tar.gz *
+          cd dist && tar czf ../diagrid-${{ github.ref_name }}-${{ matrix.name }}.tar.gz *
       - uses: actions/upload-artifact@v4
         with:
-          name: erd-${{ matrix.name }}
-          path: erd-*.tar.gz
+          name: diagrid-${{ matrix.name }}
+          path: diagrid-*.tar.gz
   publish:
     needs: build
     runs-on: ubuntu-latest

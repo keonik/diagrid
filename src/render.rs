@@ -368,7 +368,7 @@ pub fn svg(s: &Scene, m: &Metrics, meta: &str) -> String {
     let (w, h) = (x1 - x0, y1 - y0);
     let mut o = String::with_capacity(1 << 20);
     let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{:.0} {:.0} {:.0} {:.0}\" width=\"{:.0}\" height=\"{:.0}\" font-family=\"Arimo\" font-size=\"{}\">", x0, y0, w, h, w, h, FONT);
-    // the whole layout, machine-readable, so this SVG can be fed back to `erd --layout`
+    // the whole layout, machine-readable, so this SVG can be fed back to `diagrid --layout`
     let _ = write!(o, "<metadata id=\"erd-layout\"><![CDATA[{}]]></metadata>", meta);
     let _ = write!(o, "<rect x=\"{:.0}\" y=\"{:.0}\" width=\"{:.0}\" height=\"{:.0}\" fill=\"{}\"/>", x0, y0, w, h, t.bg);
 

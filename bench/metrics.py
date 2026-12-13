@@ -3,7 +3,7 @@
 import json, re, sys, math, itertools
 
 def from_json(path):
-    """the erd-layout format written by `erd --json` (also embedded in its SVGs)"""
+    """the erd-layout format written by `diagrid --json` (also embedded in its SVGs)"""
     d = json.load(open(path))
     boxes = [(e['id'], e['x'], e['y'], e['w'], e['h']) for e in d['entities']]
     edges = [(r['from'], r['to'], [tuple(p) for p in r['route']]) for r in d['relations']]

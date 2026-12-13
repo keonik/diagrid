@@ -119,7 +119,7 @@ pub fn read(path: &str, model: &Model) -> Result<(HashMap<usize, (f32, f32)>, Ve
         return crate::excalidraw::read(&text, model);
     }
     let json = if path.ends_with(".svg") {
-        let start = text.find("<metadata id=\"erd-layout\"><![CDATA[").ok_or("no erd-layout metadata in that SVG (was it written by erd?)")? + "<metadata id=\"erd-layout\"><![CDATA[".len();
+        let start = text.find("<metadata id=\"erd-layout\"><![CDATA[").ok_or("no erd-layout metadata in that SVG (was it written by diagrid?)")? + "<metadata id=\"erd-layout\"><![CDATA[".len();
         let end = text[start..].find("]]>").ok_or("unterminated erd-layout metadata")? + start;
         text[start..end].to_string()
     } else {
