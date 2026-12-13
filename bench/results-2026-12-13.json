@@ -1,0 +1,386 @@
+{
+ "hoppscotch/svg/erd": {
+  "ms": 25.8,
+  "min_ms": 24.7,
+  "mb": 3,
+  "bytes": 71954
+ },
+ "hoppscotch/svg/erdfast": {
+  "ms": 6.0,
+  "min_ms": 5.7,
+  "mb": 3,
+  "bytes": 72067
+ },
+ "hoppscotch/svg/v13": {
+  "ms": 93.2,
+  "min_ms": 89.5,
+  "mb": 81,
+  "bytes": 108466
+ },
+ "hoppscotch/svg/mmdc": {
+  "ms": 684.2,
+  "min_ms": 667.5,
+  "mb": 657,
+  "bytes": 553043
+ },
+ "hoppscotch/png/erd": {
+  "ms": 200.8,
+  "min_ms": 199.7,
+  "mb": 183,
+  "bytes": 779089
+ },
+ "hoppscotch/png/erdfast": {
+  "ms": 198.3,
+  "min_ms": 195.7,
+  "mb": 205,
+  "bytes": 800789
+ },
+ "hoppscotch/png/v13": {
+  "ms": 574.1,
+  "min_ms": 555.4,
+  "mb": 483,
+  "bytes": 1659718
+ },
+ "hoppscotch/png/mmdc": {
+  "ms": 705.0,
+  "min_ms": 691.4,
+  "mb": 684,
+  "bytes": 175455
+ },
+ "dub/svg/erd": {
+  "ms": 100.1,
+  "min_ms": 95.8,
+  "mb": 3,
+  "bytes": 164261
+ },
+ "dub/svg/erdfast": {
+  "ms": 10.9,
+  "min_ms": 10.4,
+  "mb": 3,
+  "bytes": 164906
+ },
+ "dub/svg/v13": {
+  "ms": 93.0,
+  "min_ms": 92.6,
+  "mb": 89,
+  "bytes": 251076
+ },
+ "dub/svg/mmdc": {
+  "ms": 901.5,
+  "min_ms": 894.3,
+  "mb": 726,
+  "bytes": 1248522
+ },
+ "dub/png/erd": {
+  "ms": 450.5,
+  "min_ms": 446.0,
+  "mb": 305,
+  "bytes": 1853218
+ },
+ "dub/png/erdfast": {
+  "ms": 371.8,
+  "min_ms": 369.0,
+  "mb": 322,
+  "bytes": 1870418
+ },
+ "dub/png/v13": {
+  "ms": 704.6,
+  "min_ms": 697.2,
+  "mb": 496,
+  "bytes": 2623892
+ },
+ "dub/png/mmdc": {
+  "ms": 883.8,
+  "min_ms": 859.7,
+  "mb": 768,
+  "bytes": 267930
+ },
+ "rallly/svg/erd": {
+  "ms": 36.3,
+  "min_ms": 36.1,
+  "mb": 3,
+  "bytes": 203071
+ },
+ "rallly/svg/erdfast": {
+  "ms": 13.0,
+  "min_ms": 12.9,
+  "mb": 3,
+  "bytes": 203663
+ },
+ "rallly/svg/v13": {
+  "ms": 98.9,
+  "min_ms": 98.6,
+  "mb": 96,
+  "bytes": 317873
+ },
+ "rallly/svg/mmdc": {
+  "ms": 987.3,
+  "min_ms": 979.6,
+  "mb": 759,
+  "bytes": 1563820
+ },
+ "rallly/png/erd": {
+  "ms": 482.0,
+  "min_ms": 472.4,
+  "mb": 404,
+  "bytes": 2146886
+ },
+ "rallly/png/erdfast": {
+  "ms": 471.1,
+  "min_ms": 468.5,
+  "mb": 404,
+  "bytes": 2310317
+ },
+ "rallly/png/v13": {
+  "ms": 758.8,
+  "min_ms": 750.5,
+  "mb": 502,
+  "bytes": 1527688
+ },
+ "rallly/png/mmdc": {
+  "ms": 975.1,
+  "min_ms": 958.4,
+  "mb": 818,
+  "bytes": 376156
+ },
+ "documenso/svg/erd": {
+  "ms": 75.3,
+  "min_ms": 74.8,
+  "mb": 3,
+  "bytes": 266538
+ },
+ "documenso/svg/erdfast": {
+  "ms": 24.1,
+  "min_ms": 24.0,
+  "mb": 3,
+  "bytes": 266388
+ },
+ "documenso/svg/v13": {
+  "ms": 105.0,
+  "min_ms": 104.1,
+  "mb": 101,
+  "bytes": 406356
+ },
+ "documenso/svg/mmdc": {
+  "ms": 1138.9,
+  "min_ms": 1124.5,
+  "mb": 812,
+  "bytes": 1995614
+ },
+ "documenso/png/erd": {
+  "ms": 600.1,
+  "min_ms": 589.5,
+  "mb": 409,
+  "bytes": 2916589
+ },
+ "documenso/png/erdfast": {
+  "ms": 519.7,
+  "min_ms": 512.6,
+  "mb": 410,
+  "bytes": 2615489
+ },
+ "documenso/png/v13": {
+  "ms": 854.3,
+  "min_ms": 847.6,
+  "mb": 513,
+  "bytes": 2748654
+ },
+ "documenso/png/mmdc": {
+  "ms": 1102.7,
+  "min_ms": 1082.0,
+  "mb": 851,
+  "bytes": 311636
+ },
+ "papermark/svg/erd": {
+  "ms": 122.5,
+  "min_ms": 122.0,
+  "mb": 4,
+  "bytes": 403374
+ },
+ "papermark/svg/erdfast": {
+  "ms": 36.9,
+  "min_ms": 36.7,
+  "mb": 4,
+  "bytes": 404812
+ },
+ "papermark/svg/v13": {
+  "ms": 114.2,
+  "min_ms": 113.0,
+  "mb": 114,
+  "bytes": 587192
+ },
+ "papermark/svg/mmdc": {
+  "ms": 1542.8,
+  "min_ms": 1539.6,
+  "mb": 870,
+  "bytes": 2693591
+ },
+ "papermark/png/erd": {
+  "ms": 671.1,
+  "min_ms": 663.4,
+  "mb": 413,
+  "bytes": 2995733
+ },
+ "papermark/png/erdfast": {
+  "ms": 585.2,
+  "min_ms": 576.8,
+  "mb": 416,
+  "bytes": 3278589
+ },
+ "papermark/png/v13": {
+  "ms": 1013.5,
+  "min_ms": 982.4,
+  "mb": 534,
+  "bytes": 3242252
+ },
+ "papermark/png/mmdc": {
+  "ms": 1395.2,
+  "min_ms": 1379.6,
+  "mb": 881,
+  "bytes": 281998
+ },
+ "calcom/svg/erd": {
+  "ms": 242.8,
+  "min_ms": 240.0,
+  "mb": 4,
+  "bytes": 535678
+ },
+ "calcom/svg/erdfast": {
+  "ms": 67.6,
+  "min_ms": 67.2,
+  "mb": 4,
+  "bytes": 538092
+ },
+ "calcom/svg/v13": {
+  "ms": 127.4,
+  "min_ms": 125.3,
+  "mb": 123,
+  "bytes": 809847
+ },
+ "calcom/svg/mmdc": {
+  "ms": 1923.4,
+  "min_ms": 1882.5,
+  "mb": 997,
+  "bytes": 3804762
+ },
+ "calcom/png/erd": {
+  "ms": 838.4,
+  "min_ms": 829.0,
+  "mb": 425,
+  "bytes": 3401664
+ },
+ "calcom/png/erdfast": {
+  "ms": 672.6,
+  "min_ms": 662.2,
+  "mb": 425,
+  "bytes": 3480146
+ },
+ "calcom/png/v13": {
+  "ms": 1220.3,
+  "min_ms": 1216.6,
+  "mb": 545,
+  "bytes": 3134259
+ },
+ "calcom/png/mmdc": {
+  "ms": 1705.7,
+  "min_ms": 1674.3,
+  "mb": 1042,
+  "bytes": 226642
+ },
+ "formbricks/svg/erd": {
+  "ms": 268.8,
+  "min_ms": 267.2,
+  "mb": 4,
+  "bytes": 484001
+ },
+ "formbricks/svg/erdfast": {
+  "ms": 77.9,
+  "min_ms": 77.2,
+  "mb": 4,
+  "bytes": 486567
+ },
+ "formbricks/svg/v13": {
+  "ms": 118.8,
+  "min_ms": 118.1,
+  "mb": 112,
+  "bytes": 690130
+ },
+ "formbricks/svg/mmdc": {
+  "ms": 1744.2,
+  "min_ms": 1742.4,
+  "mb": 913,
+  "bytes": 3275457
+ },
+ "formbricks/png/erd": {
+  "ms": 835.6,
+  "min_ms": 826.1,
+  "mb": 421,
+  "bytes": 3206606
+ },
+ "formbricks/png/erdfast": {
+  "ms": 648.3,
+  "min_ms": 637.1,
+  "mb": 421,
+  "bytes": 3172444
+ },
+ "formbricks/png/v13": {
+  "ms": 1067.6,
+  "min_ms": 1048.4,
+  "mb": 541,
+  "bytes": 2957625
+ },
+ "formbricks/png/mmdc": {
+  "ms": 1575.6,
+  "min_ms": 1504.2,
+  "mb": 951,
+  "bytes": 179231
+ },
+ "triggerdev/svg/erd": {
+  "ms": 335.9,
+  "min_ms": 322.9,
+  "mb": 5,
+  "bytes": 649861
+ },
+ "triggerdev/svg/erdfast": {
+  "ms": 95.6,
+  "min_ms": 93.1,
+  "mb": 4,
+  "bytes": 648518
+ },
+ "triggerdev/svg/v13": {
+  "ms": 145.2,
+  "min_ms": 138.7,
+  "mb": 123,
+  "bytes": 981214
+ },
+ "triggerdev/svg/mmdc": {
+  "ms": 2266.5,
+  "min_ms": 2218.6,
+  "mb": 1069,
+  "bytes": 4617816
+ },
+ "triggerdev/png/erd": {
+  "ms": 982.0,
+  "min_ms": 974.5,
+  "mb": 431,
+  "bytes": 3885894
+ },
+ "triggerdev/png/erdfast": {
+  "ms": 758.9,
+  "min_ms": 737.6,
+  "mb": 432,
+  "bytes": 3891135
+ },
+ "triggerdev/png/v13": {
+  "ms": 1406.6,
+  "min_ms": 1393.2,
+  "mb": 554,
+  "bytes": 3579880
+ },
+ "triggerdev/png/mmdc": {
+  "ms": 1965.1,
+  "min_ms": 1953.5,
+  "mb": 1100,
+  "bytes": 224934
+ }
+}

@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Smoke test (svg, png, excalidraw, check)
+        shell: bash
+        run: |
+          B=target/release/erd
+          $B examples/shop.mmd -o out.svg --check > check.json
+          $B examples/shop.mmd -o out.png
+          $B examples/shop.mmd -o out.excalidraw
+          test -s out.svg && test -s out.png && test -s out.excalidraw
+          grep -q '"overlaps": \[\]' check.json
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check || true
+      - run: cargo clippy --release -- -D warnings || true

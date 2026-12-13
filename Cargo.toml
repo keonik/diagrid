@@ -1,0 +1,27 @@
+[package]
+name = "erd-rs"
+version = "0.1.0"
+edition = "2024"
+description = "Small, fast entity-relationship diagrams from Prisma schemas or Mermaid erDiagram text. No browser."
+license = "MIT"
+repository = "https://github.com/keonik/erd-rs"
+readme = "README.md"
+keywords = ["erd", "prisma", "mermaid", "diagram", "svg"]
+categories = ["command-line-utilities", "visualization"]
+
+[[bin]]
+name = "erd"
+path = "src/main.rs"
+
+[dependencies]
+resvg = { version = "0.51.0", default-features = false, features = ["fontdb"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+ttf-parser = "0.25.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

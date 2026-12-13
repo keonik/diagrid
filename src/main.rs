@@ -1,0 +1,68 @@
+mod check;
+mod dmmf;
+mod excalidraw;
+mod generator;
+mod graph;
+mod layout;
+mod layout_io;
+mod parse;
+mod render;
+mod run;
+mod text;
+mod theme;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    // Prisma starts a generator with no arguments and talks JSON-RPC on stdio
+    if args.len() == 1 {
+        return generator::serve();
+    }
+    let mut job = run::Job::default();
+    let mut input = None;
+    let mut output = None;
+    let mut it = args.iter().skip(1);
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" => output = it.next().cloned(),
+            "--json" => job.json_out = it.next().cloned(),
+            "--layout" => job.layout_in = it.next().cloned(),
+            "--check" => job.do_check = true,
+            "--scale" => job.scale = it.next().and_then(|v| v.parse().ok()),
+            "--fast" => job.fast = true,
+            "--theme" => job.theme = it.next().cloned(),
+            _ => input = Some(a.clone()),
+        }
+    }
+    let (Some(input), Some(output)) = (input, output) else {
+        eprintln!("usage: erd <in.mmd> -o <out.svg|out.png> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme default|forest|dark|neutral]\n       erd            (no arguments: Prisma generator over JSON-RPC)");
+        std::process::exit(2);
+    };
+    job.output = output;
+    let src = if input == "-" {
+        std::io::read_to_string(std::io::stdin())
+    } else {
+        std::fs::read_to_string(&input)
+    }
+    .unwrap_or_else(|e| {
+        eprintln!("{input}: {e}");
+        std::process::exit(1)
+    });
+    // `.json` (or stdin starting with `{`) is the generic box-and-edge graph, anything else Mermaid erDiagram
+    let parsed = if input.ends_with(".json") || (input == "-" && src.trim_start().starts_with('{')) { graph::parse(&src) } else { parse::parse(&src) };
+    let model = parsed.unwrap_or_else(|e| {
+        eprintln!("parse error: {e}");
+        std::process::exit(1)
+    });
+    match run::run(&model, &job) {
+        Ok(done) => {
+            if let Some(r) = done.report {
+                println!("{r}");
+            }
+            eprintln!("{}", done.summary);
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}

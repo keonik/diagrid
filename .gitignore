@@ -1,0 +1,6 @@
+target/
+out/
+schemas/
+__pycache__/
+*.pyc
+.DS_Store

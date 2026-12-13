@@ -1,0 +1,141 @@
+//! The layout as data: what `--json` writes, what the SVG embeds in
+//! `<metadata id="erd-layout">`, and what `--layout` reads back.
+//!
+//! Only `entities[].id`, `x` and `y` are read back. Sizes come from the content
+//! and routes are always recomputed from positions, so editing a position is
+//! enough: nothing else has to be kept consistent by hand.
+use crate::parse::{Card, Model};
+use crate::render::Scene;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct LayoutDoc {
+    #[serde(default)]
+    pub format: String,
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub units: String,
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub canvas: Canvas,
+    pub entities: Vec<EntityPos>,
+    #[serde(default)]
+    pub relations: Vec<RelationOut>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct Canvas {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct EntityPos {
+    pub id: String,
+    /// top-left corner
+    pub x: f32,
+    pub y: f32,
+    #[serde(default)]
+    pub w: f32,
+    #[serde(default)]
+    pub h: f32,
+    #[serde(default)]
+    pub rows: usize,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct RelationOut {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub label: String,
+    pub from_cardinality: String,
+    pub to_cardinality: String,
+    pub dashed: bool,
+    /// where the line is drawn, box border to box border; recomputed, never read back
+    pub route: Vec<[f32; 2]>,
+}
+
+fn card(c: Card) -> &'static str {
+    match c {
+        Card::One => "one",
+        Card::ZeroOne => "zero-or-one",
+        Card::OneMany => "one-or-many",
+        Card::ZeroMany => "zero-or-many",
+        Card::None => "none",
+        Card::Arrow => "arrow",
+    }
+}
+
+fn r1(v: f32) -> f32 {
+    (v * 10.0).round() / 10.0
+}
+
+pub fn doc(s: &Scene) -> LayoutDoc {
+    let (x0, y0, x1, y1) = crate::render::bounds(s);
+    LayoutDoc {
+        format: "erd-layout".into(),
+        version: 1,
+        units: "px".into(),
+        origin: "top-left of each box; +x right, +y down; same coordinate space as the SVG viewBox".into(),
+        canvas: Canvas { x: r1(x0), y: r1(y0), w: r1(x1 - x0), h: r1(y1 - y0) },
+        entities: s
+            .model
+            .entities
+            .iter()
+            .enumerate()
+            .map(|(i, e)| EntityPos { id: e.name.clone(), x: r1(s.pos[i].0), y: r1(s.pos[i].1), w: r1(s.boxes[i].size.w), h: r1(s.boxes[i].size.h), rows: e.attrs.len() })
+            .collect(),
+        relations: s
+            .model
+            .rels
+            .iter()
+            .zip(s.edges)
+            .enumerate()
+            .map(|(k, (r, e))| RelationOut {
+                id: format!("r{k}"),
+                from: s.model.entities[r.a].name.clone(),
+                to: s.model.entities[r.b].name.clone(),
+                label: r.label.clone(),
+                from_cardinality: card(r.ca).into(),
+                to_cardinality: card(r.cb).into(),
+                dashed: r.dashed,
+                route: e.pts.iter().map(|p| [r1(p.0), r1(p.1)]).collect(),
+            })
+            .collect(),
+    }
+}
+
+/// Reads a layout from a `.json` file or from an `.svg` this tool wrote.
+/// Returns entity id -> top-left, and the ids it did not recognise.
+pub fn read(path: &str, model: &Model) -> Result<(HashMap<usize, (f32, f32)>, Vec<String>), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    if path.ends_with(".excalidraw") {
+        return crate::excalidraw::read(&text, model);
+    }
+    let json = if path.ends_with(".svg") {
+        let start = text.find("<metadata id=\"erd-layout\"><![CDATA[").ok_or("no erd-layout metadata in that SVG (was it written by erd?)")? + "<metadata id=\"erd-layout\"><![CDATA[".len();
+        let end = text[start..].find("]]>").ok_or("unterminated erd-layout metadata")? + start;
+        text[start..end].to_string()
+    } else {
+        text
+    };
+    let doc: LayoutDoc = serde_json::from_str(&json).map_err(|e| format!("layout JSON: {e}"))?;
+    let index: HashMap<&str, usize> = model.entities.iter().enumerate().map(|(i, e)| (e.name.as_str(), i)).collect();
+    let (mut pinned, mut unknown) = (HashMap::new(), vec![]);
+    for e in doc.entities {
+        match index.get(e.id.as_str()) {
+            Some(&i) if e.x.is_finite() && e.y.is_finite() => {
+                pinned.insert(i, (e.x, e.y));
+            }
+            Some(_) => return Err(format!("entity {}: x and y must be finite numbers", e.id)),
+            None => unknown.push(e.id),
+        }
+    }
+    Ok((pinned, unknown))
+}

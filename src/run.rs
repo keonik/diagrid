@@ -1,0 +1,104 @@
+//! model -> layout -> routed scene -> file. Shared by the CLI and the Prisma generator.
+
+use crate::{check, layout, layout_io, parse::Model, render, text};
+use std::time::Instant;
+
+const FONT_DATA: &[u8] = include_bytes!("../assets/Arimo.ttf");
+
+#[derive(Default)]
+pub struct Job {
+    pub output: String,
+    /// positions to pin: an `erd-layout` JSON file or a previous SVG
+    pub layout_in: Option<String>,
+    /// write the layout as JSON here too
+    pub json_out: Option<String>,
+    pub do_check: bool,
+    /// default | forest | dark | neutral; unset means forest, like prisma-erd-generator
+    pub theme: Option<String>,
+    /// quicker layout (one start, short polish)
+    pub fast: bool,
+    /// PNG zoom, default 2 (capped at 50 megapixels)
+    pub scale: Option<f32>,
+}
+
+pub struct Done {
+    pub summary: String,
+    pub report: Option<String>,
+}
+
+pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
+    let theme = crate::theme::Theme::by_name(job.theme.as_deref().unwrap_or("forest"))?;
+    let metrics = text::Metrics::new(FONT_DATA);
+    let t = Instant::now();
+    let boxes = render::size_boxes(model, &metrics);
+    let sizes: Vec<_> = boxes.iter().map(|b| b.size).collect();
+    let edges: Vec<_> = model.rels.iter().map(|r| (r.a, r.b)).collect();
+    let mut warnings = String::new();
+    let pinned = match &job.layout_in {
+        Some(path) => {
+            let (pinned, unknown) = layout_io::read(path, model).map_err(|e| format!("layout error: {e}"))?;
+            for id in unknown {
+                warnings += &format!("warning: layout names an entity that is not in the diagram: {id}\n");
+            }
+            pinned
+        }
+        None => Default::default(),
+    };
+    let mut pos = if !model.entities.is_empty() && pinned.len() == model.entities.len() {
+        vec![(0.0, 0.0); model.entities.len()]
+    } else {
+        layout::layout(&sizes, &edges, &layout::Params { fast: job.fast, ..Default::default() })
+    };
+    for (&i, &p) in &pinned {
+        pos[i] = p;
+    }
+    for p in pos.iter_mut() {
+        *p = ((p.0 * 10.0).round() / 10.0, (p.1 * 10.0).round() / 10.0);
+    }
+    let t_layout = t.elapsed();
+
+    let routed = render::route(model, &pos, &boxes);
+    let scene = render::Scene { model, boxes: &boxes, pos: &pos, edges: &routed, theme: &theme };
+    let doc = layout_io::doc(&scene);
+    let json = serde_json::to_string(&doc).map_err(|e| e.to_string())?;
+    let svg = render::svg(&scene, &metrics, &json);
+
+    if let Some(j) = &job.json_out {
+        std::fs::write(j, serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?).map_err(|e| format!("{j}: {e}"))?;
+    }
+    let report = if job.do_check { Some(serde_json::to_string_pretty(&check::check(&scene)).map_err(|e| e.to_string())?) } else { None };
+
+    if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    if job.output.ends_with(".excalidraw") {
+        std::fs::write(&job.output, crate::excalidraw::write(&scene, &metrics)).map_err(|e| format!("{}: {e}", job.output))?;
+    } else if job.output.ends_with(".png") {
+        let mut opt = resvg::usvg::Options::default();
+        opt.font_family = "Arimo".to_string();
+        let fonts = resvg::usvg::FontdbResolver::new(|| {
+            let mut db = resvg::usvg::fontdb::Database::new();
+            db.load_font_data(FONT_DATA.to_vec());
+            db
+        });
+        let resolvers = resvg::usvg::Resolvers { font: &fonts, ..Default::default() };
+        let tree = resvg::usvg::Tree::from_str(&svg, &opt, &resolvers).map_err(|e| format!("svg does not parse: {e}"))?;
+        let s = tree.size();
+        let zoom = (50_000_000.0f32 / (s.width() * s.height())).sqrt().min(job.scale.unwrap_or(2.0));
+        let (w, h) = ((s.width() * zoom).ceil() as u32, (s.height() * zoom).ceil() as u32);
+        let mut pm = resvg::tiny_skia::Pixmap::new(w, h).ok_or("pixmap too large")?;
+        resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(zoom, zoom), &mut pm.as_mut());
+        pm.save_png(&job.output).map_err(|e| format!("{}: {e}", job.output))?;
+    } else {
+        std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
+    }
+    Ok(Done {
+        summary: format!(
+            "{warnings}{} entities, {} relations | layout {:.1} ms",
+            model.entities.len(),
+            model.rels.len(),
+            t_layout.as_secs_f64() * 1000.0
+        ),
+        report,
+    })
+}
