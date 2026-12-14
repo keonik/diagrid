@@ -6,6 +6,7 @@ pub mod dmmf;
 pub mod drawio;
 pub mod er;
 pub mod excalidraw;
+pub mod flowchart;
 pub mod generator;
 pub mod graph;
 pub mod layout;
