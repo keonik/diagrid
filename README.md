@@ -5,7 +5,7 @@ A small, fast diagram engine in a single 3 MB binary. No Node, no Puppeteer, no 
 ![shop schema, default theme](docs/images/shop-default.png)
 
 ```sh
-diagrid schema.mmd -o ERD.svg          # also .png, .excalidraw and .drawio
+diagrid schema.mmd -o ERD.svg          # also .png, .excalidraw, .drawio and .tldr
 ```
 
 It exists because the usual path to a rendered Mermaid diagram is a headless browser: about 450 MB of packages plus about 600 MB of Chromium, 0.7 to 2.3 s per diagram and 650 MB to 1 GB of memory. This does the same job in 4 to 135 ms and 3 to 5 MB for SVG.
@@ -21,7 +21,7 @@ cargo install --git https://github.com/keonik/diagrid
 ## Use
 
 ```sh
-diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio> [options]
+diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio | out.tldr> [options]
 ```
 
 | option | |
@@ -40,7 +40,7 @@ diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.draw
 ```prisma
 generator diagrid {
   provider = "/path/to/diagrid"
-  output   = "../docs/ERD.svg"   // .svg, .png, .excalidraw or .drawio
+  output   = "../docs/ERD.svg"   // .svg, .png, .excalidraw, .drawio or .tldr
   theme    = "dark"
 }
 ```
@@ -59,8 +59,9 @@ Every SVG carries its own layout: `data-*` attributes on each table and relation
 | `.png` | anywhere | 2x by default (`--scale`) |
 | `.excalidraw` | [Excalidraw](https://excalidraw.com) | tables are groups and relations are arrows bound to them, so dragging a table drags its lines; round-trips with `--layout` |
 | `.drawio` | [draw.io / diagrams.net](https://app.diagrams.net), Confluence, VS Code, and tools that import its files | each table is one container with a cell per row and column; relations use draw.io's own ER arrow heads. Export only, no `--layout` round trip yet |
+| `.tldr` | [tldraw](https://tldraw.com) | each table is a group; relations are arrows following the routed path, bound to their tables at both ends. Colours are the nearest of tldraw's 13 and the heads are tldraw's (`bar`, `dot`, `inverted`), not crow's feet; the exact cardinality is in each arrow's `meta`. Export only. Written for tldraw 5.7's schema, which older versions migrate |
 
-The `.drawio` output was checked by rendering it with draw.io's own viewer, and every file in the test corpus is checked for unique ids and resolved references. It has not been opened in the draw.io desktop app, Confluence or Lucidchart.
+The `.drawio` output was checked by rendering it with draw.io's own viewer, and every file in the test corpus is checked for unique ids and resolved references. It has not been opened in the draw.io desktop app, Confluence or Lucidchart. The `.tldr` output is checked with tldraw's own schema (`scripts/validate_tldraw.mjs`, which needs `npm i tldraw`) and was rendered in tldraw itself.
 
 ### Not just tables
 

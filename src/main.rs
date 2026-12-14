@@ -23,7 +23,7 @@ fn main() {
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        eprintln!("usage: diagrid <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme default|forest|dark|neutral]\n       diagrid        (no arguments: Prisma generator over JSON-RPC)");
+        eprintln!("usage: diagrid <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme default|forest|dark|neutral]\n       diagrid        (no arguments: Prisma generator over JSON-RPC)");
         std::process::exit(2);
     };
     job.output = output;

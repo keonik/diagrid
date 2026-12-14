@@ -25,7 +25,7 @@ fn every_accepted_case_draws_without_overlaps() {
         };
         let png = n % 40 == 0;
         // the other formats too: Excalidraw and draw.io must be valid for every diagram
-        let ext = match n % 4 { 1 => "excalidraw", 2 => "drawio", _ => "svg" };
+        let ext = match n % 5 { 1 => "excalidraw", 2 => "drawio", 3 => "tldr", _ => "svg" };
         let job = run::Job { output: dir.join(if png { "x.png".to_string() } else { format!("x.{ext}") }).to_string_lossy().into_owned(), do_check: true, fast: true, ..Default::default() };
         match run::run(&model, &job) {
             Err(e) => problems.push(format!("{id}: {e}")),
@@ -34,6 +34,11 @@ fn every_accepted_case_draws_without_overlaps() {
                 if !png && ext == "drawio" {
                     if let Err(e) = check_drawio(&std::fs::read_to_string(dir.join("x.drawio")).unwrap()) {
                         problems.push(format!("{id}: drawio: {e}"));
+                    }
+                }
+                if !png && ext == "tldr" {
+                    if let Err(e) = check_tldraw(&std::fs::read_to_string(dir.join("x.tldr")).unwrap()) {
+                        problems.push(format!("{id}: tldraw: {e}"));
                     }
                 }
                 if !png && ext == "excalidraw" {
@@ -83,6 +88,31 @@ fn check_drawio(xml: &str) -> Result<(), String> {
     }
     if !xml.starts_with("<mxfile") || !xml.ends_with("</mxfile>") {
         return Err("not a complete mxfile".into());
+    }
+    Ok(())
+}
+
+/// shape ids are unique, every parent is the page or a group that exists, every binding joins
+/// shapes that exist, and the file names a schema
+fn check_tldraw(text: &str) -> Result<(), String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if v["tldrawFileFormatVersion"] != 1 || v["schema"]["schemaVersion"] != 2 {
+        return Err("no file format or schema".into());
+    }
+    let records = v["records"].as_array().ok_or("no records")?;
+    let mut ids = std::collections::HashSet::new();
+    for r in records {
+        if !ids.insert(r["id"].as_str().ok_or("record without id")?) {
+            return Err(format!("duplicate id {}", r["id"]));
+        }
+    }
+    for r in records {
+        if r["typeName"] == "shape" && !ids.contains(r["parentId"].as_str().unwrap_or("")) {
+            return Err(format!("{} has no parent", r["id"]));
+        }
+        if r["typeName"] == "binding" && !(ids.contains(r["fromId"].as_str().unwrap_or("")) && ids.contains(r["toId"].as_str().unwrap_or(""))) {
+            return Err(format!("binding {} joins missing shapes", r["id"]));
+        }
     }
     Ok(())
 }

@@ -15,3 +15,4 @@ pub mod render;
 pub mod run;
 pub mod text;
 pub mod theme;
+pub mod tldraw;

@@ -18,7 +18,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --release
       - run: cargo build --release
-      - name: Smoke test (svg, png, excalidraw, drawio, check)
+      - name: Smoke test (svg, png, excalidraw, drawio, tldr, check)
         shell: bash
         run: |
           B=target/release/diagrid
@@ -26,7 +26,8 @@ jobs:
           $B examples/shop.mmd -o out.png
           $B examples/shop.mmd -o out.excalidraw
           $B examples/shop.mmd -o out.drawio
-          test -s out.svg && test -s out.png && test -s out.excalidraw && test -s out.drawio
+          $B examples/shop.mmd -o out.tldr
+          test -s out.svg && test -s out.png && test -s out.excalidraw && test -s out.drawio && test -s out.tldr
           grep -q '"overlaps": \[\]' check.json
   lint:
     runs-on: ubuntu-latest
