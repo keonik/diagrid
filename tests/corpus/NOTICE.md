@@ -30,3 +30,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+`class.json` holds the same kind of material for class diagrams: Mermaid's conformance corpus
+(`class-cases.json`, `class-v12-specs.json`), its end-to-end fixtures (`e2e/diagrams`), its
+development diagrams and the examples in its documentation, each next to the model that Mermaid
+13's own parser builds for it. `src/class/` is a port of Mermaid's class diagram parser
+(`packages/diagram-class`, with the shared `packages/shared/src/parser` and
+`packages/core/src/preprocess` pieces) and `scripts/mermaid_oracle_class.mjs` runs Mermaid to
+produce the expected side. The licence above applies.

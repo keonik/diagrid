@@ -178,6 +178,32 @@ fn class_title(c: &Class) -> String {
     t
 }
 
+/// `v` with one decimal, without going through the formatting machinery
+#[inline]
+fn n1(o: &mut String, v: f32) {
+    let t = (v * 10.0).round() as i64;
+    if t < 0 {
+        o.push('-');
+    }
+    let a = t.unsigned_abs();
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    let mut int = a / 10;
+    i -= 1;
+    buf[i] = b'0' + (a % 10) as u8;
+    i -= 1;
+    buf[i] = b'.';
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (int % 10) as u8;
+        int /= 10;
+        if int == 0 {
+            break;
+        }
+    }
+    o.push_str(std::str::from_utf8(&buf[i..]).unwrap_or("0.0"));
+}
+
 fn esc(s: &str, out: &mut String) {
     let b = s.as_bytes();
     let mut done = 0;
@@ -396,7 +422,7 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
         let mut members: Vec<usize> = ns.classes.iter().filter_map(|c| class_ix.get(c.as_str()).copied()).collect();
         members.extend(ns.notes.iter().filter_map(|n| note_ix.get(n.as_str()).copied()));
         let children = ns.children.iter().filter_map(|c| ns_pos.get(c.as_str())).map(|&c| new_of[c]).collect();
-        clusters.push(layered::Cluster { nodes: members, children, pad: 16.0, title: (tm.w(&title) + 8.0, 24.0) });
+        clusters.push(layered::Cluster { nodes: members, children, pad: 16.0, title: (tm.w(&title) + 8.0, 20.0) });
         cluster_titles.push(title);
     }
 
@@ -549,7 +575,8 @@ fn orthogonal(route: &[(f32, f32)], vertical: bool) -> Vec<(f32, f32)> {
 #[allow(clippy::too_many_arguments)]
 fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges: &[layered::Edge], rel_labels: &[String], note_edges: &[(usize, usize)], lay: &layered::Layout, cluster_titles: &[String], p: &Palette, theme: &str, tm: &Tm) -> String {
     let (w, h) = (lay.size.0 + 20.0, lay.size.1 + 20.0);
-    let mut o = String::with_capacity(2048 + views.len() * 700 + edges.len() * 400);
+    let rows: usize = views.iter().map(|v| if let Kind::Class(b) = &v.kind { b.attrs.len() + b.methods.len() } else { 0 }).sum();
+    let mut o = String::with_capacity(2048 + views.len() * 700 + rows * 130 + edges.len() * 500);
     let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -10 {w:.0} {h:.0}\" width=\"{w:.0}\" height=\"{h:.0}\" font-family=\"Arimo, Arial, sans-serif\" font-size=\"{FONT}\">");
     if !doc.acc_title.is_empty() {
         o.push_str("<title>");
@@ -684,7 +711,13 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
                         if j > 0 {
                             ry += ROW_GAP;
                         }
-                        let _ = write!(o, "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{color}\"", x + PAD, ry + BASE);
+                        o.push_str("<text x=\"");
+                        n1(&mut o, x + PAD);
+                        o.push_str("\" y=\"");
+                        n1(&mut o, ry + BASE);
+                        o.push_str("\" fill=\"");
+                        o.push_str(color);
+                        o.push('"');
                         match r.classifier {
                             b'*' => o.push_str(" font-style=\"italic\""),
                             b'$' => o.push_str(" text-decoration=\"underline\""),
