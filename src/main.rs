@@ -49,6 +49,17 @@ fn main() {
                     }
                 };
             }
+            Ok(diagrid::flow::Kind::Class) => {
+                let theme = job.theme.clone().unwrap_or_else(|| "default".into());
+                let r = diagrid::class::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
+                return match run::run_svg("class", r, &job) {
+                    Ok(done) => eprintln!("{}", done.summary),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(1);
+                    }
+                };
+            }
             Ok(diagrid::flow::Kind::Er) => {}
             Err(e) => {
                 eprintln!("{e}");

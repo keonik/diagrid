@@ -11,6 +11,7 @@ use std::collections::HashMap;
 pub enum Kind {
     Er,
     Flowchart,
+    Class,
 }
 
 /// What the diagram is, from its header line (after front matter, blank lines, comments and
@@ -36,7 +37,8 @@ pub fn detect(src: &str) -> Result<Kind, String> {
     match word.as_str() {
         "erdiagram" => Ok(Kind::Er),
         "graph" | "flowchart" | "flowchart-elk" | "swimlane-beta" => Ok(Kind::Flowchart),
-        other => Err(format!("`{other}` diagrams are not supported yet (erDiagram and flowchart are)")),
+        "classdiagram" | "classdiagram-v2" => Ok(Kind::Class),
+        other => Err(format!("`{other}` diagrams are not supported yet (erDiagram, flowchart and classDiagram are)")),
     }
 }
 
@@ -333,6 +335,7 @@ mod tests {
         assert_eq!(detect("---\ntitle: t\n---\ngraph LR\n A-->B").unwrap(), Kind::Flowchart);
         assert!(detect("sequenceDiagram\n A->>B: hi").unwrap_err().contains("sequencediagram"));
         assert!(detect("  \n").is_err());
+        assert_eq!(detect("classDiagram-v2\n A <|-- B").unwrap(), Kind::Class);
     }
 
     #[test]

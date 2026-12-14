@@ -152,3 +152,24 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
     summary += &format!("{} nodes, {} edges | parse+build {:.1} ms, measure {:.1}, layout {:.1}, svg {:.1} ms", built.flow.nodes.len(), built.flow.edges.len(), t_parse.as_secs_f64() * 1000.0, phases.size, phases.layout, phases.svg);
     Ok(Done { summary, report: None })
 }
+
+/// a diagram type whose module draws SVG itself (class, ...): write `.svg` or `.png`
+pub fn run_svg(kind: &str, rendered: Result<(String, Vec<String>, (f64, f64, f64)), String>, job: &Job) -> Result<Done, String> {
+    let (svg, notes, (parse, layout, draw)) = rendered?;
+    if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    if job.output.ends_with(".png") {
+        write_png(&svg, job)?;
+    } else if job.output.ends_with(".svg") {
+        std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
+    } else {
+        return Err(format!("{kind} diagrams are written as .svg or .png for now"));
+    }
+    let mut summary = String::new();
+    for n in notes {
+        summary += &format!("note: {n}\n");
+    }
+    summary += &format!("{kind} | parse+build {parse:.1} ms, layout {layout:.1}, svg {draw:.1} ms");
+    Ok(Done { summary, report: None })
+}
