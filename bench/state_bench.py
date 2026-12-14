@@ -2,6 +2,7 @@
 """Cold-process time to draw generated state machines: diagrid vs Mermaid 13 (node), SVG output.
    cargo build --release --example state_render
    MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/state_bench.py [sizes=20,100,500,2000]
+   STATE_SHAPE=chain runs the one-long-chain stress machines instead of the wide ones (see scripts/gen_state.py)
    Both are measured the same way: a fresh process per run (read the text, draw, write the SVG),
    wall clock, median of REPS. Also printed: diagrid's own phase times (parse and build, layout,
    writing the SVG; from the example's output) and Mermaid drawing the same text again in one
@@ -54,7 +55,7 @@ def med(cmd, reps, **kw):
 print(f'{"states":>7}{"bytes":>9}{"diagrid ms":>12}{"--fast ms":>11}{"mermaid13 ms":>14}{"speedup":>9}{"mermaid warm":>14}   diagrid phases: parse+build / layout / svg')
 for n in sizes:
     src = f'{tmp}/s{n}.mmd'
-    open(src, 'w').write(subprocess.run([sys.executable, f'{ROOT}/scripts/gen_state.py', str(n)], capture_output=True, text=True).stdout)
+    open(src, 'w').write(subprocess.run([sys.executable, f'{ROOT}/scripts/gen_state.py', str(n), '1', os.environ.get('STATE_SHAPE', 'wide')], capture_output=True, text=True).stdout)
     size = os.path.getsize(src)
     a, out = med([BIN, src, f'{tmp}/a.svg', '--quiet'], REPS)
     ph = re.search(r'parse\+build ([\d.]+) ms, layout ([\d.]+) ms, svg ([\d.]+) ms', out or '')

@@ -6,6 +6,26 @@
 //! [`parse`] returns the same accept/reject decision and the same model as Mermaid's `prepare()`
 //! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus AST ids, warnings
 //! and source ranges). The error is a message, not Mermaid's wording.
+//!
+//! [`render`] draws a diagram (`stateDiagram` and `stateDiagram-v2` are one language and one
+//! drawing in Mermaid 13) as SVG on the layered layout engine, and lists what it leaves out.
+//!
+//! ```
+//! let r = diagrid::state::render("stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n  Busy --> [*]", "default", false).unwrap();
+//! assert!(r.svg.starts_with("<svg"));
+//! ```
+//!
+//! ## What differs from Mermaid
+//!
+//! * Errors are one message at the first problem; Mermaid reports every problem it can recover
+//!   from. Both reject the same texts.
+//! * The body of an embedded `mermaid id { … }` block is another diagram's text: it is found (and
+//!   returned in [`Document::embeds`]) but not parsed, where Mermaid parses it with that
+//!   diagram's own parser, so a block with a broken body is accepted here.
+//! * The text of a note written as `note left of A:text` loses its first two characters, as in
+//!   Mermaid (its lexer cuts them); when one of them is half of a surrogate pair, Mermaid's text
+//!   holds a lone surrogate and this one holds neither.
+//! * Of the front matter only `title` is read, and its YAML is validated.
 
 mod lex;
 mod model;

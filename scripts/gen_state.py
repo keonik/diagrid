@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate a realistic state machine of N states for benchmarking.
-   usage: gen_state.py N [seed] > out.mmd
+   usage: gen_state.py N [seed=1] [shape=wide|chain] > out.mmd
 
    Roughly the shape of real ones: composite states (some nested) that each have a start, a chain
    of states with event labels, a few loops and an end; top-level states and transitions between
@@ -8,6 +8,7 @@
 import random, sys
 
 n = int(sys.argv[1])
+SHAPE = (sys.argv[3] if len(sys.argv) > 3 else 'wide')
 random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
 EVENTS = ['start', 'stop', 'timeout', 'retry', 'ack', 'fail', 'done', 'cancel', 'resume', 'tick', 'open', 'close', 'login', 'logout', 'submit', 'approve']
 WORDS = ['Idle', 'Loading', 'Ready', 'Running', 'Paused', 'Waiting', 'Syncing', 'Parsing', 'Active', 'Closing', 'Checking', 'Queued', 'Pending', 'Failed', 'Retrying']
@@ -99,15 +100,35 @@ while budget > 0:
         body.append(f'  {s}{" : " + random.choice(WORDS) + " the " + random.choice(WORDS).lower() if random.random() < 0.2 else ""}')
         tops.append(s)
         budget -= 1
-# the top level: a chain through everything, with some extra links
+# the top level
 out.append('  [*] --> ' + tops[0])
 out += body
-for a, b in zip(tops, tops[1:]):
-    out.append(f'  {a} --> {b}{label()}')
-for _ in range(len(tops) // 5):
-    a, b = random.sample(tops, 2)
-    out.append(f'  {a} --> {b}{label(0.9)}')
+if SHAPE == 'chain':
+    # one long chain through everything (thousands of ranks: a stress test, not a typical machine)
+    for a, b in zip(tops, tops[1:]):
+        out.append(f'  {a} --> {b}{label()}')
+    for _ in range(len(tops) // 5):
+        a, b = random.sample(tops, 2)
+        out.append(f'  {a} --> {b}{label(0.9)}')
+    last = tops[-1]
+else:
+    # levels of a few states each, every state entered from the level above, some links further
+    # up or down, a few that go back (retries): a wide machine, as protocol and workflow ones are
+    levels, i = [], 0
+    while i < len(tops):
+        k = random.randint(3, 12)
+        levels.append(tops[i:i + k])
+        i += k
+    for li in range(1, len(levels)):
+        for t in levels[li]:
+            out.append(f'  {random.choice(levels[li - 1])} --> {t}{label()}')
+            if random.random() < 0.2 and li > 1:
+                out.append(f'  {random.choice(levels[random.randint(max(0, li - 3), li - 1)])} --> {t}{label(0.9)}')
+            if random.random() < 0.05:
+                out.append(f'  {t} --> {random.choice(levels[random.randint(0, li)])} : {random.choice(EVENTS)}')
+    out.append(f'  {tops[0]} --> {levels[-1][0]} : abort')
+    last = random.choice(levels[-1])
 for _ in range(max(1, len(tops) // 40)):
     out.append(f'  note right of {random.choice(tops)} : remember this')
-out.append(f'  {tops[-1]} --> [*]')
+out.append(f'  {last} --> [*]')
 print('\n'.join(out))
