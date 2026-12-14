@@ -1459,7 +1459,7 @@ fn order_plain(g: &mut G, p: &Params) {
     let mut best = count_crossings(g, &mut fen);
     let mut best_ord = g.ord.clone();
     let mut stall = 0;
-    let big = g.n > 40_000;
+    let big = g.n > 10_000;
     for _ in 0..iters {
         if best == 0 {
             break;

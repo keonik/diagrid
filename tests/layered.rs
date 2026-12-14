@@ -585,3 +585,35 @@ fn min_len_stretches_edges() {
         assert!((d(1) - d(0)).abs() >= 130.0, "{name}: labelled min_len 4");
     }
 }
+
+/// each node links to a random earlier node, half of them to a second one anywhere: lots of long
+/// edges, so hundreds of thousands of dummies (exercises the big-graph paths: relabelling,
+/// identity initial order, fewer sweeps, parallel routes)
+fn long_edge_dag(n: usize, r: &mut Rng) -> Graph {
+    let mut edges = vec![];
+    for i in 1..n {
+        let a = i - 1 - r.below(i.min(30));
+        let label = if r.chance(15) { Some((30.0, 16.0)) } else { None };
+        edges.push(Edge { from: a, to: i, label, min_len: 0 });
+        if r.chance(50) && i > 3 {
+            edges.push(Edge { from: r.below(i), to: i, label: None, min_len: 0 });
+        }
+    }
+    Graph { nodes: sizes(n, r), edges, clusters: vec![], dag: true }
+}
+
+#[test]
+fn long_edge_dags_take_the_big_graph_paths() {
+    let mut r = Rng(77);
+    let g = long_edge_dag(3600, &mut r);
+    check(&g, &Params::default(), "long-edge dag full");
+    check(&g, &Params { direction: Direction::LR, fast: true, ..Params::default() }, "long-edge dag fast LR");
+    // same graph, single-threaded, must give the same layout as the threaded run
+    let a = layout(&g.nodes, &g.edges, &g.clusters, &Params::default());
+    let b = layout(&g.nodes, &g.edges, &g.clusters, &Params { threads: 1, ..Params::default() });
+    assert_eq!(a.pos, b.pos);
+    assert_eq!(a.routes, b.routes);
+    // with clusters on top of enough items to relabel
+    let g = with_clusters(long_edge_dag(1500, &mut r), 25, &mut r);
+    check(&g, &Params::default(), "long-edge dag with clusters");
+}

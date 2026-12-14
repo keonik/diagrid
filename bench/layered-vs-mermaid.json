@@ -1,362 +1,82 @@
 [
  {
-  "shape": "clusters",
-  "n": 100,
-  "edges": 150,
-  "ours_ms": 0.2,
-  "ours": {
-   "crossings": 103,
-   "length": 89006,
-   "area": 10589,
-   "ptsPerEdge": 3.03
-  },
-  "mermaid_layout_ms": 5.4,
-  "mermaid": {
-   "crossings": 66,
-   "length": 54647,
-   "area": 7398,
-   "ptsPerEdge": 6
-  },
-  "mermaid_render_ms": 7.6
- },
- {
-  "shape": "clusters",
-  "n": 500,
-  "edges": 750,
-  "ours_ms": 1.98,
-  "ours": {
-   "crossings": 2463,
-   "length": 3677048,
-   "area": 231359,
-   "ptsPerEdge": 5.04
-  },
-  "mermaid_layout_ms": 10,
-  "mermaid": {
-   "crossings": 2166,
-   "length": 736483,
-   "area": 80833,
-   "ptsPerEdge": 9.61
-  },
-  "mermaid_render_ms": 15.4
- },
- {
-  "shape": "clusters",
+  "shape": "dag",
   "n": 2000,
-  "edges": 3000,
-  "ours_ms": 14.4,
+  "edges": 2970,
+  "ours_ms": 9.1,
   "ours": {
-   "crossings": 26058,
-   "length": 76881846,
-   "area": 3053557,
-   "ptsPerEdge": 6.42
+   "crossings": 69844,
+   "length": 29223917,
+   "area": 1281558,
+   "ptsPerEdge": 3.1
   },
-  "mermaid_layout_ms": 43.8,
+  "mermaid_layout_ms": 31.4,
   "mermaid": {
-   "crossings": 21953,
-   "length": 6574748,
-   "area": 751704,
-   "ptsPerEdge": 12.76
+   "crossings": 97968,
+   "length": 24299422,
+   "area": 1610474,
+   "ptsPerEdge": 8.58
   },
-  "mermaid_render_ms": 72.1
- },
- {
-  "shape": "subgraphs",
-  "n": 100,
-  "edges": 134,
-  "ours_ms": 0.17,
-  "ours": {
-   "crossings": 42,
-   "length": 52028,
-   "area": 11733,
-   "ptsPerEdge": 3.01
-  },
-  "mermaid_layout_ms": 2.9,
-  "mermaid": {
-   "crossings": 32,
-   "length": 42353,
-   "area": 10385,
-   "ptsPerEdge": 5.77
-  },
-  "mermaid_render_ms": 3.6
- },
- {
-  "shape": "subgraphs",
-  "n": 500,
-  "edges": 655,
-  "ours_ms": 1.37,
-  "ours": {
-   "crossings": 279,
-   "length": 423055,
-   "area": 107112,
-   "ptsPerEdge": 3.25
-  },
-  "mermaid_layout_ms": 4,
-  "mermaid": {
-   "crossings": 159,
-   "length": 234591,
-   "area": 72875,
-   "ptsPerEdge": 6.13
-  },
-  "mermaid_render_ms": 5.6
- },
- {
-  "shape": "subgraphs",
-  "n": 2000,
-  "edges": 2652,
-  "ours_ms": 6.27,
-  "ours": {
-   "crossings": 1232,
-   "length": 2035152,
-   "area": 687159,
-   "ptsPerEdge": 3.23
-  },
-  "mermaid_layout_ms": 16.2,
-  "mermaid": {
-   "crossings": 733,
-   "length": 971172,
-   "area": 354781,
-   "ptsPerEdge": 6.05
-  },
-  "mermaid_render_ms": 25.8
- },
- {
-  "shape": "big",
-  "n": 100,
-  "edges": 115,
-  "ours_ms": 0.17,
-  "ours": {
-   "crossings": 19,
-   "length": 44261,
-   "area": 10221,
-   "ptsPerEdge": 2.79
-  },
-  "mermaid_layout_ms": 1.4,
-  "mermaid": {
-   "crossings": 15,
-   "length": 39220,
-   "area": 6860,
-   "ptsPerEdge": 4.96
-  },
-  "mermaid_render_ms": 2
- },
- {
-  "shape": "big",
-  "n": 500,
-  "edges": 631,
-  "ours_ms": 1.92,
-  "ours": {
-   "crossings": 619,
-   "length": 851967,
-   "area": 171162,
-   "ptsPerEdge": 3.63
-  },
-  "mermaid_layout_ms": 3.4,
-  "mermaid": {
-   "crossings": 442,
-   "length": 600692,
-   "area": 109284,
-   "ptsPerEdge": 6.49
-  },
-  "mermaid_render_ms": 5.3
- },
- {
-  "shape": "big",
-  "n": 2000,
-  "edges": 2532,
-  "ours_ms": 17.17,
-  "ours": {
-   "crossings": 12416,
-   "length": 16794573,
-   "area": 1308678,
-   "ptsPerEdge": 5.39
-  },
-  "mermaid_layout_ms": 17.4,
-  "mermaid": {
-   "crossings": 4865,
-   "length": 5352614,
-   "area": 1030981,
-   "ptsPerEdge": 7.16
-  },
-  "mermaid_render_ms": 29.4
- },
- {
-  "shape": "nested",
-  "n": 100,
-  "edges": 150,
-  "ours_ms": 0.22,
-  "ours": {
-   "crossings": 48,
-   "length": 54939,
-   "area": 9153,
-   "ptsPerEdge": 3
-  },
-  "mermaid_layout_ms": 2.6,
-  "mermaid": {
-   "crossings": 32,
-   "length": 50761,
-   "area": 10209,
-   "ptsPerEdge": 4.64
-  },
-  "mermaid_render_ms": 4.3
- },
- {
-  "shape": "nested",
-  "n": 500,
-  "edges": 750,
-  "ours_ms": 2.97,
-  "ours": {
-   "crossings": 396,
-   "length": 661867,
-   "area": 165263,
-   "ptsPerEdge": 2.96
-  },
-  "mermaid_layout_ms": 5.3,
-  "mermaid": {
-   "crossings": 373,
-   "length": 607287,
-   "area": 113422,
-   "ptsPerEdge": 7.65
-  },
-  "mermaid_render_ms": 7.2
- },
- {
-  "shape": "nested",
-  "n": 2000,
-  "edges": 3000,
-  "ours_ms": 27.05,
-  "ours": {
-   "crossings": 5013,
-   "length": 8127185,
-   "area": 1663073,
-   "ptsPerEdge": 3.51
-  },
-  "mermaid_layout_ms": 31,
-  "mermaid": {
-   "crossings": 4843,
-   "length": 6323065,
-   "area": 1186523,
-   "ptsPerEdge": 13.76
-  },
-  "mermaid_render_ms": 41.6
- },
- {
-  "shape": "random",
-  "n": 100,
-  "edges": 150,
-  "ours_ms": 0.06,
-  "ours": {
-   "crossings": 69,
-   "length": 43687,
-   "area": 5183,
-   "ptsPerEdge": 2.52
-  },
-  "mermaid_layout_ms": 1.4,
-  "mermaid": {
-   "crossings": 60,
-   "length": 63902,
-   "area": 8911,
-   "ptsPerEdge": 3.86
-  },
-  "mermaid_render_ms": 1.8
- },
- {
-  "shape": "random",
-  "n": 500,
-  "edges": 750,
-  "ours_ms": 0.42,
-  "ours": {
-   "crossings": 985,
-   "length": 899216,
-   "area": 81972,
-   "ptsPerEdge": 2.81
-  },
-  "mermaid_layout_ms": 3.4,
-  "mermaid": {
-   "crossings": 925,
-   "length": 958239,
-   "area": 122842,
-   "ptsPerEdge": 4.51
-  },
-  "mermaid_render_ms": 5.3
+  "mermaid_render_ms": 71.6
  },
  {
   "shape": "random",
   "n": 2000,
   "edges": 3000,
-  "ours_ms": 2.23,
+  "ours_ms": 2.19,
   "ours": {
    "crossings": 9180,
    "length": 15595163,
    "area": 985781,
    "ptsPerEdge": 3.1
   },
-  "mermaid_layout_ms": 14.2,
+  "mermaid_layout_ms": 17.6,
   "mermaid": {
    "crossings": 8780,
    "length": 18053191,
    "area": 2018126,
    "ptsPerEdge": 5.01
   },
-  "mermaid_render_ms": 25.6
+  "mermaid_render_ms": 30.7
  },
  {
-  "shape": "tree",
-  "n": 100,
-  "edges": 150,
-  "ours_ms": 0.08,
-  "ours": {
-   "crossings": 79,
-   "length": 60959,
-   "area": 7298,
-   "ptsPerEdge": 2.59
-  },
-  "mermaid_layout_ms": 0.8,
-  "mermaid": {
-   "crossings": 60,
-   "length": 91360,
-   "area": 11688,
-   "ptsPerEdge": 4.87
-  },
-  "mermaid_render_ms": 1.5
- },
- {
-  "shape": "tree",
-  "n": 500,
-  "edges": 750,
-  "ours_ms": 0.36,
-  "ours": {
-   "crossings": 491,
-   "length": 543919,
-   "area": 93257,
-   "ptsPerEdge": 2.57
-  },
-  "mermaid_layout_ms": 3.6,
-  "mermaid": {
-   "crossings": 432,
-   "length": 540648,
-   "area": 106613,
-   "ptsPerEdge": 4.81
-  },
-  "mermaid_render_ms": 5.9
- },
- {
-  "shape": "tree",
+  "shape": "labels",
   "n": 2000,
   "edges": 3000,
-  "ours_ms": 2.92,
+  "ours_ms": 4.17,
   "ours": {
-   "crossings": 2358,
-   "length": 2944614,
-   "area": 517160,
-   "ptsPerEdge": 2.61
+   "crossings": 9833,
+   "length": 19075241,
+   "area": 1326558,
+   "ptsPerEdge": 3.21
   },
-  "mermaid_layout_ms": 12.7,
+  "mermaid_layout_ms": 13.7,
   "mermaid": {
-   "crossings": 2448,
-   "length": 3799062,
-   "area": 1236203,
-   "ptsPerEdge": 4.94
+   "crossings": 9307,
+   "length": 18511068,
+   "area": 2286743,
+   "ptsPerEdge": 4.99
   },
-  "mermaid_render_ms": 24.1
+  "mermaid_render_ms": 28.5
+ },
+ {
+  "shape": "layered",
+  "n": 2000,
+  "edges": 2892,
+  "ours_ms": 3.83,
+  "ours": {
+   "crossings": 40414,
+   "length": 25526534,
+   "area": 464052,
+   "ptsPerEdge": 3.27
+  },
+  "mermaid_layout_ms": 33.4,
+  "mermaid": {
+   "crossings": 39119,
+   "length": 21292096,
+   "area": 1514341,
+   "ptsPerEdge": 8.38
+  },
+  "mermaid_render_ms": 40.8
  }
 ]
