@@ -1,0 +1,1265 @@
+//! State diagrams end to end: model -> layered layout -> SVG.
+//!
+//! States are rounded boxes (a title, and the other description lines below a divider), `[*]` is
+//! a filled circle (a start) or a circle with an inner dot (an end), `<<fork>>` and `<<join>>`
+//! are bars, `<<choice>>` is a diamond. Composite states are layout clusters drawn with a title
+//! bar, concurrent regions are clusters inside them with dashed dividers between, and a note is a
+//! box joined to its state by a dotted line. The drawing and proportions follow what Mermaid 13
+//! draws. The SVG is written straight into one pre-sized buffer.
+
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+use super::model::{Document, Limits};
+use crate::flowchart::LabelType;
+use crate::flowdraw::{Palette, Style, wrap};
+use crate::layered;
+use crate::text::Metrics;
+
+/// What [`render`] makes.
+pub struct Rendered {
+    pub svg: String,
+    /// things the text asks for that the drawing leaves out
+    pub notes: Vec<String>,
+    /// milliseconds spent on (parse and build, layout, writing the SVG)
+    pub phases: (f64, f64, f64),
+}
+
+const FONT: f32 = 14.0;
+const LH: f32 = 16.1;
+const MIN_W: f32 = 136.0;
+const PAD_X: f32 = 12.0;
+const TITLE_H: f32 = 28.1;
+const CL_PAD: f32 = 20.0;
+const REGION_PAD: f32 = 10.0;
+const SW: &str = "2";
+
+// ---------------------------------------------------------------------------------------------
+// small helpers
+
+#[derive(Default)]
+struct Fx(u64);
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+    }
+}
+type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
+
+/// text widths at the state font, with a table for ASCII
+struct Meas<'a> {
+    ascii: [f32; 128],
+    m: &'a Metrics<'a>,
+}
+
+impl<'a> Meas<'a> {
+    fn new(m: &'a Metrics<'a>) -> Meas<'a> {
+        let mut ascii = [0.0; 128];
+        let mut buf = [0u8; 4];
+        for (c, w) in ascii.iter_mut().enumerate() {
+            *w = m.width((c as u8 as char).encode_utf8(&mut buf), FONT);
+        }
+        Meas { ascii, m }
+    }
+    fn w(&self, s: &str) -> f32 {
+        let mut t = 0.0;
+        let mut buf = [0u8; 4];
+        for c in s.chars() {
+            t += if (c as u32) < 128 { self.ascii[c as usize] } else { self.m.width(c.encode_utf8(&mut buf), FONT) };
+        }
+        t
+    }
+}
+
+/// a number with at most one decimal
+fn num(o: &mut String, v: f32) {
+    let t = (v * 10.0).round() as i32;
+    if t < 0 {
+        o.push('-');
+    }
+    let t = t.unsigned_abs();
+    push_u(o, t / 10);
+    if t % 10 != 0 {
+        o.push('.');
+        o.push((b'0' + (t % 10) as u8) as char);
+    }
+}
+
+fn push_u(o: &mut String, mut v: u32) {
+    let mut b = [0u8; 10];
+    let mut i = b.len();
+    loop {
+        i -= 1;
+        b[i] = b'0' + (v % 10) as u8;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    // the digits are ASCII
+    o.push_str(std::str::from_utf8(&b[i..]).unwrap_or("0"));
+}
+
+fn esc(o: &mut String, s: &str) {
+    let mut done = 0;
+    for (i, c) in s.char_indices() {
+        let rep = match c {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            c if (c as u32) < 0x20 => "",
+            _ => continue,
+        };
+        o.push_str(&s[done..i]);
+        o.push_str(rep);
+        done = i + c.len_utf8();
+    }
+    o.push_str(&s[done..]);
+}
+
+/// a label as lines: `\n` and `<br>` break lines, tags go, entities decode
+fn lines_of(text: &str, markdown: bool) -> Vec<String> {
+    if !text.contains(['<', '&', '\\', '\n']) && !(markdown && text.contains(['`', '*', '_'])) {
+        return vec![text.to_string()];
+    }
+    let t = text.replace("\\n", "\n");
+    let kind = if markdown { LabelType::Markdown } else { LabelType::Text };
+    crate::flow::plain_label(&t, kind).split('\n').map(str::to_string).collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// the drawable diagram
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Sh {
+    Box,
+    Start,
+    End,
+    Fork,
+    Choice,
+    Note,
+    Hidden,
+}
+
+const NONE: u32 = u32::MAX;
+
+struct DNode {
+    sh: Sh,
+    /// index into the document's states, or NONE
+    state: u32,
+    w: f32,
+    h: f32,
+    /// lines in `texts`: `nt` title lines, then `nd` lines below the divider
+    t0: u32,
+    nt: u32,
+    nd: u32,
+    style: u32,
+}
+
+struct DEdge {
+    from: u32,
+    to: u32,
+    /// label lines in `texts`
+    t0: u32,
+    nt: u32,
+    /// a note's dotted line
+    note: bool,
+    from_cluster: u32,
+    to_cluster: u32,
+}
+
+struct DCluster {
+    t0: u32,
+    nt: u32,
+    region: bool,
+    depth: u32,
+    style: u32,
+    nodes: Vec<usize>,
+    children: Vec<usize>,
+}
+
+struct Drawing {
+    nodes: Vec<DNode>,
+    edges: Vec<DEdge>,
+    clusters: Vec<DCluster>,
+    texts: Vec<String>,
+    styles: Vec<Style>,
+    direction: layered::Direction,
+    /// style properties that were not understood
+    skipped: usize,
+    /// the clusters, parents before children
+    order: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Node(u32),
+    Cluster(u32),
+}
+
+fn direction(d: &str) -> layered::Direction {
+    match d {
+        "LR" => layered::Direction::LR,
+        "RL" => layered::Direction::RL,
+        "BT" => layered::Direction::BT,
+        _ => layered::Direction::TB,
+    }
+}
+
+fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
+    let dir = direction(doc.direction);
+    let vertical_bars = matches!(dir, layered::Direction::LR | layered::Direction::RL);
+    let classes: FxMap<&str, &super::model::Class> = doc.classes.iter().map(|c| (c.id.as_str(), c)).collect();
+    let mut d = Drawing { nodes: Vec::with_capacity(doc.states.len() + doc.notes.len()), edges: Vec::with_capacity(doc.transitions.len() + doc.notes.len()), clusters: Vec::new(), texts: Vec::with_capacity(doc.states.len() * 2 + doc.transitions.len()), styles: Vec::new(), direction: dir, skipped: 0, order: Vec::new() };
+    let mut ids: FxMap<&str, Target> = FxMap::default();
+    ids.reserve(doc.states.len() + doc.regions.len());
+
+    // pass 1: a node or a cluster for every state, and a cluster for every region
+    let mut state_cluster: Vec<u32> = vec![NONE; doc.states.len()];
+    for (i, s) in doc.states.iter().enumerate() {
+        let md = s.markdown.as_deref().unwrap_or(&[]);
+        let style = style_of(&mut d, &classes, &s.classes, &s.styles);
+        if s.kind == "composite" {
+            let c = d.clusters.len() as u32;
+            let title = s.descriptions.first().map_or(s.id.as_str(), |t| t.as_str());
+            let t0 = d.texts.len() as u32;
+            let lines = lines_of(title, md.contains(&0));
+            let nt = lines.len() as u32;
+            d.texts.extend(lines);
+            d.clusters.push(DCluster { t0, nt, region: false, depth: 0, style, nodes: Vec::new(), children: Vec::new() });
+            ids.insert(&s.id, Target::Cluster(c));
+            state_cluster[i] = c;
+            if let Some(dr) = s.dir {
+                if dr != doc.direction {
+                    notes.push(format!("direction {dr} inside composite state `{}` is ignored (the diagram is laid out {})", s.id, doc.direction));
+                }
+            }
+            continue;
+        }
+        let t0 = d.texts.len() as u32;
+        let (sh, w, h, nt, nd) = match s.kind {
+            "start" => (Sh::Start, 14.0, 14.0, 0, 0),
+            "end" => (Sh::End, 14.0, 14.0, 0, 0),
+            "fork" | "join" => {
+                if vertical_bars {
+                    (Sh::Fork, 10.0, 70.0, 0, 0)
+                } else {
+                    (Sh::Fork, 70.0, 10.0, 0, 0)
+                }
+            }
+            "choice" => (Sh::Choice, 28.0, 28.0, 0, 0),
+            _ => {
+                let mut nt = 0;
+                let mut nd = 0;
+                let mut wmax: f32 = 0.0;
+                if s.descriptions.is_empty() {
+                    d.texts.push(s.id.clone());
+                    wmax = me.w(&s.id);
+                    nt = 1;
+                } else {
+                    for (k, desc) in s.descriptions.iter().enumerate() {
+                        let ls = lines_of(desc, md.contains(&k));
+                        for l in ls {
+                            wmax = wmax.max(me.w(&l));
+                            if k == 0 {
+                                nt += 1;
+                            } else {
+                                nd += 1;
+                            }
+                            d.texts.push(l);
+                        }
+                    }
+                }
+                if s.kind == "embed" {
+                    d.texts.push("(embedded diagram)".to_string());
+                    wmax = wmax.max(me.w("(embedded diagram)"));
+                    nd += 1;
+                    notes.push(format!("the embedded diagram block `{}` is drawn as a box; its diagram is not rendered", s.id));
+                }
+                let n = nt + nd;
+                let h = n as f32 * LH + 24.0;
+                ((Sh::Box), (wmax + 2.0 * PAD_X).max(MIN_W), h, nt, nd)
+            }
+        };
+        let n = d.nodes.len() as u32;
+        d.nodes.push(DNode { sh, state: i as u32, w, h, t0, nt, nd, style });
+        ids.insert(&s.id, Target::Node(n));
+    }
+    for r in &doc.regions {
+        let c = d.clusters.len() as u32;
+        d.clusters.push(DCluster { t0: 0, nt: 0, region: true, depth: 0, style: NONE, nodes: Vec::new(), children: Vec::new() });
+        ids.insert(&r.id, Target::Cluster(c));
+    }
+
+    // pass 2: membership
+    for (i, s) in doc.states.iter().enumerate() {
+        let Some(p) = &s.parent else { continue };
+        let Some(&Target::Cluster(pc)) = ids.get(p.as_str()) else { continue };
+        let pc = pc as usize;
+        match ids.get(s.id.as_str()) {
+            Some(Target::Node(n)) if state_cluster[i] == NONE => d.clusters[pc].nodes.push(*n as usize),
+            Some(Target::Cluster(c)) => {
+                if *c as usize != pc {
+                    d.clusters[pc].children.push(*c as usize);
+                }
+            }
+            _ => {}
+        }
+    }
+    for r in &doc.regions {
+        if let (Some(&Target::Cluster(c)), Some(&Target::Cluster(p))) = (ids.get(r.id.as_str()), ids.get(r.parent.as_str())) {
+            d.clusters[p as usize].children.push(c as usize);
+        }
+    }
+    // a cluster nobody put anything in still needs a box
+    for c in 0..d.clusters.len() {
+        if d.clusters[c].nodes.is_empty() && d.clusters[c].children.is_empty() {
+            let n = d.nodes.len();
+            d.nodes.push(DNode { sh: Sh::Hidden, state: NONE, w: 1.0, h: 1.0, t0: 0, nt: 0, nd: 0, style: NONE });
+            d.clusters[c].nodes.push(n);
+        }
+    }
+
+    // the node a link to a cluster is drawn from: its first member, then the first of the children
+    let anchor = |d: &Drawing, c: u32| -> u32 {
+        let mut cur = c as usize;
+        for _ in 0..=d.clusters.len() {
+            let cl = &d.clusters[cur];
+            if let Some(&n) = cl.nodes.first() {
+                return n as u32;
+            }
+            match cl.children.first() {
+                Some(&k) => cur = k,
+                None => break,
+            }
+        }
+        NONE
+    };
+
+    // edges
+    let endpoint = |d: &Drawing, id: &str| -> Option<(u32, u32)> {
+        match ids.get(id)? {
+            Target::Node(n) => Some((*n, NONE)),
+            Target::Cluster(c) => {
+                let a = anchor(d, *c);
+                (a != NONE).then_some((a, *c))
+            }
+        }
+    };
+    for t in &doc.transitions {
+        let (Some((a, fc)), Some((b, tc))) = (endpoint(&d, &t.from), endpoint(&d, &t.to)) else { continue };
+        let t0 = d.texts.len() as u32;
+        let mut nt = 0;
+        if !t.label.is_empty() {
+            for l in lines_of(&t.label, false) {
+                for w in wrap_line(me, &l) {
+                    d.texts.push(w);
+                    nt += 1;
+                }
+            }
+        }
+        d.edges.push(DEdge { from: a, to: b, t0, nt, note: false, from_cluster: fc, to_cluster: tc });
+    }
+
+    // notes: a box and a dotted line to the state
+    for n in &doc.notes {
+        let Some((a, ac)) = endpoint(&d, &n.target) else { continue };
+        let t0 = d.texts.len() as u32;
+        let mut wmax: f32 = 0.0;
+        let mut nt = 0;
+        for l in lines_of(&n.text, false) {
+            wmax = wmax.max(me.w(&l));
+            d.texts.push(l);
+            nt += 1;
+        }
+        let nn = d.nodes.len() as u32;
+        d.nodes.push(DNode { sh: Sh::Note, state: NONE, w: wmax + 30.0, h: nt as f32 * LH + 30.0, t0, nt, nd: 0, style: NONE });
+        let (from, to, fc, tc) = if n.side == "left" { (nn, a, NONE, ac) } else { (a, nn, ac, NONE) };
+        d.edges.push(DEdge { from, to, t0: 0, nt: 0, note: true, from_cluster: fc, to_cluster: tc });
+    }
+
+    if !doc.links.is_empty() {
+        notes.push(format!("{} click link(s) are drawn as links on the state, with no tooltip", doc.links.len()));
+    }
+    if d.skipped > 0 {
+        notes.push(format!("{} style propert{} not understood (only fill, stroke, stroke-width, color and stroke-dasharray are drawn)", d.skipped, if d.skipped == 1 { "y was" } else { "ies were" }));
+    }
+    d
+}
+
+fn wrap_line(me: &Meas, l: &str) -> Vec<String> {
+    if me.w(l) <= 200.0 {
+        return vec![l.to_string()];
+    }
+    wrap(me.m, l, FONT)
+}
+
+/// the style a state's classes and `style` lines make, as an index (NONE for the default)
+fn style_of(d: &mut Drawing, classes: &FxMap<&str, &super::model::Class>, cls: &[String], styles: &[String]) -> u32 {
+    if cls.is_empty() && styles.is_empty() {
+        return NONE;
+    }
+    let mut st = Style::default();
+    for c in cls {
+        if let Some(c) = classes.get(c.as_str()) {
+            d.skipped += st.apply(&c.styles);
+        }
+    }
+    d.skipped += st.apply(styles);
+    d.styles.push(st);
+    (d.styles.len() - 1) as u32
+}
+
+// ---------------------------------------------------------------------------------------------
+// geometry
+
+/// a path through `pts` with rounded corners
+fn smooth(o: &mut String, pts: &[(f32, f32)]) {
+    let r = 5.0f32;
+    o.push('M');
+    num(o, pts[0].0);
+    o.push(',');
+    num(o, pts[0].1);
+    for i in 1..pts.len() {
+        if i + 1 == pts.len() {
+            o.push('L');
+            num(o, pts[i].0);
+            o.push(',');
+            num(o, pts[i].1);
+            break;
+        }
+        let (a, b, c) = (pts[i - 1], pts[i], pts[i + 1]);
+        let (l1, l2) = ((b.0 - a.0).hypot(b.1 - a.1), (c.0 - b.0).hypot(c.1 - b.1));
+        let k = r.min(l1 / 2.0).min(l2 / 2.0);
+        if l1 < 0.01 || l2 < 0.01 || k < 0.5 {
+            o.push('L');
+            num(o, b.0);
+            o.push(',');
+            num(o, b.1);
+            continue;
+        }
+        let (p, q) = ((b.0 - (b.0 - a.0) / l1 * k, b.1 - (b.1 - a.1) / l1 * k), (b.0 + (c.0 - b.0) / l2 * k, b.1 + (c.1 - b.1) / l2 * k));
+        o.push('L');
+        num(o, p.0);
+        o.push(',');
+        num(o, p.1);
+        o.push('Q');
+        num(o, b.0);
+        o.push(',');
+        num(o, b.1);
+        o.push(' ');
+        num(o, q.0);
+        o.push(',');
+        num(o, q.1);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// edge routes: the layout's routes as right-angled lines with rounded corners, leaving and
+// entering the boxes at spread-out points
+
+/// where a line along the flow axis meets the outline of a node: `cross` is the position across
+/// the flow, `far` the side away from the origin of the axes (bottom, or right)
+fn border_point(n: &DNode, (x, y): (f32, f32), cross: f32, far: bool, vertical: bool) -> (f32, f32) {
+    let (cx, cy) = (x + n.w / 2.0, y + n.h / 2.0);
+    // work in flow space: `a` across, `b` along; half sizes
+    let (ca, cb, ha, hb) = if vertical { (cx, cy, n.w / 2.0, n.h / 2.0) } else { (cy, cx, n.h / 2.0, n.w / 2.0) };
+    let da = (cross - ca).clamp(-ha + 0.1, ha - 0.1);
+    let reach = match n.sh {
+        Sh::Start | Sh::End => (ha * ha - da * da).max(0.0).sqrt(),
+        Sh::Choice => hb * (1.0 - da.abs() / ha),
+        _ => hb,
+    };
+    let b = if far { cb + reach } else { cb - reach };
+    if vertical { (cx + da, b) } else { (b, cy + da) }
+}
+
+type P = (f32, f32);
+
+/// The edge routes as drawn. Everything here is in flow space: `(a, b)` with `a` along the flow
+/// (down for TB, right for LR) and `b` across it.
+fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
+    let vertical = matches!(d.direction, layered::Direction::TB | layered::Direction::BT);
+    let fs = |p: P| -> P { if vertical { (p.1, p.0) } else { p } };
+    let un = |p: P| -> P { if vertical { (p.1, p.0) } else { p } };
+    let ne = d.edges.len();
+
+    // the rows of nodes (nodes of a rank are centred on one line): their extent along the flow
+    let mut rows: Vec<(f32, f32, f32)> = d
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.sh != Sh::Hidden)
+        .map(|(i, n)| {
+            let (px, py) = g.pos[i];
+            if vertical { (py + n.h / 2.0, py, py + n.h) } else { (px + n.w / 2.0, px, px + n.w) }
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut merged: Vec<(f32, f32)> = Vec::new();
+    let mut last_c = f32::NEG_INFINITY;
+    for (c, lo, hi) in rows {
+        if c - last_c < 1.0 {
+            let m = merged.last_mut().unwrap();
+            m.0 = m.0.min(lo);
+            m.1 = m.1.max(hi);
+        } else {
+            merged.push((lo, hi));
+            last_c = c;
+        }
+    }
+    // where the row holding `a` ends, in the direction `dir`
+    let row_edge = |a: f32, dir: f32| -> f32 {
+        let i = merged.partition_point(|r| r.1 + 0.5 < a);
+        match merged.get(i) {
+            Some(&(lo, hi)) if lo - 0.5 <= a => {
+                if dir > 0.0 { hi } else { lo }
+            }
+            _ => a + dir * 8.0,
+        }
+    };
+
+    // the ports: (node, far side, position across the flow of the other end, edge, is the end)
+    let mut ports: Vec<(u32, bool, f32, u32, bool)> = Vec::with_capacity(ne * 2);
+    for (k, e) in d.edges.iter().enumerate() {
+        let r = &g.routes[k];
+        if r.len() < 2 || e.from == e.to {
+            continue;
+        }
+        for (end, node, nb) in [(false, e.from as usize, r[1]), (true, e.to as usize, r[r.len() - 2])] {
+            let n = &d.nodes[node];
+            let (px, py) = g.pos[node];
+            let c = fs((px + n.w / 2.0, py + n.h / 2.0));
+            let q = fs(nb);
+            ports.push((node as u32, q.0 >= c.0, q.1, k as u32, end));
+        }
+    }
+    ports.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)).then(a.3.cmp(&b.3)));
+    let mut cross = vec![[0.0f32; 2]; ne];
+    let mut far = vec![[false; 2]; ne];
+    let mut i = 0;
+    while i < ports.len() {
+        let mut j = i;
+        while j < ports.len() && ports[j].0 == ports[i].0 && ports[j].1 == ports[i].1 {
+            j += 1;
+        }
+        let n = &d.nodes[ports[i].0 as usize];
+        let (px, py) = g.pos[ports[i].0 as usize];
+        let (c, half) = if vertical { (px + n.w / 2.0, n.w / 2.0) } else { (py + n.h / 2.0, n.h / 2.0) };
+        let cnt = j - i;
+        let spacing = if cnt > 1 { 16.0f32.min((half * 2.0 - 12.0).max(0.0) / (cnt - 1) as f32) } else { 0.0 };
+        for (m, p) in ports[i..j].iter().enumerate() {
+            cross[p.3 as usize][p.4 as usize] = c + (m as f32 - (cnt as f32 - 1.0) / 2.0) * spacing;
+            far[p.3 as usize][p.4 as usize] = p.1;
+        }
+        i = j;
+    }
+
+    // from a composite state's border out towards `nb`: the points up to the track `nb` is on
+    let leave = |r: (f32, f32, f32, f32), c: f32, nb: P| -> Vec<P> {
+        // the rectangle in flow space: along [a0, a1], across [b0, b1]
+        let (a0, a1, b0, b1) = if vertical { (r.1, r.1 + r.3, r.0, r.0 + r.2) } else { (r.0, r.0 + r.2, r.1, r.1 + r.3) };
+        let q = fs(nb);
+        let cb = c.clamp(b0 + 8.0, (b1 - 8.0).max(b0 + 8.0));
+        if q.0 < a0 {
+            vec![(a0, cb)]
+        } else if q.0 > a1 {
+            vec![(a1, cb)]
+        } else {
+            // the track passes beside it: out through the side
+            let lo = if vertical { a0 + TITLE_H + 8.0 } else { a0 + 8.0 };
+            let a = q.0.clamp(lo.min(a1 - 8.0), (a1 - 8.0).max(lo.min(a1 - 8.0)));
+            let edge = if q.1 < (b0 + b1) / 2.0 { b0 } else { b1 };
+            vec![(a, edge), (a, q.1)]
+        }
+    };
+
+    let rect_has = |r: (f32, f32, f32, f32), p: P| p.0 >= r.0 && p.0 <= r.0 + r.2 && p.1 >= r.1 && p.1 <= r.1 + r.3;
+    let mut out = Vec::with_capacity(ne);
+    for (k, e) in d.edges.iter().enumerate() {
+        let r = &g.routes[k];
+        if r.len() < 2 {
+            out.push(Vec::new());
+            continue;
+        }
+        if e.from == e.to {
+            out.push(r.clone());
+            continue;
+        }
+        let (a, b) = (e.from as usize, e.to as usize);
+        let centre = |n: usize| (g.pos[n].0 + d.nodes[n].w / 2.0, g.pos[n].1 + d.nodes[n].h / 2.0);
+        let mut inner = &r[1..r.len() - 1];
+        // the route's points that are level with the composite state it leaves or enters were only
+        // there to get round it: they go when the other end is beyond it
+        let along = |rc: (f32, f32, f32, f32)| if vertical { (rc.1, rc.1 + rc.3) } else { (rc.0, rc.0 + rc.2) };
+        if e.from_cluster != NONE {
+            let rc = g.cl_rect[e.from_cluster as usize];
+            let (a0, a1) = along(rc);
+            let oa = fs(centre(b)).0;
+            while let Some((f, rest)) = inner.split_first() {
+                let fa = fs(*f).0;
+                // a labelled edge keeps its track: the label is on it
+                let gone = if e.nt > 0 { rect_has(rc, *f) } else { (oa > a1 && fa <= a1 + 0.5) || (oa < a0 && fa >= a0 - 0.5) };
+                if !gone {
+                    break;
+                }
+                inner = rest;
+            }
+        }
+        if e.to_cluster != NONE {
+            let rc = g.cl_rect[e.to_cluster as usize];
+            let (a0, a1) = along(rc);
+            let oa = fs(centre(a)).0;
+            while let Some((l, rest)) = inner.split_last() {
+                let la = fs(*l).0;
+                let gone = if e.nt > 0 { rect_has(rc, *l) } else { (oa > a1 && la <= a1 + 0.5) || (oa < a0 && la >= a0 - 0.5) };
+                if !gone {
+                    break;
+                }
+                inner = rest;
+            }
+        }
+        let first_nb = inner.first().copied().unwrap_or_else(|| centre(b));
+        let last_nb = inner.last().copied().unwrap_or_else(|| centre(a));
+        let head: Vec<P> = if e.from_cluster != NONE {
+            leave(g.cl_rect[e.from_cluster as usize], cross[k][0], first_nb)
+        } else {
+            vec![fs(border_point(&d.nodes[a], g.pos[a], cross[k][0], far[k][0], vertical))]
+        };
+        let mut tail: Vec<P> = if e.to_cluster != NONE {
+            leave(g.cl_rect[e.to_cluster as usize], cross[k][1], last_nb)
+        } else {
+            vec![fs(border_point(&d.nodes[b], g.pos[b], cross[k][1], far[k][1], vertical))]
+        };
+        tail.reverse();
+        let mut pts: Vec<P> = Vec::with_capacity(r.len() * 2 + 4);
+        pts.extend_from_slice(&head);
+        let mut prev = *pts.last().unwrap();
+        let goal = tail[0];
+        for q in inner.iter().map(|&q| fs(q)).chain(std::iter::once(goal)).chain(tail[1..].iter().copied()) {
+            // right angles: along the flow, across, along the flow; the step across is made
+            // just past the row it leaves, where there is room
+            if (prev.1 - q.1).abs() > 0.5 && (prev.0 - q.0).abs() > 0.5 {
+                let dir = if q.0 > prev.0 { 1.0 } else { -1.0 };
+                let mut run = row_edge(prev.0, dir) + dir * 12.0;
+                if (run - q.0) * dir > -6.0 {
+                    run = (prev.0 + q.0) / 2.0;
+                }
+                pts.push((run, prev.1));
+                pts.push((run, q.1));
+            }
+            pts.push(q);
+            prev = q;
+        }
+        out.push(pts.into_iter().map(un).collect());
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// notes the palette does not carry
+
+fn note_colors(theme: &str) -> (&'static str, &'static str, &'static str) {
+    match theme {
+        "dark" => ("#4a4420", "#c9a227", "#f3ecc0"),
+        "forest" => ("#fff5ad", "#aaaa33", "#000000"),
+        "neutral" => ("#fff5ad", "#aaaa33", "#333333"),
+        _ => ("#fff5ad", "#facc15", "#28253d"),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// the drawing
+
+struct Geo {
+    pos: Vec<(f32, f32)>,
+    routes: Vec<Vec<(f32, f32)>>,
+    labels: Vec<Option<(f32, f32)>>,
+    /// (x, y, w, h) per drawn cluster, in `d.clusters` order
+    cl_rect: Vec<(f32, f32, f32, f32)>,
+    size: (f32, f32),
+}
+
+fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Meas) -> String {
+    let title_h = if doc.title.is_some() { 34.0 } else { 0.0 };
+    let (mut w, h) = (g.size.0 + 20.0, g.size.1 + 20.0 + title_h);
+    let mut x0 = -10.0f32;
+    let title_w = doc.title.as_ref().map_or(0.0, |t| me.w(t) * 18.0 / FONT + 20.0);
+    if title_w > w {
+        x0 -= (title_w - w) / 2.0;
+        w = title_w;
+    }
+    let finals = final_routes(d, g);
+    let mut o = String::with_capacity(1536 + d.nodes.len() * 300 + d.edges.len() * 260 + d.texts.len() * 60);
+    o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"");
+    num(&mut o, x0);
+    o.push(' ');
+    num(&mut o, -10.0 - title_h);
+    o.push(' ');
+    num(&mut o, w);
+    o.push(' ');
+    num(&mut o, h);
+    o.push_str("\" width=\"");
+    num(&mut o, w);
+    o.push_str("\" height=\"");
+    num(&mut o, h);
+    o.push_str("\" font-family=\"Arimo, Arial, sans-serif\" font-size=\"14\">");
+    if !doc.acc_title.is_empty() {
+        o.push_str("<title>");
+        esc(&mut o, &doc.acc_title);
+        o.push_str("</title>");
+    }
+    if !doc.acc_descr.is_empty() {
+        o.push_str("<desc>");
+        esc(&mut o, &doc.acc_descr);
+        o.push_str("</desc>");
+    }
+    o.push_str("<rect x=\"");
+    num(&mut o, x0);
+    o.push_str("\" y=\"");
+    num(&mut o, -10.0 - title_h);
+    o.push_str("\" width=\"");
+    num(&mut o, w);
+    o.push_str("\" height=\"");
+    num(&mut o, h);
+    o.push_str("\" fill=\"");
+    o.push_str(p.bg);
+    o.push_str("\"/>");
+    o.push_str("<style>.s{fill:");
+    o.push_str(p.node_fill);
+    o.push_str(";stroke:");
+    o.push_str(p.node_stroke);
+    o.push_str(";stroke-width:2}.e{fill:none;stroke:");
+    o.push_str(p.line);
+    o.push_str(";stroke-width:2}</style><defs><marker id=\"a\" viewBox=\"0 0 10 10\" refX=\"10\" refY=\"5\" markerWidth=\"10.5\" markerHeight=\"12.8\" markerUnits=\"userSpaceOnUse\" orient=\"auto\" preserveAspectRatio=\"none\"><path d=\"M0,0L10,5L0,10Z\" fill=\"");
+    o.push_str(p.line);
+    o.push_str("\"/></marker></defs>");
+    if let Some(t) = &doc.title {
+        o.push_str("<text x=\"");
+        num(&mut o, g.size.0 / 2.0);
+        o.push_str("\" y=\"");
+        num(&mut o, -10.0);
+        o.push_str("\" text-anchor=\"middle\" font-size=\"18\" font-weight=\"700\" fill=\"");
+        o.push_str(p.text);
+        o.push_str("\">");
+        esc(&mut o, t);
+        o.push_str("</text>");
+    }
+
+    // composite states and regions, outermost first
+    for &i in &d.order {
+        let c = &d.clusters[i];
+        let (x, y, cw, ch) = g.cl_rect[i];
+        if cw <= 0.0 || ch <= 0.0 {
+            continue;
+        }
+        if c.region {
+            continue;
+        }
+        let st = (c.style != NONE).then(|| &d.styles[c.style as usize]);
+        let fill = st.and_then(|s| s.fill.as_deref());
+        let stroke = st.and_then(|s| s.stroke.as_deref()).unwrap_or(p.node_stroke);
+        let sw = st.and_then(|s| s.stroke_width.as_deref()).unwrap_or(SW);
+        let inner = fill.unwrap_or(if c.depth % 2 == 0 { p.bg } else { p.cluster_fill });
+        o.push_str("<g class=\"cluster\"><rect x=\"");
+        num(&mut o, x);
+        o.push_str("\" y=\"");
+        num(&mut o, y);
+        o.push_str("\" width=\"");
+        num(&mut o, cw);
+        o.push_str("\" height=\"");
+        num(&mut o, ch);
+        o.push_str("\" rx=\"12\" fill=\"");
+        o.push_str(fill.unwrap_or(p.node_fill));
+        o.push_str("\" stroke=\"");
+        o.push_str(stroke);
+        o.push_str("\" stroke-width=\"");
+        o.push_str(sw);
+        o.push_str("\"/><rect x=\"");
+        num(&mut o, x);
+        o.push_str("\" y=\"");
+        num(&mut o, y + TITLE_H);
+        o.push_str("\" width=\"");
+        num(&mut o, cw);
+        o.push_str("\" height=\"");
+        num(&mut o, (ch - TITLE_H).max(0.0));
+        o.push_str("\" fill=\"");
+        o.push_str(inner);
+        o.push_str("\" stroke=\"");
+        o.push_str(stroke);
+        o.push_str("\" stroke-width=\"");
+        o.push_str(sw);
+        o.push_str("\"/>");
+        // the title
+        let color = st.and_then(|s| s.color.as_deref()).unwrap_or(p.text);
+        for j in 0..c.nt {
+            o.push_str("<text x=\"");
+            num(&mut o, x + cw / 2.0);
+            o.push_str("\" y=\"");
+            num(&mut o, y + 20.7 + j as f32 * LH);
+            o.push_str("\" text-anchor=\"middle\" fill=\"");
+            o.push_str(color);
+            o.push_str("\">");
+            esc(&mut o, &d.texts[(c.t0 + j) as usize]);
+            o.push_str("</text>");
+        }
+        // dashed dividers between concurrent regions
+        let regions: Vec<usize> = c.children.iter().copied().filter(|&k| d.clusters[k].region).collect();
+        if regions.len() > 1 {
+            let mut rs: Vec<(f32, f32, f32, f32)> = regions.iter().map(|&k| g.cl_rect[k]).collect();
+            let horizontal = matches!(d.direction, layered::Direction::LR | layered::Direction::RL);
+            if horizontal {
+                rs.sort_by(|a, b| a.1.total_cmp(&b.1));
+            } else {
+                rs.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+            for k in 1..rs.len() {
+                let (a, b) = (rs[k - 1], rs[k]);
+                o.push_str("<path d=\"");
+                if horizontal {
+                    let m = ((a.1 + a.3) + b.1) / 2.0;
+                    o.push('M');
+                    num(&mut o, x);
+                    o.push(',');
+                    num(&mut o, m);
+                    o.push('H');
+                    num(&mut o, x + cw);
+                } else {
+                    let m = ((a.0 + a.2) + b.0) / 2.0;
+                    o.push('M');
+                    num(&mut o, m);
+                    o.push(',');
+                    num(&mut o, y + TITLE_H);
+                    o.push('V');
+                    num(&mut o, y + ch);
+                }
+                o.push_str("\" fill=\"none\" stroke=\"");
+                o.push_str(stroke);
+                o.push_str("\" stroke-width=\"");
+                o.push_str(sw);
+                o.push_str("\" stroke-dasharray=\"10 10\"/>");
+            }
+        }
+        o.push_str("</g>");
+    }
+
+    // transitions and the dotted lines of notes
+    o.push_str("<g class=\"edges\">");
+    for (k, e) in d.edges.iter().enumerate() {
+        let pts = &finals[k];
+        if pts.len() < 2 {
+            continue;
+        }
+        o.push_str("<path class=\"e\" d=\"");
+        smooth(&mut o, pts);
+        if e.note {
+            o.push_str("\" stroke-dasharray=\"5\"/>");
+        } else {
+            o.push_str("\" marker-end=\"url(#a)\"/>");
+        }
+    }
+    o.push_str("</g>");
+
+    // states
+    let (note_fill, note_stroke, note_text) = note_colors(theme);
+    o.push_str("<g class=\"nodes\" text-anchor=\"middle\" fill=\"");
+    o.push_str(p.text);
+    o.push_str("\">");
+    for (i, n) in d.nodes.iter().enumerate() {
+        if n.sh == Sh::Hidden {
+            continue;
+        }
+        let (x, y) = g.pos[i];
+        let (cx, cy) = (x + n.w / 2.0, y + n.h / 2.0);
+        let st = (n.style != NONE).then(|| &d.styles[n.style as usize]);
+        let link = (n.state != NONE).then(|| doc.links.iter().find(|l| l.id == doc.states[n.state as usize].id)).flatten();
+        if let Some(l) = link {
+            o.push_str("<a href=\"");
+            esc(&mut o, &l.url);
+            o.push_str("\">");
+        }
+        o.push_str("<g class=\"node\"");
+        if n.state != NONE {
+            o.push_str(" data-id=\"");
+            esc(&mut o, &doc.states[n.state as usize].id);
+            o.push('"');
+        }
+        o.push('>');
+        match n.sh {
+            Sh::Start => {
+                o.push_str("<circle cx=\"");
+                num(&mut o, cx);
+                o.push_str("\" cy=\"");
+                num(&mut o, cy);
+                o.push_str("\" r=\"7\" fill=\"");
+                o.push_str(p.line);
+                o.push_str("\"/>");
+            }
+            Sh::End => {
+                o.push_str("<circle cx=\"");
+                num(&mut o, cx);
+                o.push_str("\" cy=\"");
+                num(&mut o, cy);
+                o.push_str("\" r=\"7\" fill=\"");
+                o.push_str(p.node_fill);
+                o.push_str("\" stroke=\"");
+                o.push_str(p.line);
+                o.push_str("\" stroke-width=\"2\"/><circle cx=\"");
+                num(&mut o, cx);
+                o.push_str("\" cy=\"");
+                num(&mut o, cy);
+                o.push_str("\" r=\"2.5\" fill=\"");
+                o.push_str(p.node_stroke);
+                o.push_str("\" stroke=\"");
+                o.push_str(p.node_stroke);
+                o.push_str("\" stroke-width=\"2\"/>");
+            }
+            Sh::Fork => {
+                o.push_str("<rect x=\"");
+                num(&mut o, x);
+                o.push_str("\" y=\"");
+                num(&mut o, y);
+                o.push_str("\" width=\"");
+                num(&mut o, n.w);
+                o.push_str("\" height=\"");
+                num(&mut o, n.h);
+                o.push_str("\" fill=\"");
+                o.push_str(p.line);
+                o.push_str("\"/>");
+            }
+            Sh::Choice => {
+                // a diamond with softened tips
+                let (r, k) = (14.0f32, 1.41f32);
+                o.push_str("<path ");
+                shape_attrs(&mut o, st);
+                o.push_str(" d=\"M");
+                num(&mut o, cx - k);
+                o.push(',');
+                num(&mut o, cy - r + k);
+                o.push('Q');
+                num(&mut o, cx);
+                o.push(',');
+                num(&mut o, cy - r);
+                o.push(' ');
+                num(&mut o, cx + k);
+                o.push(',');
+                num(&mut o, cy - r + k);
+                o.push('L');
+                num(&mut o, cx + r - k);
+                o.push(',');
+                num(&mut o, cy - k);
+                o.push('Q');
+                num(&mut o, cx + r);
+                o.push(',');
+                num(&mut o, cy);
+                o.push(' ');
+                num(&mut o, cx + r - k);
+                o.push(',');
+                num(&mut o, cy + k);
+                o.push('L');
+                num(&mut o, cx + k);
+                o.push(',');
+                num(&mut o, cy + r - k);
+                o.push('Q');
+                num(&mut o, cx);
+                o.push(',');
+                num(&mut o, cy + r);
+                o.push(' ');
+                num(&mut o, cx - k);
+                o.push(',');
+                num(&mut o, cy + r - k);
+                o.push('L');
+                num(&mut o, cx - r + k);
+                o.push(',');
+                num(&mut o, cy + k);
+                o.push('Q');
+                num(&mut o, cx - r);
+                o.push(',');
+                num(&mut o, cy);
+                o.push(' ');
+                num(&mut o, cx - r + k);
+                o.push(',');
+                num(&mut o, cy - k);
+                o.push_str("Z\"/>");
+            }
+            Sh::Note => {
+                o.push_str("<rect x=\"");
+                num(&mut o, x);
+                o.push_str("\" y=\"");
+                num(&mut o, y);
+                o.push_str("\" width=\"");
+                num(&mut o, n.w);
+                o.push_str("\" height=\"");
+                num(&mut o, n.h);
+                o.push_str("\" fill=\"");
+                o.push_str(note_fill);
+                o.push_str("\" stroke=\"");
+                o.push_str(note_stroke);
+                o.push_str("\" stroke-width=\"2\"/>");
+                for j in 0..n.nt {
+                    o.push_str("<text x=\"");
+                    num(&mut o, cx);
+                    o.push_str("\" y=\"");
+                    num(&mut o, y + 15.0 + 12.67 + j as f32 * LH);
+                    o.push_str("\" fill=\"");
+                    o.push_str(note_text);
+                    o.push_str("\">");
+                    esc(&mut o, &d.texts[(n.t0 + j) as usize]);
+                    o.push_str("</text>");
+                }
+            }
+            Sh::Box => {
+                o.push_str("<rect ");
+                shape_attrs(&mut o, st);
+                o.push_str(" x=\"");
+                num(&mut o, x);
+                o.push_str("\" y=\"");
+                num(&mut o, y);
+                o.push_str("\" width=\"");
+                num(&mut o, n.w);
+                o.push_str("\" height=\"");
+                num(&mut o, n.h);
+                o.push_str("\" rx=\"5\"/>");
+                let color = st.and_then(|s| s.color.as_deref());
+                let stroke = st.and_then(|s| s.stroke.as_deref()).unwrap_or(p.node_stroke);
+                let mut ty = y + 8.0 + 12.67;
+                for j in 0..n.nt {
+                    text_line(&mut o, cx, ty, color, &d.texts[(n.t0 + j) as usize]);
+                    ty += LH;
+                }
+                if n.nd > 0 {
+                    let dy = y + 8.0 + n.nt as f32 * LH + 4.0;
+                    o.push_str("<path d=\"M");
+                    num(&mut o, x);
+                    o.push(',');
+                    num(&mut o, dy);
+                    o.push('H');
+                    num(&mut o, x + n.w);
+                    o.push_str("\" stroke=\"");
+                    o.push_str(stroke);
+                    o.push_str("\" stroke-width=\"");
+                    o.push_str(st.and_then(|s| s.stroke_width.as_deref()).unwrap_or(SW));
+                    o.push_str("\"/>");
+                    ty = dy + 4.0 + 12.67;
+                    for j in 0..n.nd {
+                        text_line(&mut o, cx, ty, color, &d.texts[(n.t0 + n.nt + j) as usize]);
+                        ty += LH;
+                    }
+                }
+            }
+            Sh::Hidden => {}
+        }
+        o.push_str("</g>");
+        if link.is_some() {
+            o.push_str("</a>");
+        }
+    }
+    o.push_str("</g>");
+
+    // transition labels last, on a background so the line behind does not cross the text
+    o.push_str("<g class=\"labels\" text-anchor=\"middle\" fill=\"");
+    o.push_str(p.text);
+    o.push_str("\">");
+    for (k, e) in d.edges.iter().enumerate() {
+        let (Some(Some((lx, ly))), true) = (g.labels.get(k), e.nt > 0) else { continue };
+        let mut lw: f32 = 0.0;
+        for j in 0..e.nt {
+            lw = lw.max(me.w(&d.texts[(e.t0 + j) as usize]));
+        }
+        let (lw, lh) = (lw + 8.0, e.nt as f32 * LH + 8.0);
+        o.push_str("<rect x=\"");
+        num(&mut o, *lx);
+        o.push_str("\" y=\"");
+        num(&mut o, *ly);
+        o.push_str("\" width=\"");
+        num(&mut o, lw);
+        o.push_str("\" height=\"");
+        num(&mut o, lh);
+        o.push_str("\" rx=\"6\" fill=\"");
+        o.push_str(p.label_bg);
+        o.push_str("\" stroke=\"");
+        o.push_str(p.line);
+        o.push_str("\"/>");
+        for j in 0..e.nt {
+            text_line(&mut o, lx + lw / 2.0, ly + 4.0 + 11.4 + j as f32 * LH, None, &d.texts[(e.t0 + j) as usize]);
+        }
+    }
+    o.push_str("</g></svg>");
+    o
+}
+
+/// `class="s"` or the attributes of a custom style
+fn shape_attrs(o: &mut String, st: Option<&Style>) {
+    match st {
+        None => o.push_str("class=\"s\""),
+        Some(s) => {
+            o.push_str("class=\"s\" style=\"");
+            if let Some(v) = &s.fill {
+                o.push_str("fill:");
+                o.push_str(v);
+                o.push(';');
+            }
+            if let Some(v) = &s.stroke {
+                o.push_str("stroke:");
+                o.push_str(v);
+                o.push(';');
+            }
+            if let Some(v) = &s.stroke_width {
+                o.push_str("stroke-width:");
+                o.push_str(v);
+                o.push(';');
+            }
+            if let Some(v) = &s.dash {
+                o.push_str("stroke-dasharray:");
+                o.push_str(v);
+                o.push(';');
+            }
+            o.push('"');
+        }
+    }
+}
+
+fn text_line(o: &mut String, x: f32, y: f32, color: Option<&str>, text: &str) {
+    o.push_str("<text x=\"");
+    num(o, x);
+    o.push_str("\" y=\"");
+    num(o, y);
+    o.push('"');
+    if let Some(c) = color {
+        o.push_str(" fill=\"");
+        o.push_str(c);
+        o.push('"');
+    }
+    o.push('>');
+    esc(o, text);
+    o.push_str("</text>");
+}
+
+// ---------------------------------------------------------------------------------------------
+// the entry point
+
+/// Parse, lay out and draw a state diagram. `theme` is `default`, `forest`, `dark` or `neutral`;
+/// `fast` trades layout quality for speed.
+pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
+    let t0 = std::time::Instant::now();
+    let palette = Palette::by_name(theme)?;
+    let doc = super::parse_with(src, &Limits::NONE)?;
+    render_doc(&doc, &palette, theme, fast, t0)
+}
+
+/// [`render`] for an already parsed diagram
+pub fn render_document(doc: &Document, theme: &str, fast: bool) -> Result<Rendered, String> {
+    let palette = Palette::by_name(theme)?;
+    render_doc(doc, &palette, theme, fast, std::time::Instant::now())
+}
+
+fn render_doc(doc: &Document, palette: &Palette, theme: &str, fast: bool, t0: std::time::Instant) -> Result<Rendered, String> {
+    let m = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
+    let me = Meas::new(&m);
+    let mut notes = Vec::new();
+    let mut d = build(doc, &me, &mut notes);
+    // clusters: parents before children, and each one's depth
+    let order = cluster_order(&mut d);
+    d.order = order.clone();
+    let t1 = t0.elapsed();
+
+    let nodes: Vec<layered::Node> = d.nodes.iter().map(|n| layered::Node { w: n.w, h: n.h }).collect();
+    let edges: Vec<layered::Edge> = d
+        .edges
+        .iter()
+        .map(|e| layered::Edge {
+            from: e.from as usize,
+            to: e.to as usize,
+            label: (e.nt > 0).then(|| {
+                let mut w: f32 = 0.0;
+                for j in 0..e.nt {
+                    w = w.max(me.w(&d.texts[(e.t0 + j) as usize]));
+                }
+                (w + 8.0, e.nt as f32 * LH + 8.0)
+            }),
+            min_len: 1,
+        })
+        .collect();
+    // the layout's clusters, in `order`
+    let mut new_of = vec![0usize; d.clusters.len()];
+    for (new, &old) in order.iter().enumerate() {
+        new_of[old] = new;
+    }
+    let lay_clusters: Vec<layered::Cluster> = order
+        .iter()
+        .map(|&old| {
+            let c = &d.clusters[old];
+            let (title, pad) = if c.region {
+                ((0.0, 0.0), REGION_PAD)
+            } else {
+                let mut tw: f32 = 0.0;
+                for j in 0..c.nt {
+                    tw = tw.max(me.w(&d.texts[(c.t0 + j) as usize]));
+                }
+                ((tw, TITLE_H + (c.nt.max(1) - 1) as f32 * LH), CL_PAD)
+            };
+            layered::Cluster { nodes: c.nodes.clone(), children: c.children.iter().map(|&k| new_of[k]).collect(), pad, title }
+        })
+        .collect();
+    let params = layered::Params { direction: d.direction, fast, ..Default::default() };
+    let lay = layered::layout(&nodes, &edges, &lay_clusters, &params);
+    let t2 = t0.elapsed();
+
+    let mut cl_rect = vec![(0.0, 0.0, 0.0, 0.0); d.clusters.len()];
+    for (old, r) in cl_rect.iter_mut().enumerate() {
+        if let Some(&x) = lay.clusters.get(new_of[old]) {
+            *r = x;
+        }
+    }
+    let geo = Geo { pos: lay.pos, routes: lay.routes, labels: lay.labels, cl_rect, size: lay.size };
+    let svg = draw(doc, &d, &geo, palette, theme, &me);
+    let t3 = t0.elapsed();
+    let ms = |x: std::time::Duration| x.as_secs_f64() * 1000.0;
+    Ok(Rendered { svg, notes, phases: (ms(t1), ms(t2 - t1), ms(t3 - t2)) })
+}
+
+/// the clusters with parents before children (breadth first from the roots); sets each one's depth
+fn cluster_order(d: &mut Drawing) -> Vec<usize> {
+    let n = d.clusters.len();
+    let mut has_parent = vec![false; n];
+    for c in &d.clusters {
+        for &k in &c.children {
+            has_parent[k] = true;
+        }
+    }
+    let mut order = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    for r in 0..n {
+        if !has_parent[r] {
+            seen[r] = true;
+            order.push(r);
+        }
+    }
+    let mut i = 0;
+    while i < order.len() {
+        let c = order[i];
+        i += 1;
+        let depth = d.clusters[c].depth + if d.clusters[c].region { 0 } else { 1 };
+        let kids = d.clusters[c].children.clone();
+        for k in kids {
+            if !seen[k] {
+                seen[k] = true;
+                d.clusters[k].depth = depth;
+                order.push(k);
+            }
+        }
+    }
+    // anything left is in a loop of parents (not possible from the parser): take it as it is
+    for (c, s) in seen.iter().enumerate() {
+        if !s {
+            order.push(c);
+        }
+    }
+    order
+}
