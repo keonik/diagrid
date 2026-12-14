@@ -1,0 +1,300 @@
+//! Flowcharts end to end: Mermaid text -> model -> layered layout -> SVG.
+
+use crate::flowchart::{self, Document, LabelType};
+use crate::flowdraw::{self, Cluster, Edge, Flow, Head, Node, Palette, Shape, Stroke, Style};
+use crate::layered;
+use crate::text::Metrics;
+use std::collections::HashMap;
+
+/// the kind of diagram a text holds
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Er,
+    Flowchart,
+}
+
+/// What the diagram is, from its header line (after front matter, blank lines, comments and
+/// directives). Err names the header when it is not one we draw.
+pub fn detect(src: &str) -> Result<Kind, String> {
+    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
+    // front matter: a `---` line, then lines to the next `---`
+    let mut in_front = false;
+    let mut first = None;
+    for (n, l) in src.lines().map(str::trim).enumerate() {
+        if l == "---" && (in_front || src.lines().take(n).all(|p| p.trim().is_empty() || p.trim().starts_with("%%"))) {
+            in_front = !in_front;
+            continue;
+        }
+        if in_front || l.is_empty() || l.starts_with("%%") {
+            continue;
+        }
+        first = Some(l);
+        break;
+    }
+    let Some(first) = first else { return Err("the diagram is empty".into()) };
+    let word: String = first.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>().to_ascii_lowercase();
+    match word.as_str() {
+        "erdiagram" => Ok(Kind::Er),
+        "graph" | "flowchart" | "flowchart-elk" | "swimlane-beta" => Ok(Kind::Flowchart),
+        other => Err(format!("`{other}` diagrams are not supported yet (erDiagram and flowchart are)")),
+    }
+}
+
+fn decode_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        if let Some(end) = rest.find(';').filter(|e| *e <= 8) {
+            let name = &rest[1..end];
+            let ch = match name {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some('\u{a0}'),
+                "colon" => Some(':'),
+                "semi" => Some(';'),
+                "num" => Some('#'),
+                "percnt" => Some('%'),
+                "lpar" => Some('('),
+                "rpar" => Some(')'),
+                n if n.starts_with('#') => n[1..].parse::<u32>().ok().and_then(char::from_u32),
+                _ => None,
+            };
+            if let Some(c) = ch {
+                out.push(c);
+                rest = &rest[end + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// a label as plain lines: `<br>` is a line break, other tags and markdown marks go, entities decode
+pub fn plain_label(text: &str, kind: LabelType) -> String {
+    let mut out = String::with_capacity(text.len());
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'<' {
+            if let Some(end) = text[i..].find('>') {
+                let tag = text[i + 1..i + end].trim().trim_end_matches('/').trim().to_ascii_lowercase();
+                if tag == "br" {
+                    out.push('\n');
+                    i += end + 1;
+                    continue;
+                }
+                // `<b>`, `</i>`, `<span ...>`: drop; a lone `<` followed by text stays
+                if tag.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '/') {
+                    i += end + 1;
+                    continue;
+                }
+            }
+        }
+        let c = text[i..].chars().next().unwrap();
+        out.push(c);
+        i += c.len_utf8();
+    }
+    let out = decode_entities(&out);
+    if kind == LabelType::Markdown {
+        return out.replace("**", "").replace("__", "").replace(['*', '`'], "");
+    }
+    out
+}
+
+fn direction(d: &str) -> layered::Direction {
+    match d {
+        "LR" => layered::Direction::LR,
+        "RL" => layered::Direction::RL,
+        "BT" => layered::Direction::BT,
+        _ => layered::Direction::TB,
+    }
+}
+
+fn heads(ty: &str) -> (Head, Head) {
+    let (double, base) = match ty.strip_prefix("double_") {
+        Some(b) => (true, b),
+        None => (false, ty),
+    };
+    let end = match base {
+        "arrow_point" => Head::Arrow,
+        "arrow_cross" => Head::Cross,
+        "arrow_circle" => Head::Circle,
+        _ => Head::None,
+    };
+    (if double { end } else { Head::None }, end)
+}
+
+/// a drawable flowchart and what the layout needs
+pub struct Built {
+    pub flow: Flow,
+    pub direction: layered::Direction,
+    pub clusters: Vec<layered::Cluster>,
+    /// properties of `style` / `classDef` / `linkStyle` lines that are not drawn
+    pub skipped: usize,
+}
+
+pub fn build(doc: &Document, m: &Metrics) -> Built {
+    let mut skipped = 0;
+    // a vertex named like a subgraph (from a link to it) is the subgraph, not a node
+    let sg_ids: std::collections::HashSet<&str> = doc.subgraphs.iter().map(|s| s.id.as_str()).collect();
+    let verts: Vec<&flowchart::Vertex> = doc.vertices.iter().filter(|v| !sg_ids.contains(v.id.as_str())).collect();
+    let index: HashMap<&str, usize> = verts.iter().enumerate().map(|(i, v)| (v.id.as_str(), i)).collect();
+    let classes: HashMap<&str, &flowchart::Class> = doc.classes.iter().map(|c| (c.id.as_str(), c)).collect();
+    let default_class = classes.get("default");
+
+    let nodes: Vec<Node> = verts
+        .iter()
+        .map(|v| {
+            let mut style = Style::default();
+            if v.classes.is_empty() {
+                if let Some(c) = default_class {
+                    skipped += style.apply(&c.styles);
+                }
+            }
+            for c in &v.classes {
+                if let Some(c) = classes.get(c.as_str()) {
+                    skipped += style.apply(&c.styles);
+                }
+            }
+            skipped += style.apply(&v.styles);
+            let shape = v.r#type.map_or(Shape::Rect, Shape::from_name);
+            Node { id: v.id.clone(), label: plain_label(&v.text, v.label_type), shape, style }
+        })
+        .collect();
+
+    // subgraphs: parents before children, so the drawing paints outer boxes first
+    let sg_index: HashMap<&str, usize> = doc.subgraphs.iter().enumerate().map(|(i, s)| (s.id.as_str(), i)).collect();
+    let n_sg = doc.subgraphs.len();
+    let mut parent = vec![usize::MAX; n_sg];
+    for (i, s) in doc.subgraphs.iter().enumerate() {
+        for member in &s.nodes {
+            if let Some(&c) = sg_index.get(member.as_str()) {
+                parent[c] = i;
+            }
+        }
+    }
+    let depth = |mut i: usize| {
+        let mut d = 0;
+        while parent[i] != usize::MAX && d <= n_sg {
+            i = parent[i];
+            d += 1;
+        }
+        d
+    };
+    let mut order: Vec<usize> = (0..n_sg).collect();
+    order.sort_by_key(|&i| depth(i));
+    let mut new_of = vec![0usize; n_sg];
+    for (new, &old) in order.iter().enumerate() {
+        new_of[old] = new;
+    }
+    let mut clusters = Vec::with_capacity(n_sg);
+    let mut drawn_clusters = Vec::with_capacity(n_sg);
+    for &old in &order {
+        let s = &doc.subgraphs[old];
+        let title = plain_label(&s.title, s.label_type);
+        let mut style = Style::default();
+        for c in &s.classes {
+            if let Some(c) = classes.get(c.as_str()) {
+                skipped += style.apply(&c.styles);
+            }
+        }
+        let tw = title.lines().map(|l| m.width(l, flowdraw::FONT)).fold(0.0, f32::max);
+        let mut members = vec![];
+        let mut children = vec![];
+        for member in &s.nodes {
+            if let Some(&c) = sg_index.get(member.as_str()) {
+                children.push(new_of[c]);
+            } else if let Some(&n) = index.get(member.as_str()) {
+                members.push(n);
+            }
+        }
+        clusters.push(layered::Cluster { nodes: members, children, pad: 16.0, title: (tw + 8.0, if title.is_empty() { 0.0 } else { 22.0 }) });
+        drawn_clusters.push(Cluster { title, style });
+    }
+    // a subgraph's first node, for links that name a subgraph
+    let first_node = |id: &str| -> Option<usize> {
+        let mut cur = *sg_index.get(id)?;
+        for _ in 0..=n_sg {
+            let s = &doc.subgraphs[cur];
+            if let Some(n) = s.nodes.iter().find_map(|m| index.get(m.as_str())) {
+                return Some(*n);
+            }
+            cur = s.nodes.iter().find_map(|m| sg_index.get(m.as_str()).copied())?;
+        }
+        None
+    };
+
+    let mut edges = Vec::with_capacity(doc.edges.len());
+    for e in &doc.edges {
+        let (Some(a), Some(b)) = (index.get(e.start.as_str()).copied().or_else(|| first_node(&e.start)), index.get(e.end.as_str()).copied().or_else(|| first_node(&e.end))) else { continue };
+        let stroke = match e.stroke {
+            "thick" => Stroke::Thick,
+            "dotted" => Stroke::Dotted,
+            "invisible" => Stroke::Invisible,
+            _ => Stroke::Normal,
+        };
+        let (start, end) = heads(e.r#type);
+        let mut style = Style::default();
+        if let Some(lines) = &e.style {
+            skipped += style.apply(lines);
+        }
+        edges.push(Edge { from: a, to: b, stroke, start, end, label: plain_label(&e.text, e.label_type), style });
+    }
+    Built { flow: Flow { nodes, edges, clusters: drawn_clusters }, direction: direction(&doc.direction), clusters, skipped }
+}
+
+/// lay out and draw; the SVG text
+pub fn draw(built: &Built, theme: &str, fast: bool, m: &Metrics) -> Result<String, String> {
+    let palette = Palette::by_name(theme)?;
+    let sized = flowdraw::size_nodes(&built.flow, m);
+    let nodes: Vec<layered::Node> = sized.iter().map(|s| layered::Node { w: s.w, h: s.h }).collect();
+    let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)) }).collect();
+    let params = layered::Params { direction: built.direction, fast, ..Default::default() };
+    let lay = layered::layout(&nodes, &edges, &built.clusters, &params);
+    let placed = flowdraw::Placed { pos: &lay.pos, routes: &lay.routes, labels: &lay.labels, clusters: &lay.clusters, size: lay.size };
+    Ok(flowdraw::draw(&built.flow, &sized, &placed, &palette, m))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_the_diagram_kind() {
+        assert_eq!(detect("erDiagram\n A ||--o{ B : x").unwrap(), Kind::Er);
+        assert_eq!(detect("\n%% note\nflowchart TD\n A-->B").unwrap(), Kind::Flowchart);
+        assert_eq!(detect("---\ntitle: t\n---\ngraph LR\n A-->B").unwrap(), Kind::Flowchart);
+        assert!(detect("sequenceDiagram\n A->>B: hi").unwrap_err().contains("sequencediagram"));
+        assert!(detect("  \n").is_err());
+    }
+
+    #[test]
+    fn labels_become_plain_lines() {
+        assert_eq!(plain_label("one<br/>two <b>bold</b> &amp; more", LabelType::Text), "one\ntwo bold & more");
+        assert_eq!(plain_label("**bold** and *it*", LabelType::Markdown), "bold and it");
+    }
+
+    #[test]
+    fn draws_a_flowchart_with_a_subgraph_and_a_link_to_it() {
+        let m = Metrics::new(include_bytes!("../assets/Arimo.ttf"));
+        let doc = flowchart::parse("flowchart TD\n A[Start] --> S\n subgraph S [Group]\n  B{ok?} -->|yes| C((end))\n  subgraph T\n   D\n  end\n end\n").unwrap();
+        let built = build(&doc, &m);
+        assert_eq!(built.flow.nodes.len(), 4);
+        assert_eq!(built.clusters.len(), 2);
+        // the outer subgraph is painted first
+        assert_eq!(built.flow.clusters[0].title, "Group");
+        let svg = draw(&built, "default", false, &m).unwrap();
+        assert!(svg.starts_with("<svg") && svg.matches("class=\"node\"").count() == 4);
+    }
+}

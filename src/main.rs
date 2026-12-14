@@ -36,8 +36,27 @@ fn main() {
         eprintln!("{input}: {e}");
         std::process::exit(1)
     });
-    // `.json` (or stdin starting with `{`) is the generic box-and-edge graph, anything else Mermaid erDiagram
-    let parsed = if input.ends_with(".json") || (input == "-" && src.trim_start().starts_with('{')) { graph::parse(&src) } else { parse::parse(&src) };
+    // `.json` (or stdin starting with `{`) is the generic box-and-edge graph, anything else Mermaid text
+    let is_graph = input.ends_with(".json") || (input == "-" && src.trim_start().starts_with('{'));
+    if !is_graph {
+        match diagrid::flow::detect(&src) {
+            Ok(diagrid::flow::Kind::Flowchart) => {
+                return match run::run_flow(&src, &job) {
+                    Ok(done) => eprintln!("{}", done.summary),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(1);
+                    }
+                };
+            }
+            Ok(diagrid::flow::Kind::Er) => {}
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let parsed = if is_graph { graph::parse(&src) } else { parse::parse(&src) };
     let model = parsed.unwrap_or_else(|e| {
         eprintln!("parse error: {e}");
         std::process::exit(1)
