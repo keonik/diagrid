@@ -322,6 +322,73 @@ fn shape_svg(o: &mut String, shape: Shape, x: f32, y: f32, w: f32, h: f32, attrs
     }
 }
 
+/// the corners of a polygonal shape, or None for the round and rectangular ones
+fn polygon(shape: Shape, x: f32, y: f32, w: f32, h: f32) -> Option<Vec<(f32, f32)>> {
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    Some(match shape {
+        Shape::Diamond => vec![(cx, y), (x + w, cy), (cx, y + h), (x, cy)],
+        Shape::Hexagon => {
+            let d = (h / 2.0).min(w / 3.0);
+            vec![(x + d, y), (x + w - d, y), (x + w, cy), (x + w - d, y + h), (x + d, y + h), (x, cy)]
+        }
+        Shape::LeanRight | Shape::LeanLeft | Shape::Trapezoid | Shape::InvTrapezoid => {
+            let d = (h * 0.3).min(w / 3.0);
+            match shape {
+                Shape::LeanRight => vec![(x + d, y), (x + w, y), (x + w - d, y + h), (x, y + h)],
+                Shape::LeanLeft => vec![(x, y), (x + w - d, y), (x + w, y + h), (x + d, y + h)],
+                Shape::Trapezoid => vec![(x + d, y), (x + w - d, y), (x + w, y + h), (x, y + h)],
+                _ => vec![(x, y), (x + w, y), (x + w - d, y + h), (x + d, y + h)],
+            }
+        }
+        Shape::Odd => {
+            let d = (h * 0.3).min(w / 3.0);
+            vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x + d, cy)]
+        }
+        _ => return None,
+    })
+}
+
+/// where the line from a node's centre towards `to` leaves the node's outline
+fn clip(shape: Shape, x: f32, y: f32, w: f32, h: f32, to: (f32, f32)) -> (f32, f32) {
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    let (dx, dy) = (to.0 - cx, to.1 - cy);
+    if dx.abs() < 1e-3 && dy.abs() < 1e-3 {
+        return (cx, cy);
+    }
+    match shape {
+        Shape::Circle | Shape::DoubleCircle | Shape::Ellipse => {
+            let (rx, ry) = if shape == Shape::Ellipse { (w / 2.0, h / 2.0) } else { (w.min(h) / 2.0, w.min(h) / 2.0) };
+            let t = 1.0 / ((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt();
+            (cx + dx * t, cy + dy * t)
+        }
+        _ => match polygon(shape, x, y, w, h) {
+            Some(pts) => {
+                // the nearest crossing of the ray with an edge of the polygon
+                let mut best = f32::INFINITY;
+                for i in 0..pts.len() {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+                    let den = dx * ey - dy * ex;
+                    if den.abs() < 1e-6 {
+                        continue;
+                    }
+                    let t = ((a.0 - cx) * ey - (a.1 - cy) * ex) / den;
+                    let u = ((a.0 - cx) * dy - (a.1 - cy) * dx) / den;
+                    if t > 0.0 && (0.0..=1.0).contains(&u) && t < best {
+                        best = t;
+                    }
+                }
+                if best.is_finite() { (cx + dx * best, cy + dy * best) } else { to }
+            }
+            None => {
+                // the bounding box
+                let t = (w / 2.0 / dx.abs().max(1e-6)).min(h / 2.0 / dy.abs().max(1e-6));
+                (cx + dx * t, cy + dy * t)
+            }
+        },
+    }
+}
+
 /// just the `stroke=...` part of an attribute string
 fn stroke_attrs(attrs: &str) -> &str {
     attrs.find("stroke=").map_or("", |i| &attrs[i..])
@@ -416,6 +483,16 @@ pub fn draw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m: &Metr
         if route.len() < 2 || e.stroke == Stroke::Invisible {
             continue;
         }
+        // the route leaves the node's bounding box; bring its ends to the shape's outline
+        let mut pts = route.clone();
+        if e.from != e.to {
+            let (a, b) = (e.from, e.to);
+            let (sa, sb) = (&sized[a], &sized[b]);
+            pts[0] = clip(flow.nodes[a].shape, placed.pos[a].0, placed.pos[a].1, sa.w, sa.h, pts[1]);
+            let n = pts.len();
+            pts[n - 1] = clip(flow.nodes[b].shape, placed.pos[b].0, placed.pos[b].1, sb.w, sb.h, pts[n - 2]);
+        }
+        let route = &pts;
         let color = line_color(e);
         let width = e.style.stroke_width.as_deref().unwrap_or(if e.stroke == Stroke::Thick { "3.5" } else { "1.8" });
         let _ = write!(o, "<path d=\"");
