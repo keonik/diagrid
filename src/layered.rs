@@ -545,7 +545,9 @@ struct G {
     dn_s: Vec<u32>,
     dn_n: Vec<u32>,
     dn_g: Vec<u32>,
-    seg_w: Vec<u32>,
+    up_w: Vec<u32>,
+    dn_w: Vec<u32>,
+    ns: usize,
     rs: Vec<u32>,
     ord: Vec<u32>,
     pos: Vec<u32>,
@@ -756,7 +758,9 @@ fn layout_comp(inp: &CompIn) -> CompOut {
         dn_s: Vec::new(),
         dn_n: Vec::new(),
         dn_g: Vec::new(),
-        seg_w: Vec::new(),
+        up_w: Vec::new(),
+        dn_w: Vec::new(),
+        ns: 0,
         rs: Vec::new(),
         ord: Vec::new(),
         pos: Vec::new(),
@@ -895,52 +899,59 @@ fn layout_comp(inp: &CompIn) -> CompOut {
 
     prof.mark("items");
     // ---------------------------------------------------------------- segments, CSR both ways
-    let mut seg_u: Vec<u32> = Vec::with_capacity(ni + nl);
-    let mut seg_d: Vec<u32> = Vec::with_capacity(ni + nl);
-    for le in 0..nl {
-        let gs = le_gs[le];
-        let mut prev = le_a[le];
-        let chain_le = &chain[chain_s[le] as usize..chain_s[le + 1] as usize];
-        let mut push = |u: u32, d: u32, g: &mut G| {
-            let (ku, kd) = (g.kind[u as usize] != 0, g.kind[d as usize] != 0);
-            let f = if ku && kd { 8 } else if ku || kd { 2 } else { 1 };
-            seg_u.push(u);
-            seg_d.push(d);
-            g.seg_w.push(f * gs);
-        };
-        for &d in chain_le {
-            push(prev, d, &mut g);
-            prev = d;
-        }
-        push(prev, le_b[le], &mut g);
-    }
-    let ns = seg_u.len();
+    // counts first (a chain dummy has exactly one segment each way), then one fill pass
+    let seg_weight = |g: &G, u: u32, d: u32, gs: u32| -> u32 {
+        let (ku, kd) = (g.kind[u as usize] != 0, g.kind[d as usize] != 0);
+        (if ku && kd { 8 } else if ku || kd { 2 } else { 1 }) * gs
+    };
     g.up_s = vec![0u32; ni + 1];
     g.dn_s = vec![0u32; ni + 1];
-    for s in 0..ns {
-        g.up_s[seg_d[s] as usize + 1] += 1;
-        g.dn_s[seg_u[s] as usize + 1] += 1;
+    let mut ns = 0usize;
+    for le in 0..nl {
+        let (a, b) = (le_a[le] as usize, le_b[le] as usize);
+        g.dn_s[a + 1] += 1;
+        g.up_s[b + 1] += 1;
+        let k = (chain_s[le + 1] - chain_s[le]) as usize;
+        ns += k + 1;
+    }
+    for &d in &chain {
+        g.up_s[d as usize + 1] += 1;
+        g.dn_s[d as usize + 1] += 1;
     }
     prefix(&mut g.up_s);
     prefix(&mut g.dn_s);
+    g.ns = ns;
     g.up_n = vec![0; ns];
     g.up_g = vec![0; ns];
+    g.up_w = vec![0; ns];
     g.dn_n = vec![0; ns];
     g.dn_g = vec![0; ns];
+    g.dn_w = vec![0; ns];
     {
-        let mut fu = g.up_s.clone();
-        let mut fd = g.dn_s.clone();
-        for s in 0..ns {
-            let (u, d) = (seg_u[s] as usize, seg_d[s] as usize);
-            g.up_n[fu[d] as usize] = u as u32;
-            g.up_g[fu[d] as usize] = s as u32;
-            fu[d] += 1;
-            g.dn_n[fd[u] as usize] = d as u32;
-            g.dn_g[fd[u] as usize] = s as u32;
-            fd[u] += 1;
+        let mut fu: Vec<u32> = g.up_s[..ni].to_vec();
+        let mut fd: Vec<u32> = g.dn_s[..ni].to_vec();
+        let mut sid = 0u32;
+        for le in 0..nl {
+            let gs = le_gs[le];
+            let mut prev = le_a[le];
+            let chain_le = &chain[chain_s[le] as usize..chain_s[le + 1] as usize];
+            for step in 0..=chain_le.len() {
+                let d = if step < chain_le.len() { chain_le[step] } else { le_b[le] };
+                let w = seg_weight(&g, prev, d, gs);
+                let (iu, id) = (fu[d as usize] as usize, fd[prev as usize] as usize);
+                g.up_n[iu] = prev;
+                g.up_g[iu] = sid;
+                g.up_w[iu] = w;
+                fu[d as usize] += 1;
+                g.dn_n[id] = d;
+                g.dn_g[id] = sid;
+                g.dn_w[id] = w;
+                fd[prev as usize] += 1;
+                sid += 1;
+                prev = d;
+            }
         }
     }
-    drop((seg_u, seg_d));
 
     prof.mark("segments+csr");
     // ---------------------------------------------------------------- initial order (DFS pre-order)
@@ -951,7 +962,15 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     prefix(&mut g.rs);
     g.ord = vec![0u32; ni];
     g.pos = vec![0u32; ni];
-    {
+    if ni > 100_000 && p.sweeps == 0 {
+        // huge: skip the DFS, the first barycentre sweep orders each rank from the one above
+        let mut fill: Vec<u32> = g.rs[..nr].to_vec();
+        for v in 0..ni {
+            let r = g.rank[v] as usize;
+            g.ord[fill[r] as usize] = v as u32;
+            fill[r] += 1;
+        }
+    } else {
         let mut fill: Vec<u32> = g.rs[..nr].to_vec();
         let mut seen = vec![false; ni];
         let mut stack: Vec<u32> = Vec::new();
@@ -992,24 +1011,31 @@ fn layout_comp(inp: &CompIn) -> CompOut {
 
     prof.mark("initial order");
     // ---------------------------------------------------------------- crossing minimisation
+    // big graphs: renumber the items in rank-major order so that sweeps, crossing counts and
+    // alignments walk memory sequentially (the dummies are ~99% of the items on long-edge DAGs)
+    let mut relabeled: Option<(G, Vec<u32>, Vec<u32>)> = if ni > 30_000 { Some(relabel(&g, p.threads)) } else { None };
+    let gm: &mut G = match relabeled.as_mut() {
+        Some((g2, _, _)) => g2,
+        None => &mut g,
+    };
     if ncl == 0 {
-        order_plain(&mut g, p);
+        order_plain(gm, p);
     } else {
-        order_hier(&mut g, p, cl, &cdepth);
+        order_hier(gm, p, cl, &cdepth);
     }
 
     prof.mark("ordering");
     // ---------------------------------------------------------------- x coordinates
     let mut sep_after = vec![0f32; ni];
     for r in 0..nr {
-        let rg = g.rank_range(r);
+        let rg = gm.rank_range(r);
         for k in rg.start..rg.end.saturating_sub(1) {
-            let (a, b) = (g.ord[k] as usize, g.ord[k + 1] as usize);
-            let ga = if g.kind[a] == 0 { p.node_gap } else { p.edge_gap };
-            let gb = if g.kind[b] == 0 { p.node_gap } else { p.edge_gap };
-            let mut s = (g.w[a] + g.w[b]) * 0.5 + (ga + gb) * 0.5;
-            if ncl > 0 && g.par[a] != g.par[b] {
-                let (mut ca, mut cb) = (g.par[a], g.par[b]);
+            let (a, b) = (gm.ord[k] as usize, gm.ord[k + 1] as usize);
+            let ga = if gm.kind[a] == 0 { p.node_gap } else { p.edge_gap };
+            let gb = if gm.kind[b] == 0 { p.node_gap } else { p.edge_gap };
+            let mut s = (gm.w[a] + gm.w[b]) * 0.5 + (ga + gb) * 0.5;
+            if ncl > 0 && gm.par[a] != gm.par[b] {
+                let (mut ca, mut cb) = (gm.par[a], gm.par[b]);
                 while ca != cb {
                     let da = if ca == NONE { -1 } else { cdepth[ca as usize] as i32 };
                     let db = if cb == NONE { -1 } else { cdepth[cb as usize] as i32 };
@@ -1025,7 +1051,19 @@ fn layout_comp(inp: &CompIn) -> CompOut {
             sep_after[k] = s;
         }
     }
-    let mut xc = brandes_koepf(&g, &sep_after, p);
+    let mut xc = brandes_koepf(gm, &sep_after, p);
+    if let Some((g2, nid, inv)) = relabeled {
+        for k in 0..ni {
+            g.ord[k] = inv[g2.ord[k] as usize];
+        }
+        g.set_pos();
+        let mut old = vec![0f32; ni];
+        for v in 0..ni {
+            old[v] = xc[nid[v] as usize];
+        }
+        xc = old;
+    }
+
 
     prof.mark("sep+bk");
     // ---------------------------------------------------------------- y coordinates (+ cluster rects)
@@ -1147,9 +1185,10 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     out.routes = vec![Vec::new(); m];
     out.labels = vec![None; m];
     let center = |v: usize| -> Pt { (xc[v] - g.w[v] * 0.5 + inp.sizes[v].0 * 0.5 + sx, yc[v] + sy) };
-    let mut pts: Vec<Pt> = Vec::new();
     let routing = Routing { g: &g, xc: &xc, yc: &yc, ytop: &ytop, hmax: &hmax, sx, sy };
-    for e in 0..m {
+    let do_range = |e0: usize, routes: &mut [Vec<Pt>], labels: &mut [Option<Pt>]| {
+    let mut pts: Vec<Pt> = Vec::new();
+    for e in e0..e0 + routes.len() {
         let (a0, _) = inp.edges[e];
         if is_loop[e] {
             let v = a0 as usize;
@@ -1160,11 +1199,11 @@ fn layout_comp(inp: &CompIn) -> CompOut {
             let j = loop_idx[e] as f32;
             let d = loop_dist * (j + 1.0);
             let hb = sh_ * 0.5 * (0.4 + 0.5 * j / k);
-            out.routes[e] = vec![(xr, by - hb), (xr + d, by - hb), (xr + d, by + hb), (xr, by + hb)];
+            routes[e - e0] = vec![(xr, by - hb), (xr + d, by - hb), (xr + d, by + hb), (xr, by + hb)];
             if let Some((_, lh)) = inp.elabel[e] {
                 let tot = loop_lh[v];
                 let _ = lh;
-                out.labels[e] = Some((xr + loop_dist * loop_cnt[v] as f32 + 4.0, by - tot * 0.5 + loop_lab_y[e]));
+                labels[e - e0] = Some((xr + loop_dist * loop_cnt[v] as f32 + 4.0, by - tot * 0.5 + loop_lab_y[e]));
             }
             continue;
         }
@@ -1220,11 +1259,29 @@ fn layout_comp(inp: &CompIn) -> CompOut {
         if rev[e] {
             route.reverse();
         }
-        out.routes[e] = route;
+        routes[e - e0] = route;
         let li_ = label_item[le];
         if li_ != NONE && inp.elabel[e].is_some() {
             let i = li_ as usize;
-            out.labels[e] = Some((xc[i] - g.w[i] * 0.5 + sx, yc[i] - g.h[i] * 0.5 + sy));
+            labels[e - e0] = Some((xc[i] - g.w[i] * 0.5 + sx, yc[i] - g.h[i] * 0.5 + sy));
+        }
+    }
+    };
+    {
+        let t = if p.threads == 0 { std::thread::available_parallelism().map(|x| x.get()).unwrap_or(1) } else { p.threads }.min(8);
+        if m < 20_000 || t < 2 || ni < 200_000 {
+            do_range(0, &mut out.routes, &mut out.labels);
+        } else {
+            let chunk = m.div_ceil(t);
+            let bounds: Vec<usize> = (0..=t).map(|i| (i * chunk).min(m)).collect();
+            let (rc, lc) = (split_at_bounds(&mut out.routes, &bounds), split_at_bounds(&mut out.labels, &bounds));
+            std::thread::scope(|sc| {
+                for (i, (r, l)) in rc.into_iter().zip(lc).enumerate() {
+                    let do_range = &do_range;
+                    let e0 = bounds[i];
+                    sc.spawn(move || do_range(e0, r, l));
+                }
+            });
         }
     }
     prof.mark("routes");
@@ -1261,7 +1318,7 @@ fn count_crossings(g: &G, fen: &mut Vec<u64>) -> u64 {
             let v = g.ord[k] as usize;
             for e in g.dn(v) {
                 let q = g.pos[g.dn_n[e] as usize] as usize;
-                let w = g.seg_w[g.dn_g[e] as usize] as u64;
+                let w = g.dn_w[e] as u64;
                 // inserted weight with lower position <= q
                 let mut i = q + 1;
                 let mut le = 0u64;
@@ -1273,7 +1330,7 @@ fn count_crossings(g: &G, fen: &mut Vec<u64>) -> u64 {
             }
             for e in g.dn(v) {
                 let q = g.pos[g.dn_n[e] as usize] as usize;
-                let w = g.seg_w[g.dn_g[e] as usize] as u64;
+                let w = g.dn_w[e] as u64;
                 let mut i = q + 1;
                 while i <= llen {
                     fen[i] += w;
@@ -1301,8 +1358,7 @@ fn reorder_rank(g: &mut G, r: usize, use_up: bool, keys: &mut Vec<u64>, slots: &
         }
         let (mut s, mut ws) = (0u64, 0u64);
         for e in range {
-            let (nb, sg) = if use_up { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
-            let w = g.seg_w[sg as usize] as u64;
+            let (nb, w) = if use_up { (g.up_n[e], g.up_w[e] as u64) } else { (g.dn_n[e], g.dn_w[e] as u64) };
             s += g.pos[nb as usize] as u64 * w;
             ws += w;
         }
@@ -1347,10 +1403,10 @@ fn transpose(g: &mut G, same_parent: bool) -> bool {
                     break;
                 }
                 for eu in ru.clone() {
-                    let (a, wa) = if side == 0 { (g.up_n[eu], g.seg_w[g.up_g[eu] as usize]) } else { (g.dn_n[eu], g.seg_w[g.dn_g[eu] as usize]) };
+                    let (a, wa) = if side == 0 { (g.up_n[eu], g.up_w[eu]) } else { (g.dn_n[eu], g.dn_w[eu]) };
                     let pa = g.pos[a as usize];
                     for ev in rv.clone() {
-                        let (b, wb) = if side == 0 { (g.up_n[ev], g.seg_w[g.up_g[ev] as usize]) } else { (g.dn_n[ev], g.seg_w[g.dn_g[ev] as usize]) };
+                        let (b, wb) = if side == 0 { (g.up_n[ev], g.up_w[ev]) } else { (g.dn_n[ev], g.dn_w[ev]) };
                         let pb = g.pos[b as usize];
                         let w = wa as u64 * wb as u64;
                         if pa > pb {
@@ -1377,7 +1433,7 @@ fn sweep_budget(g: &G, p: &Params) -> usize {
         return p.sweeps;
     }
     let work = (g.n + g.up_n.len()).max(1);
-    let (maxit, budget) = if p.fast { (4usize, 4_000_000usize) } else { (40usize, 12_000_000usize) };
+    let (maxit, budget) = if p.fast { (4usize, 1_000_000usize) } else { (40usize, 1_000_000usize) };
     (budget / work).clamp(2, maxit)
 }
 
@@ -1389,9 +1445,21 @@ fn order_plain(g: &mut G, p: &Params) {
     let mut prof = Prof::new();
     let (mut t_sweep, mut t_tr, mut t_cnt, mut done) = (0.0, 0.0, 0.0, 0);
     let (mut keys, mut slots, mut tmp, mut fen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    if g.n > 1_000_000 && p.sweeps == 0 {
+        // huge: one barycentre round, no transposition, no counting (a single round gets ~97% of the gain)
+        for r in 1..g.nr {
+            reorder_rank(g, r, true, &mut keys, &mut slots, &mut tmp);
+        }
+        for r in (0..g.nr - 1).rev() {
+            reorder_rank(g, r, false, &mut keys, &mut slots, &mut tmp);
+        }
+        prof.mark("order(huge)");
+        return;
+    }
     let mut best = count_crossings(g, &mut fen);
     let mut best_ord = g.ord.clone();
     let mut stall = 0;
+    let big = g.n > 40_000;
     for _ in 0..iters {
         if best == 0 {
             break;
@@ -1415,15 +1483,20 @@ fn order_plain(g: &mut G, p: &Params) {
         if prof.0.is_some() {
             eprintln!("    iter {done}: crossings {c}");
         }
+        // an iteration that gains under 0.5% is a stall: later ones rarely gain more
         if c < best {
+            if big && (best - c) * 200 < best {
+                stall += 1;
+            } else {
+                stall = 0;
+            }
             best = c;
             best_ord.copy_from_slice(&g.ord);
-            stall = 0;
         } else {
             stall += 1;
-            if stall >= 6 {
-                break;
-            }
+        }
+        if stall >= if big { 3 } else { 6 } {
+            break;
         }
     }
     if prof.0.is_some() {
@@ -1656,12 +1729,12 @@ fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], cdepth: &[u32]) {
                     for side in 0..2 {
                         let range = if side == 0 { g.up(v) } else { g.dn(v) };
                         for e in range {
-                            let (nb, sg) = if side == 0 { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+                            let (nb, sw_) = if side == 0 { (g.up_n[e], g.up_w[e]) } else { (g.dn_n[e], g.dn_w[e]) };
                             if anc[nb as usize] != anc[v] {
                                 continue;
                             }
                             let len = g.rank_range(g.rank[nb as usize] as usize).len() as f64;
-                            let wt = g.seg_w[sg as usize] as f64;
+                            let wt = sw_ as f64;
                             s += (g.pos[nb as usize] as f64 + 0.5) / len * wt;
                             w += wt;
                         }
@@ -1692,11 +1765,11 @@ fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], cdepth: &[u32]) {
                         let (mut s, mut ws) = (0f32, 0f32);
                         if anc[v] != NONE {
                             for e in range {
-                                let (nb, sg) = if up { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+                                let (nb, sw_) = if up { (g.up_n[e], g.up_w[e]) } else { (g.dn_n[e], g.dn_w[e]) };
                                 if anc[nb as usize] != anc[v] {
                                     continue;
                                 }
-                                let w = g.seg_w[sg as usize] as f32;
+                                let w = sw_ as f32;
                                 s += g.pos[nb as usize] as f32 * w;
                                 ws += w;
                             }
@@ -1735,6 +1808,7 @@ fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], cdepth: &[u32]) {
 /// Returns centre x of every item in real (un-mirrored) coordinates.
 fn bk_variant(g: &G, sep_after: &[f32], marked: &[bool], down: bool, mirror: bool) -> Vec<f32> {
     let (ni, nr) = (g.n, g.nr);
+    let mut prof = Prof::new();
     let mut root: Vec<u32> = (0..ni as u32).collect();
     let mut align: Vec<u32> = root.clone();
     let mut cand: Vec<(u32, u32, u32)> = Vec::new();
@@ -1748,6 +1822,21 @@ fn bk_variant(g: &G, sep_after: &[f32], marked: &[bool], down: bool, mirror: boo
             let v = g.ord[rb.start + a] as usize;
             let range = if down { g.up(v) } else { g.dn(v) };
             if range.is_empty() {
+                continue;
+            }
+            if range.len() == 1 {
+                // chain dummies and leaves: the only neighbour is the median
+                let e = range.start;
+                let (u, sg) = if down { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+                let ulen = g.rank_range(g.rank[u as usize] as usize).len() as u32;
+                let pu = g.pos[u as usize];
+                let vp = if mirror { ulen - 1 - pu } else { pu };
+                if align[v] == v as u32 && !marked[sg as usize] && rr < vp as i64 {
+                    align[u as usize] = v as u32;
+                    root[v] = root[u as usize];
+                    align[v] = root[v];
+                    rr = vp as i64;
+                }
                 continue;
             }
             cand.clear();
@@ -1779,6 +1868,7 @@ fn bk_variant(g: &G, sep_after: &[f32], marked: &[bool], down: bool, mirror: boo
             }
         }
     }
+    prof.mark("  bk align");
     // block graph: consecutive items (in view order) of a rank
     let mut bf: Vec<u32> = Vec::with_capacity(ni);
     let mut bt: Vec<u32> = Vec::with_capacity(ni);
@@ -1839,13 +1929,15 @@ fn bk_variant(g: &G, sep_after: &[f32], marked: &[bool], down: bool, mirror: boo
             }
         }
     }
+    prof.mark("  bk compact");
     (0..ni).map(|v| if mirror { -xs[root[v] as usize] } else { xs[root[v] as usize] }).collect()
 }
 
 fn brandes_koepf(g: &G, sep_after: &[f32], p: &Params) -> Vec<f32> {
     let (ni, nr) = (g.n, g.nr);
+    let mut prof = Prof::new();
     // type-1 conflicts: non-inner segments crossing inner ones lose
-    let mut marked = vec![false; g.seg_w.len()];
+    let mut marked = vec![false; g.ns];
     for r in 0..nr.saturating_sub(1) {
         let (ub, lb) = (g.rank_range(r), g.rank_range(r + 1));
         let (ulen, llen) = (ub.len(), lb.len());
@@ -1881,7 +1973,8 @@ fn brandes_koepf(g: &G, sep_after: &[f32], p: &Params) -> Vec<f32> {
             }
         }
     }
-    let variants: &[(bool, bool)] = if p.fast { &[(true, false), (true, true)] } else { &[(true, false), (true, true), (false, false), (false, true)] };
+    prof.mark("BK conflicts");
+    let variants: &[(bool, bool)] = if p.fast || (ni > 1_000_000 && p.sweeps == 0) { &[(true, false), (true, true)] } else { &[(true, false), (true, true), (false, false), (false, true)] };
     let xs: Vec<Vec<f32>> = if ni >= 40_000 && p.threads != 1 {
         std::thread::scope(|sc| {
             let hs: Vec<_> = variants
@@ -1896,6 +1989,7 @@ fn brandes_koepf(g: &G, sep_after: &[f32], p: &Params) -> Vec<f32> {
     } else {
         variants.iter().map(|&(d, m)| bk_variant(g, sep_after, &marked, d, m)).collect()
     };
+    prof.mark("BK variants");
     let ext: Vec<(f32, f32)> = xs
         .iter()
         .map(|x| {
@@ -2555,4 +2649,117 @@ fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (V
     }
     let rank: Vec<u32> = lrank.iter().map(|&r| r.max(0) as u32).collect();
     (rev, rank)
+}
+
+fn split_at_bounds<'a, T>(mut v: &'a mut [T], bounds: &[usize]) -> Vec<&'a mut [T]> {
+    // bounds: ascending chunk boundaries including 0 and v.len()
+    let mut out = Vec::with_capacity(bounds.len().saturating_sub(1));
+    for i in 1..bounds.len() {
+        let (a, b) = std::mem::take(&mut v).split_at_mut(bounds[i] - bounds[i - 1]);
+        out.push(a);
+        v = b;
+    }
+    out
+}
+
+/// Copy of `g` with the items renumbered rank-major (stable within a rank, so every gather below
+/// reads memory nearly in order), filled in parallel chunks. Returns the copy, `new_id[old]` and
+/// `old_id[new]`. The initial order is carried over, so the copy is the same ordering problem.
+fn relabel(g: &G, threads: usize) -> (G, Vec<u32>, Vec<u32>) {
+    let n = g.n;
+    let mut nid = vec![0u32; n];
+    let mut inv = vec![0u32; n];
+    {
+        let mut fill: Vec<u32> = g.rs[..g.nr].to_vec();
+        for v in 0..n {
+            let r = g.rank[v] as usize;
+            nid[v] = fill[r];
+            inv[fill[r] as usize] = v as u32;
+            fill[r] += 1;
+        }
+    }
+    let mut up_s = vec![0u32; n + 1];
+    let mut dn_s = vec![0u32; n + 1];
+    for k in 0..n {
+        let v = inv[k] as usize;
+        up_s[k + 1] = up_s[k] + (g.up_s[v + 1] - g.up_s[v]);
+        dn_s[k + 1] = dn_s[k] + (g.dn_s[v + 1] - g.dn_s[v]);
+    }
+    let ns = g.ns;
+    let (mut w, mut hh, mut rank, mut par, mut kind) = (vec![0f32; n], vec![0f32; n], vec![0u32; n], vec![0u32; n], vec![0u8; n]);
+    let (mut up_n, mut up_g, mut up_w) = (vec![0u32; ns], vec![0u32; ns], vec![0u32; ns]);
+    let (mut dn_n, mut dn_g, mut dn_w) = (vec![0u32; ns], vec![0u32; ns], vec![0u32; ns]);
+    let t = if threads == 0 { std::thread::available_parallelism().map(|x| x.get()).unwrap_or(1) } else { threads }.min(8).max(1);
+    let chunk = n.div_ceil(t).max(1);
+    let ib: Vec<usize> = (0..=t).map(|i| (i * chunk).min(n)).collect();
+    let ub: Vec<usize> = ib.iter().map(|&k| up_s[k] as usize).collect();
+    let db: Vec<usize> = ib.iter().map(|&k| dn_s[k] as usize).collect();
+    {
+        let (cw, ch, cr, cp, ck) = (split_at_bounds(&mut w, &ib), split_at_bounds(&mut hh, &ib), split_at_bounds(&mut rank, &ib), split_at_bounds(&mut par, &ib), split_at_bounds(&mut kind, &ib));
+        let (cun, cug, cuw) = (split_at_bounds(&mut up_n, &ub), split_at_bounds(&mut up_g, &ub), split_at_bounds(&mut up_w, &ub));
+        let (cdn, cdg, cdw) = (split_at_bounds(&mut dn_n, &db), split_at_bounds(&mut dn_g, &db), split_at_bounds(&mut dn_w, &db));
+        let (nid, inv, up_s, dn_s) = (&nid, &inv, &up_s, &dn_s);
+        let work = |i: usize, w: &mut [f32], hh: &mut [f32], rk: &mut [u32], pr: &mut [u32], kd: &mut [u8], un: &mut [u32], ug: &mut [u32], uw: &mut [u32], dn: &mut [u32], dg: &mut [u32], dw: &mut [u32]| {
+            let (k0, k1) = (ib[i], ib[i + 1]);
+            let (ubase, dbase) = (up_s[k0] as usize, dn_s[k0] as usize);
+            for k in k0..k1 {
+                let v = inv[k] as usize;
+                w[k - k0] = g.w[v];
+                hh[k - k0] = g.h[v];
+                rk[k - k0] = g.rank[v];
+                pr[k - k0] = g.par[v];
+                kd[k - k0] = g.kind[v];
+                let mut o = up_s[k] as usize - ubase;
+                for e in g.up(v) {
+                    un[o] = nid[g.up_n[e] as usize];
+                    ug[o] = g.up_g[e];
+                    uw[o] = g.up_w[e];
+                    o += 1;
+                }
+                let mut o = dn_s[k] as usize - dbase;
+                for e in g.dn(v) {
+                    dn[o] = nid[g.dn_n[e] as usize];
+                    dg[o] = g.dn_g[e];
+                    dw[o] = g.dn_w[e];
+                    o += 1;
+                }
+            }
+        };
+        std::thread::scope(|sc| {
+            let mut it = (cw.into_iter().zip(ch).zip(cr).zip(cp).zip(ck)).zip((cun.into_iter().zip(cug).zip(cuw)).zip(cdn.into_iter().zip(cdg).zip(cdw)));
+            let mut i = 0;
+            while let Some((((((w, hh), rk), pr), kd), (((un, ug), uw), ((dn, dg), dw)))) = it.next() {
+                let work = &work;
+                if t == 1 {
+                    work(i, w, hh, rk, pr, kd, un, ug, uw, dn, dg, dw);
+                } else {
+                    sc.spawn(move || work(i, w, hh, rk, pr, kd, un, ug, uw, dn, dg, dw));
+                }
+                i += 1;
+            }
+        });
+    }
+    let mut h = G {
+        n,
+        nr: g.nr,
+        w,
+        h: hh,
+        rank,
+        par,
+        kind,
+        up_s,
+        up_n,
+        up_g,
+        up_w,
+        dn_s,
+        dn_n,
+        dn_g,
+        dn_w,
+        ns,
+        rs: g.rs.clone(),
+        ord: g.ord.iter().map(|&v| nid[v as usize]).collect(),
+        pos: vec![0; n],
+    };
+    h.set_pos();
+    (h, nid, inv)
 }
