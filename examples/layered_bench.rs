@@ -387,7 +387,10 @@ fn main() {
                 Some("BT") => Direction::BT,
                 _ => Direction::TB,
             };
-            let p = Params { fast: args.get(3).map(|s| s == "fast").unwrap_or(false), direction: dir, ..Params::default() };
+            let mut p = Params { fast: args.get(3).map(|s| s == "fast").unwrap_or(false), direction: dir, ..Params::default() };
+            if let Some(v) = std::env::var("EDGE_GAP").ok().and_then(|v| v.parse().ok()) {
+                p.edge_gap = v;
+            }
             let mut best = f64::INFINITY;
             let mut l = None;
             for _ in 0..7 {
