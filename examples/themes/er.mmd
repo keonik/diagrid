@@ -1,0 +1,63 @@
+erDiagram
+  customers {
+    int id PK
+    string email UK
+    string name
+    datetime created_at
+  }
+  addresses {
+    int id PK
+    int customer_id FK
+    string line1
+    string city
+    string country
+  }
+  orders {
+    int id PK
+    int customer_id FK
+    int shipping_address_id FK
+    string status
+    datetime placed_at
+  }
+  order_items {
+    int id PK
+    int order_id FK
+    int product_id FK
+    int quantity
+    decimal unit_price
+  }
+  products {
+    int id PK
+    int category_id FK
+    string sku UK
+    string title
+    decimal price
+  }
+  categories {
+    int id PK
+    int parent_id FK
+    string name
+  }
+  payments {
+    int id PK
+    int order_id FK
+    string provider
+    decimal amount
+  }
+  reviews {
+    int id PK
+    int product_id FK
+    int customer_id FK
+    int rating
+    string body
+  }
+  customers ||--o{ addresses : has
+  customers ||--o{ orders : places
+  addresses ||--o{ orders : ships_to
+  orders ||--|{ order_items : contains
+  products ||--o{ order_items : appears_in
+  categories ||--o{ products : groups
+  categories |o--o{ categories : parent
+  orders ||--o{ payments : paid_by
+  products ||--o{ reviews : receives
+  customers ||--o{ reviews : writes

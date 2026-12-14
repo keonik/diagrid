@@ -1,0 +1,32 @@
+{
+  "theme": "base",
+  "tokens": "tokens.css",
+  "themeVariables": {
+    "fontFamily": "Inter",
+    "background": "var(--surface-page)",
+    "textColor": "var(--text-primary)",
+
+    "primaryColor": "var(--brand-primary)",
+    "primaryTextColor": "var(--halyard-white)",
+    "primaryBorderColor": "var(--halyard-navy-900)",
+    "lineColor": "var(--text-muted)",
+    "edgeLabelBackground": "var(--surface-page)",
+
+    "clusterBkg": "var(--surface-sunken)",
+    "clusterBorder": "var(--border-subtle)",
+
+    "attributeBackgroundColorOdd": "var(--halyard-white)",
+    "attributeBackgroundColorEven": "var(--surface-sunken)",
+
+    "noteBkgColor": "#fff1ec",
+    "noteBorderColor": "var(--brand-accent)",
+
+    "accents": [
+      "var(--halyard-navy-700)",
+      "var(--halyard-coral-500)",
+      "var(--halyard-teal-500)",
+      "var(--halyard-gold-500)",
+      "var(--halyard-violet-500)"
+    ]
+  }
+}

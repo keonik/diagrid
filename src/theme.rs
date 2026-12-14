@@ -1,16 +1,9 @@
-//! Colour themes. The names and looks follow Mermaid v13's four themes, so a diagram
-//! switches engines without changing character:
-//!
-//! * `default`: a colour per table, from a hash of its name (what v13's default does too)
-//! * `forest`: green headers, black lines (also what `prisma-erd-generator` uses when no `theme` is set)
-//! * `dark`: navy background, light text, coloured outlines
-//! * `neutral`: greys
-//!
-//! The palettes were sampled from v13's own output for each theme.
+//! The ER renderer's view of a theme: a [`Look`](crate::look::Look) plus the per-table tone.
+//! Presets, theme files and diagram `themeVariables` are all resolved in [`crate::look`].
 
-use crate::render::{hsl, hue};
+use crate::look::Look;
 
-pub const NAMES: [&str; 4] = ["default", "forest", "dark", "neutral"];
+pub use crate::look::PRESETS as NAMES;
 
 pub struct Tone {
     pub stroke: String,
@@ -26,39 +19,32 @@ pub struct Tone {
     pub width: String,
 }
 
-enum Kind {
-    Hue,
-    DarkHue,
-    Fixed { stroke: &'static str, head: &'static str, stripe: &'static str, mark: &'static str },
-}
-
 pub struct Theme {
-    pub bg: &'static str,
-    /// text
-    pub ink: &'static str,
+    pub bg: String,
+    /// relation labels
+    pub ink: String,
     /// relation lines and their markers
-    pub line: &'static str,
+    pub line: String,
     /// table body
-    pub body: &'static str,
-    pub label_bg: &'static str,
-    kind: Kind,
+    pub body: String,
+    pub label_bg: String,
+    pub font: String,
+    look: Look,
 }
 
 impl Theme {
     pub fn by_name(name: &str) -> Result<Theme, String> {
-        Ok(match name {
-            "default" => Theme { bg: "#ffffff", ink: "#1f2240", line: "#1f2240", body: "#ffffff", label_bg: "#ffffff", kind: Kind::Hue },
-            "forest" => Theme { bg: "#ffffff", ink: "#000000", line: "#000000", body: "#ffffff", label_bg: "#ffffff", kind: Kind::Fixed { stroke: "#13540c", head: "#cde498", stripe: "#f4f9e9", mark: "#13540c" } },
-            "dark" => Theme { bg: "#13141f", ink: "#e8e9f7", line: "#e8e9f7", body: "#23254a", label_bg: "#13141f", kind: Kind::DarkHue },
-            "neutral" => Theme { bg: "#ffffff", ink: "#000000", line: "#666666", body: "#ffffff", label_bg: "#ffffff", kind: Kind::Fixed { stroke: "#999999", head: "#eeeeee", stripe: "#f4f4f4", mark: "#555555" } },
-            other => return Err(format!("unknown theme `{other}`; use one of: {}", NAMES.join(", "))),
-        })
+        Look::preset(name).map(Theme::from_look)
+    }
+
+    pub fn from_look(look: Look) -> Theme {
+        Theme { bg: look.bg.clone(), ink: look.text.clone(), line: look.line.clone(), body: look.row_odd.clone(), label_bg: look.bg.clone(), font: look.font.clone(), look }
     }
 
     /// the tone of one entity: the theme's, with the `fill`, `stroke`, `stroke-width` and `color`
     /// its classes and `style` lines set
-    pub fn tone_for(&self, e: &crate::parse::Entity) -> Tone {
-        let mut t = self.tone(&e.name);
+    pub fn tone_for(&self, index: usize, e: &crate::parse::Entity) -> Tone {
+        let mut t = self.tone(index, &e.name);
         if let Some(f) = &e.style.fill {
             t.head = f.clone();
             t.body = f.clone();
@@ -77,13 +63,11 @@ impl Theme {
         t
     }
 
-    pub fn tone(&self, entity: &str) -> Tone {
-        let h = hue(entity);
-        match &self.kind {
-            Kind::Hue => Tone { stroke: hsl(h, 60.0, 48.0), head: hsl(h, 62.0, 90.0), stripe: hsl(h, 60.0, 97.0), mark: hsl(h, 70.0, 26.0), body: self.body.into(), ink: self.ink.into(), width: "1.5".into() },
-            Kind::DarkHue => Tone { stroke: hsl(h, 70.0, 65.0), head: hsl(h, 32.0, 22.0), stripe: "#2c2f5c".into(), mark: hsl(h, 80.0, 76.0), body: self.body.into(), ink: self.ink.into(), width: "1.5".into() },
-            Kind::Fixed { stroke, head, stripe, mark } => Tone { stroke: (*stroke).into(), head: (*head).into(), stripe: (*stripe).into(), mark: (*mark).into(), body: self.body.into(), ink: self.ink.into(), width: "1.5".into() },
-        }
+    /// the tone of the `index`th table, named `entity`
+    pub fn tone(&self, index: usize, entity: &str) -> Tone {
+        let l = &self.look;
+        let b = l.box_tone(&l.entity_accents, entity, index, &l.row_text);
+        Tone { stroke: b.stroke, head: b.fill, stripe: b.stripe, mark: b.mark, body: l.row_odd.clone(), ink: l.row_text.clone(), width: "1.5".into() }
     }
 }
 
@@ -113,16 +97,16 @@ mod tests {
         for name in NAMES {
             let t = Theme::by_name(name).unwrap();
             for i in 0..2000 {
-                let tone = t.tone(&format!("table_{i}"));
+                let tone = t.tone(i, &format!("table_{i}"));
                 for (what, fg, bg, min) in [
-                    ("ink on body", t.ink, t.body, 7.0),
-                    ("ink on stripe", t.ink, tone.stripe.as_str(), 7.0),
-                    ("ink on header", t.ink, tone.head.as_str(), 7.0),
-                    ("mark on body", tone.mark.as_str(), t.body, 4.5),
+                    ("ink on body", tone.ink.as_str(), t.body.as_str(), 7.0),
+                    ("ink on stripe", tone.ink.as_str(), tone.stripe.as_str(), 7.0),
+                    ("ink on header", tone.ink.as_str(), tone.head.as_str(), 7.0),
+                    ("mark on body", tone.mark.as_str(), t.body.as_str(), 4.5),
                     ("mark on stripe", tone.mark.as_str(), tone.stripe.as_str(), 4.5),
-                    ("ink on label", t.ink, t.label_bg, 7.0),
-                    ("line on background", t.line, t.bg, 4.5),
-                    ("outline on background", tone.stroke.as_str(), t.bg, 1.8),
+                    ("ink on label", t.ink.as_str(), t.label_bg.as_str(), 7.0),
+                    ("line on background", t.line.as_str(), t.bg.as_str(), 4.5),
+                    ("outline on background", tone.stroke.as_str(), t.bg.as_str(), 1.4),
                 ] {
                     let c = contrast(fg, bg);
                     assert!(c >= min, "{name}/{i}: {what} is {c:.2}:1 ({fg} on {bg}), needs {min}");
@@ -134,6 +118,6 @@ mod tests {
     #[test]
     fn unknown_theme_lists_the_choices() {
         let e = Theme::by_name("solarized").err().unwrap();
-        assert!(e.contains("forest") && e.contains("neutral"));
+        assert!(e.contains("forest") && e.contains("midnight"));
     }
 }

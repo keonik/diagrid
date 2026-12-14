@@ -101,7 +101,7 @@ pub fn write(s: &Scene) -> String {
 
     for (i, e) in s.model.entities.iter().enumerate() {
         let (b, (x, y)) = (&s.boxes[i], s.pos[i]);
-        let tone = t.tone_for(e);
+        let tone = t.tone_for(i, e);
         let _ = write!(
             o,
             "<mxCell id=\"e{i}\" value=\"{}\" style=\"swimlane;html=1;fontStyle=1;fontSize={};horizontal=1;startSize={};collapsible=0;whiteSpace=wrap;fillColor={};strokeColor={};fontColor={};swimlaneFillColor={};strokeWidth={};\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>",

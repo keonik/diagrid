@@ -147,7 +147,7 @@ pub fn write(s: &Scene, metrics: &Metrics) -> String {
             let tid = format!("erd-label-{k}");
             let (tw, th) = (metrics.width(&r.label, 12.0), 15.0);
             let mid = e.pts[e.pts.len() / 2];
-            let t = text(&tid, mid.0 - tw / 2.0, mid.1 - th / 2.0, tw, th, &r.label, 12.0, "center", t.ink, Some(&id));
+            let t = text(&tid, mid.0 - tw / 2.0, mid.1 - th / 2.0, tw, th, &r.label, 12.0, "center", &t.ink, Some(&id));
             a.insert("boundElements".into(), json!([{"id": tid, "type": "text"}]));
             labels.push(t);
         }
@@ -160,7 +160,7 @@ pub fn write(s: &Scene, metrics: &Metrics) -> String {
     }
     for (i, e) in s.model.entities.iter().enumerate() {
         let (b, (x, y)) = (&s.boxes[i], s.pos[i]);
-        let tone = t.tone_for(e);
+        let tone = t.tone_for(i, e);
         let (stroke, head) = (tone.stroke.clone(), tone.head.clone());
         let group = json!([format!("erd-group-{i}")]);
 

@@ -81,15 +81,15 @@ pub fn drawio(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> Str
     // subgraphs first (outermost first), so the nodes sit on top
     for (i, c) in flow.clusters.iter().enumerate() {
         let Some(&(x, y, cw, ch)) = placed.clusters.get(i) else { continue };
-        let _ = write!(o, "<mxCell id=\"c{i}\" value=\"{}\" style=\"rounded=1;arcSize=3;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fontSize={};fillColor={};strokeColor={};fontColor={};strokeWidth={};\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>", xml(&c.title), FONT as i32, c.style.fill.as_deref().unwrap_or(p.cluster_fill), c.style.stroke.as_deref().unwrap_or(p.cluster_stroke), c.style.color.as_deref().unwrap_or(p.text), c.style.stroke_width.as_deref().unwrap_or("1"), r1(x), r1(y), r1(cw), r1(ch));
+        let _ = write!(o, "<mxCell id=\"c{i}\" value=\"{}\" style=\"rounded=1;arcSize=3;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fontSize={};fillColor={};strokeColor={};fontColor={};strokeWidth={};\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>", xml(&c.title), FONT as i32, c.style.fill.as_deref().unwrap_or(&p.cluster_fill), c.style.stroke.as_deref().unwrap_or(&p.cluster_stroke), c.style.color.as_deref().unwrap_or(&p.text), c.style.stroke_width.as_deref().unwrap_or("1"), r1(x), r1(y), r1(cw), r1(ch));
     }
     for (i, n) in flow.nodes.iter().enumerate() {
         let (x, y) = placed.pos[i];
         let sz = &sized[i];
         let filled = matches!(n.shape, Shape::SmallCircle | Shape::FilledCircle | Shape::FramedCircle | Shape::Fork);
-        let stroke = n.style.stroke.as_deref().unwrap_or(p.node_stroke);
-        let fill = if filled { stroke } else { n.style.fill.as_deref().unwrap_or(p.node_fill) };
-        let mut style = format!("{}fillColor={fill};strokeColor={stroke};fontColor={};strokeWidth={};fontSize={};", drawio_shape(n.shape), n.style.color.as_deref().unwrap_or(p.text), n.style.stroke_width.as_deref().unwrap_or("1.5"), FONT as i32);
+        let stroke = n.style.stroke.as_deref().unwrap_or(&p.node_stroke);
+        let fill = if filled { stroke } else { n.style.fill.as_deref().unwrap_or(&p.node_fill) };
+        let mut style = format!("{}fillColor={fill};strokeColor={stroke};fontColor={};strokeWidth={};fontSize={};", drawio_shape(n.shape), n.style.color.as_deref().unwrap_or(&p.text), n.style.stroke_width.as_deref().unwrap_or("1.5"), FONT as i32);
         if n.style.dash.is_some() {
             style.push_str("dashed=1;");
         }
@@ -106,7 +106,7 @@ pub fn drawio(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> Str
             let sz = &sized[i];
             (((q.0 - x) / sz.w).clamp(0.0, 1.0), ((q.1 - y) / sz.h).clamp(0.0, 1.0))
         };
-        let color = e.style.stroke.as_deref().unwrap_or(p.line);
+        let color = e.style.stroke.as_deref().unwrap_or(&p.line);
         let width = e.style.stroke_width.as_deref().unwrap_or(if e.stroke == Stroke::Thick { "3.5" } else { "1.8" });
         let mut style = format!("edgeStyle=none;html=1;rounded=0;strokeColor={color};strokeWidth={width};fontColor={};fontSize={};labelBackgroundColor={};startArrow={};endArrow={};startFill=1;endFill=1;", p.text, (FONT - 1.0) as i32, p.label_bg, drawio_arrow(e.start), drawio_arrow(e.end));
         if e.stroke == Stroke::Dotted || e.style.dash.is_some() {
@@ -240,7 +240,7 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
             x1 = x1.max(q.0);
             y1 = y1.max(q.1);
         }
-        let color = e.style.stroke.as_deref().unwrap_or(p.line);
+        let color = e.style.stroke.as_deref().unwrap_or(&p.line);
         let mut a = ex_base(&id, "arrow", p0.0, p0.1, x1 - x0, y1 - y0, color, "transparent");
         let rel: Vec<Value> = pts.iter().map(|q| json!([((q.0 - p0.0) * 10.0).round() / 10.0, ((q.1 - p0.1) * 10.0).round() / 10.0])).collect();
         let last = rel.last().cloned().unwrap_or(json!([0, 0]));
@@ -262,7 +262,7 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
         if let (false, Some(Some((lx, ly)))) = (e.label.is_empty(), placed.labels.get(k)) {
             let (tw, th) = crate::flowdraw::label_size(m, &e.label);
             let tid = format!("rel{k}-label");
-            let t = ex_text(&tid, *lx, *ly, tw, th, &e.label, FONT - 1.0, p.text, Some(&id));
+            let t = ex_text(&tid, *lx, *ly, tw, th, &e.label, FONT - 1.0, &p.text, Some(&id));
             a.insert("boundElements".into(), json!([{"id": tid, "type": "text"}]));
             labels.push(t);
         }
@@ -272,13 +272,13 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
     // subgraphs, then arrows, then nodes on top
     for (i, c) in flow.clusters.iter().enumerate() {
         let Some(&(x, y, cw, ch)) = placed.clusters.get(i) else { continue };
-        let mut r = ex_base(&format!("c{i}"), "rectangle", x, y, cw, ch, c.style.stroke.as_deref().unwrap_or(p.cluster_stroke), c.style.fill.as_deref().unwrap_or(p.cluster_fill));
+        let mut r = ex_base(&format!("c{i}"), "rectangle", x, y, cw, ch, c.style.stroke.as_deref().unwrap_or(&p.cluster_stroke), c.style.fill.as_deref().unwrap_or(&p.cluster_fill));
         r.insert("strokeWidth".into(), json!(1));
         r.insert("roundness".into(), json!({"type": 3}));
         els.push(Value::Object(r));
         if !c.title.is_empty() {
             let tw = m.width(&c.title, FONT);
-            els.push(Value::Object(ex_text(&format!("c{i}-title"), x + (cw - tw) / 2.0, y + 6.0, tw, 20.0, &c.title, FONT, c.style.color.as_deref().unwrap_or(p.text), None)));
+            els.push(Value::Object(ex_text(&format!("c{i}-title"), x + (cw - tw) / 2.0, y + 6.0, tw, 20.0, &c.title, FONT, c.style.color.as_deref().unwrap_or(&p.text), None)));
         }
     }
     for a in arrows {
@@ -289,8 +289,8 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
         let sz = &sized[i];
         let (kind, round) = ex_kind(n.shape);
         let filled = matches!(n.shape, Shape::SmallCircle | Shape::FilledCircle | Shape::FramedCircle | Shape::Fork);
-        let stroke = n.style.stroke.as_deref().unwrap_or(p.node_stroke);
-        let fill = if filled { stroke } else { n.style.fill.as_deref().unwrap_or(p.node_fill) };
+        let stroke = n.style.stroke.as_deref().unwrap_or(&p.node_stroke);
+        let fill = if filled { stroke } else { n.style.fill.as_deref().unwrap_or(&p.node_fill) };
         let id = format!("n{i}");
         let mut r = ex_base(&id, kind, x, y, sz.w, sz.h, stroke, fill);
         if round {
@@ -306,7 +306,7 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
         r.insert("customData".into(), json!({"diagrid": {"role": "node", "id": n.id}}));
         els.push(Value::Object(r));
         if has_text {
-            els.push(Value::Object(ex_text(&format!("{id}-text"), x, y, sz.w, sz.h, &text, FONT, n.style.color.as_deref().unwrap_or(p.text), Some(&id))));
+            els.push(Value::Object(ex_text(&format!("{id}-text"), x, y, sz.w, sz.h, &text, FONT, n.style.color.as_deref().unwrap_or(&p.text), Some(&id))));
         }
     }
     for l in labels {
@@ -339,7 +339,7 @@ pub fn tldraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> Str
     let mut ids = t::Ids::new();
     let mut records: Vec<Value> = t::file_header();
     let mut bindings: Vec<Value> = vec![];
-    let line = t::nearest(p.line);
+    let line = t::nearest(&p.line);
     let scale = FONT / 18.0;
 
     // relations first (underneath): a chain of arrows along the route, bound at both ends
@@ -380,14 +380,14 @@ pub fn tldraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> Str
     // subgraphs, then nodes
     for (i, c) in flow.clusters.iter().enumerate() {
         let Some(&(x, y, w, h)) = placed.clusters.get(i) else { continue };
-        let stroke = c.style.stroke.as_deref().map_or_else(|| t::nearest(p.cluster_stroke), t::nearest);
+        let stroke = c.style.stroke.as_deref().map_or_else(|| t::nearest(&p.cluster_stroke), t::nearest);
         records.push(t::geo_shape(&format!("shape:c{i}"), t::PAGE, ids.next(), x, y, w, h, "rectangle", &c.title, stroke, "none", scale, "start", json!({"diagrid": {"role": "subgraph"}})));
     }
     for (i, n) in flow.nodes.iter().enumerate() {
         let (x, y) = placed.pos[i];
         let sz = &sized[i];
         let filled = matches!(n.shape, Shape::SmallCircle | Shape::FilledCircle | Shape::FramedCircle | Shape::Fork);
-        let stroke = n.style.stroke.as_deref().unwrap_or(p.node_stroke);
+        let stroke = n.style.stroke.as_deref().unwrap_or(&p.node_stroke);
         let label = if filled { String::new() } else { joined(sz) };
         let color = t::nearest(stroke);
         records.push(t::geo_shape(&format!("shape:n{i}"), t::PAGE, ids.next(), x, y, sz.w, sz.h, tl_geo(n.shape), &label, color, if filled { "solid" } else { "semi" }, scale, "middle", json!({"diagrid": {"role": "node", "id": n.id, "shape": format!("{:?}", n.shape)}})));

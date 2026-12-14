@@ -54,7 +54,9 @@ fn generate(params: &Value) -> Result<(), String> {
         layout_in: config.get("layout").and_then(Value::as_str).map(String::from),
         json_out: config.get("layoutOut").and_then(Value::as_str).map(String::from),
         do_check: false,
-        theme: config.get("theme").and_then(Value::as_str).map(String::from),
+        // unset means forest, what prisma-erd-generator has always drawn
+        theme: Some(config.get("theme").and_then(Value::as_str).unwrap_or("forest").to_string()),
+        source: None,
         scale: config.get("scale").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).map(|v| v as f32),
         fast: config.get("fast").map_or(false, |v| v.as_bool() == Some(true) || v.as_str() == Some("true")),
     };

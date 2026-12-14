@@ -371,7 +371,7 @@ pub fn svg(s: &Scene, m: &Metrics, meta: &str) -> String {
     let (x0, y0, x1, y1) = bounds(s);
     let (w, h) = (x1 - x0, y1 - y0);
     let mut o = String::with_capacity(1 << 20);
-    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{:.0} {:.0} {:.0} {:.0}\" width=\"{:.0}\" height=\"{:.0}\" font-family=\"Arimo\" font-size=\"{}\">", x0, y0, w, h, w, h, FONT);
+    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{:.0} {:.0} {:.0} {:.0}\" width=\"{:.0}\" height=\"{:.0}\" font-family=\"{}\" font-size=\"{}\">", x0, y0, w, h, w, h, t.font, FONT);
     // the whole layout, machine-readable, so this SVG can be fed back to `diagrid --layout`
     let _ = write!(o, "<metadata id=\"erd-layout\"><![CDATA[{}]]></metadata>", meta);
     let _ = write!(o, "<rect x=\"{:.0}\" y=\"{:.0}\" width=\"{:.0}\" height=\"{:.0}\" fill=\"{}\"/>", x0, y0, w, h, t.bg);
@@ -401,7 +401,7 @@ pub fn svg(s: &Scene, m: &Metrics, meta: &str) -> String {
     // entity boxes
     for (i, e) in s.model.entities.iter().enumerate() {
         let (b, (x, y)) = (&s.boxes[i], s.pos[i]);
-        let tone = t.tone_for(e);
+        let tone = t.tone_for(i, e);
         let (stroke, head, stripe, mark, ink, body, sw) = (&tone.stroke, &tone.head, &tone.stripe, &tone.mark, &tone.ink, &tone.body, &tone.width);
         let _ = write!(o, "<g class=\"entity\" data-id=\"{}\" data-x=\"{x:.1}\" data-y=\"{y:.1}\" data-w=\"{:.1}\" data-h=\"{:.1}\"><rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{stroke}\" stroke-width=\"{sw}\"/>", esc(&e.name), b.size.w, b.size.h, b.size.w, b.size.h, body);
         let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{HEAD_H}\" fill=\"{head}\" stroke=\"{stroke}\" stroke-width=\"{sw}\"/>", b.size.w);

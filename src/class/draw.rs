@@ -340,11 +340,11 @@ fn direction(d: &str) -> layered::Direction {
     }
 }
 
-/// parse, build, lay out and draw a class diagram. `theme` is `default`, `forest`, `dark` or
-/// `neutral`; `fast` trades layout quality for speed on big diagrams.
+/// parse, build, lay out and draw a class diagram. `theme` is a preset name or a theme file (see
+/// [`crate::look`]), with the diagram's own `themeVariables` on top; `fast` trades layout quality for speed on big diagrams.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
-    let palette = Palette::by_name(theme)?;
+    let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
@@ -431,7 +431,7 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     let lay = layered::layout(&nodes, &edges, &clusters, &params);
     let t2 = t0.elapsed();
 
-    let svg = write_svg(&doc, &views, &nodes, &edges, &rel_labels, &note_edges, &lay, &cluster_titles, &palette, theme, &tm);
+    let svg = write_svg(&doc, &views, &nodes, &edges, &rel_labels, &note_edges, &lay, &cluster_titles, &palette, &tm);
     let t3 = t0.elapsed();
 
     let mut notes = Vec::new();
@@ -456,7 +456,6 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
 // ---------------------------------------------------------------------------------------------
 // drawing
 
-const CLASS_COLORS: [(&str, &str); 7] = [("#fdf4ff", "#e879f9"), ("#f0fdfa", "#2dd4bf"), ("#fff7ed", "#fb923c"), ("#ecfeff", "#22d3ee"), ("#f0fdf4", "#4ade80"), ("#f5f3ff", "#a78bfa"), ("#fef2f2", "#f87171")];
 
 fn smooth(o: &mut String, pts: &[(f32, f32)], r: f32) {
     let _ = write!(o, "M{:.1},{:.1}", pts[0].0, pts[0].1);
@@ -573,11 +572,11 @@ fn orthogonal(route: &[(f32, f32)], vertical: bool) -> Vec<(f32, f32)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges: &[layered::Edge], rel_labels: &[String], note_edges: &[(usize, usize)], lay: &layered::Layout, cluster_titles: &[String], p: &Palette, theme: &str, tm: &Tm) -> String {
+fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges: &[layered::Edge], rel_labels: &[String], note_edges: &[(usize, usize)], lay: &layered::Layout, cluster_titles: &[String], p: &Palette, tm: &Tm) -> String {
     let (w, h) = (lay.size.0 + 20.0, lay.size.1 + 20.0);
     let rows: usize = views.iter().map(|v| if let Kind::Class(b) = &v.kind { b.attrs.len() + b.methods.len() } else { 0 }).sum();
     let mut o = String::with_capacity(2048 + views.len() * 700 + rows * 130 + edges.len() * 500);
-    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -10 {w:.0} {h:.0}\" width=\"{w:.0}\" height=\"{h:.0}\" font-family=\"Arimo, Arial, sans-serif\" font-size=\"{FONT}\">");
+    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -10 {w:.0} {h:.0}\" width=\"{w:.0}\" height=\"{h:.0}\" font-family=\"{}\" font-size=\"{FONT}\">", p.font);
     if !doc.acc_title.is_empty() {
         o.push_str("<title>");
         esc(&doc.acc_title, &mut o);
@@ -619,13 +618,13 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
         let n = pts.len();
         let mut markers = String::new();
         if let Some(d) = unit(pts[0], pts[1]) {
-            let cut = marker(&mut markers, r.start.r#type, pts[0], d, p.line, p.node_fill);
+            let cut = marker(&mut markers, r.start.r#type, pts[0], d, &p.line, &p.node_fill);
             if cut > 0.0 && (pts[1].0 - pts[0].0).hypot(pts[1].1 - pts[0].1) > cut {
                 pts[0] = (pts[0].0 + d.0 * cut, pts[0].1 + d.1 * cut);
             }
         }
         if let Some(d) = unit(route[n - 1], route[n - 2]) {
-            let cut = marker(&mut markers, r.end.r#type, route[n - 1], d, p.line, p.node_fill);
+            let cut = marker(&mut markers, r.end.r#type, route[n - 1], d, &p.line, &p.node_fill);
             if cut > 0.0 && (route[n - 1].0 - route[n - 2].0).hypot(route[n - 1].1 - route[n - 2].1) > cut {
                 pts[n - 1] = (route[n - 1].0 + d.0 * cut, route[n - 1].1 + d.1 * cut);
             }
@@ -675,16 +674,15 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
     }
 
     // nodes
-    let default_theme = theme == "default";
     let mut class_no = 0usize;
     for (i, v) in views.iter().enumerate() {
         let (x, y) = lay.pos[i];
         let (nw, nh) = (nodes[i].w, nodes[i].h);
         match &v.kind {
             Kind::Class(b) => {
-                let (cf, cs) = if default_theme { CLASS_COLORS[class_no % CLASS_COLORS.len()] } else { (p.node_fill, p.node_stroke) };
+                let tone = p.box_tone(&p.accents, &v.id, class_no, &p.row_text);
                 class_no += 1;
-                let (fill, stroke) = (b.fill.as_deref().unwrap_or(cf), b.stroke.as_deref().unwrap_or(cs));
+                let (fill, stroke) = (b.fill.as_deref().unwrap_or(&tone.fill), b.stroke.as_deref().unwrap_or(&tone.stroke));
                 let sw = b.stroke_w.as_deref().unwrap_or("2");
                 let _ = write!(o, "<g class=\"node\" data-id=\"");
                 esc(&v.id, &mut o);
@@ -693,7 +691,7 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
                     let _ = write!(o, " stroke-dasharray=\"{d}\"");
                 }
                 let _ = write!(o, "/><path d=\"M{x:.1},{:.1}h{nw:.1}M{x:.1},{:.1}h{nw:.1}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{sw}\"/>", y + b.div[0], y + b.div[1]);
-                let color = b.color.as_deref().unwrap_or(p.text);
+                let color = b.color.as_deref().unwrap_or(&p.row_text);
                 let cx = x + nw / 2.0;
                 let mut ty = y + PAD;
                 if let Some(a) = &b.annotation {
@@ -748,7 +746,7 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
                 o.push_str("</text>");
             }
             Kind::Note(text) => {
-                let (nf, ns, nt) = if theme == "dark" { ("#3b3a2a", "#b8a62f", p.text) } else { ("#fff5ad", "#facc15", "#28253d") };
+                let (nf, ns, nt) = (&p.note_fill, &p.note_stroke, &p.note_text);
                 let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{nw:.1}\" height=\"{nh:.1}\" fill=\"{nf}\" stroke=\"{ns}\" stroke-width=\"2\"/>");
                 for (j, line) in text.split('\n').enumerate() {
                     let _ = write!(o, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{nt}\">", x + nw / 2.0, y + 6.0 + LH * j as f32 + BASE);

@@ -1,0 +1,24 @@
+/* Halyard design system: colour tokens (a fictional company, for the example).
+   This is the same file the web app imports; diagrid reads the custom properties. */
+:root {
+  --halyard-navy-900: #0b1b2e;
+  --halyard-navy-700: #163a5f;
+  --halyard-navy-100: #e3ecf6;
+  --halyard-coral-500: #ff6b4a;
+  --halyard-teal-500: #12a594;
+  --halyard-gold-500: #e8a317;
+  --halyard-violet-500: #7a5af8;
+  --halyard-slate-500: #5b6b80;
+  --halyard-slate-200: #d5dde7;
+  --halyard-mist-50: #f5f8fb;
+  --halyard-white: #ffffff;
+
+  --surface-page: var(--halyard-white);
+  --surface-sunken: var(--halyard-mist-50);
+  --text-primary: var(--halyard-navy-900);
+  --text-muted: var(--halyard-slate-500);
+  --border-subtle: var(--halyard-slate-200);
+  --brand-primary: var(--halyard-navy-700);
+  --brand-accent: var(--halyard-coral-500);
+  --font-sans: "Inter", "Helvetica Neue", Arial, sans-serif;
+}

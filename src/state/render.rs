@@ -925,18 +925,6 @@ fn seg_dist(p: P, a: P, b: P) -> f32 {
 }
 
 // ---------------------------------------------------------------------------------------------
-// notes the palette does not carry
-
-fn note_colors(theme: &str) -> (&'static str, &'static str, &'static str) {
-    match theme {
-        "dark" => ("#4a4420", "#c9a227", "#f3ecc0"),
-        "forest" => ("#fff5ad", "#aaaa33", "#000000"),
-        "neutral" => ("#fff5ad", "#aaaa33", "#333333"),
-        _ => ("#fff5ad", "#facc15", "#28253d"),
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
 // the drawing
 
 struct Geo {
@@ -948,7 +936,7 @@ struct Geo {
     size: (f32, f32),
 }
 
-fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Meas) -> String {
+fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> String {
     let (finals, labels) = final_routes(d, g, me);
     // the routes and labels may reach past what the layout measured (a loop on a composite state)
     let mut size = g.size;
@@ -989,7 +977,9 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
     num(&mut o, w);
     o.push_str("\" height=\"");
     num(&mut o, h);
-    o.push_str("\" font-family=\"Arimo, Arial, sans-serif\" font-size=\"14\">");
+    o.push_str("\" font-family=\"");
+    o.push_str(&p.font);
+    o.push_str("\" font-size=\"14\">");
     if !doc.acc_title.is_empty() {
         o.push_str("<title>");
         esc(&mut o, &doc.acc_title);
@@ -1009,16 +999,16 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
     o.push_str("\" height=\"");
     num(&mut o, h);
     o.push_str("\" fill=\"");
-    o.push_str(p.bg);
+    o.push_str(&p.bg);
     o.push_str("\"/>");
     o.push_str("<style>.s{fill:");
-    o.push_str(p.node_fill);
+    o.push_str(&p.node_fill);
     o.push_str(";stroke:");
-    o.push_str(p.node_stroke);
+    o.push_str(&p.node_stroke);
     o.push_str(";stroke-width:2}.e{fill:none;stroke:");
-    o.push_str(p.line);
+    o.push_str(&p.line);
     o.push_str(";stroke-width:2}</style><defs><marker id=\"a\" viewBox=\"0 0 10 10\" refX=\"10\" refY=\"5\" markerWidth=\"10.5\" markerHeight=\"12.8\" markerUnits=\"userSpaceOnUse\" orient=\"auto\" preserveAspectRatio=\"none\"><path d=\"M0,0L10,5L0,10Z\" fill=\"");
-    o.push_str(p.line);
+    o.push_str(&p.line);
     o.push_str("\"/></marker></defs>");
     if let Some(t) = &doc.title {
         o.push_str("<text x=\"");
@@ -1026,7 +1016,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
         o.push_str("\" y=\"");
         num(&mut o, -10.0);
         o.push_str("\" text-anchor=\"middle\" font-size=\"18\" fill=\"");
-        o.push_str(p.text);
+        o.push_str(&p.text);
         o.push_str("\">");
         esc(&mut o, t);
         o.push_str("</text>");
@@ -1044,9 +1034,9 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
         }
         let st = (c.style != NONE).then(|| &d.styles[c.style as usize]);
         let fill = st.and_then(|s| s.fill.as_deref());
-        let stroke = st.and_then(|s| s.stroke.as_deref()).unwrap_or(p.node_stroke);
+        let stroke = st.and_then(|s| s.stroke.as_deref()).unwrap_or(&p.node_stroke);
         let sw = st.and_then(|s| s.stroke_width.as_deref()).unwrap_or(SW);
-        let inner = fill.unwrap_or(if c.depth % 2 == 0 { p.bg } else { p.cluster_fill });
+        let inner = fill.unwrap_or(if c.depth % 2 == 0 { &p.bg } else { &p.cluster_fill });
         o.push_str("<g class=\"cluster\"><rect x=\"");
         num(&mut o, x);
         o.push_str("\" y=\"");
@@ -1056,7 +1046,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
         o.push_str("\" height=\"");
         num(&mut o, ch);
         o.push_str("\" rx=\"12\" fill=\"");
-        o.push_str(fill.unwrap_or(p.node_fill));
+        o.push_str(fill.unwrap_or(&p.node_fill));
         o.push_str("\" stroke=\"");
         o.push_str(stroke);
         o.push_str("\" stroke-width=\"");
@@ -1076,8 +1066,8 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
         o.push_str("\" stroke-width=\"");
         o.push_str(sw);
         o.push_str("\"/>");
-        // the title
-        let color = st.and_then(|s| s.color.as_deref()).unwrap_or(p.text);
+        // the title, on the node colour
+        let color = st.and_then(|s| s.color.as_deref()).unwrap_or(&p.node_text);
         for j in 0..c.nt {
             o.push_str("<text x=\"");
             num(&mut o, x + cw / 2.0);
@@ -1147,9 +1137,9 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
     o.push_str("</g>");
 
     // states
-    let (note_fill, note_stroke, note_text) = note_colors(theme);
+    let (note_fill, note_stroke, note_text) = (p.note_fill.as_str(), p.note_stroke.as_str(), p.note_text.as_str());
     o.push_str("<g class=\"nodes\" text-anchor=\"middle\" fill=\"");
-    o.push_str(p.text);
+    o.push_str(&p.node_text);
     o.push_str("\">");
     for (i, n) in d.nodes.iter().enumerate() {
         if n.sh == Sh::Hidden {
@@ -1178,7 +1168,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
                 o.push_str("\" cy=\"");
                 num(&mut o, cy);
                 o.push_str("\" r=\"7\" fill=\"");
-                o.push_str(p.line);
+                o.push_str(&p.line);
                 o.push_str("\"/>");
             }
             Sh::End => {
@@ -1187,17 +1177,17 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
                 o.push_str("\" cy=\"");
                 num(&mut o, cy);
                 o.push_str("\" r=\"7\" fill=\"");
-                o.push_str(p.node_fill);
+                o.push_str(&p.node_fill);
                 o.push_str("\" stroke=\"");
-                o.push_str(p.line);
+                o.push_str(&p.line);
                 o.push_str("\" stroke-width=\"2\"/><circle cx=\"");
                 num(&mut o, cx);
                 o.push_str("\" cy=\"");
                 num(&mut o, cy);
                 o.push_str("\" r=\"2.5\" fill=\"");
-                o.push_str(p.node_stroke);
+                o.push_str(&p.node_stroke);
                 o.push_str("\" stroke=\"");
-                o.push_str(p.node_stroke);
+                o.push_str(&p.node_stroke);
                 o.push_str("\" stroke-width=\"2\"/>");
             }
             Sh::Fork => {
@@ -1210,7 +1200,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
                 o.push_str("\" height=\"");
                 num(&mut o, n.h);
                 o.push_str("\" fill=\"");
-                o.push_str(p.line);
+                o.push_str(&p.line);
                 o.push_str("\"/>");
             }
             Sh::Choice => {
@@ -1307,7 +1297,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
                 num(&mut o, n.h);
                 o.push_str("\" rx=\"5\"/>");
                 let color = st.and_then(|s| s.color.as_deref());
-                let stroke = st.and_then(|s| s.stroke.as_deref()).unwrap_or(p.node_stroke);
+                let stroke = st.and_then(|s| s.stroke.as_deref()).unwrap_or(&p.node_stroke);
                 let mut ty = y + 8.0 + 12.67;
                 for j in 0..n.nt {
                     text_line(&mut o, cx, ty, color, &d.texts[(n.t0 + j) as usize]);
@@ -1344,7 +1334,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
 
     // transition labels last, on a background so the line behind does not cross the text
     o.push_str("<g class=\"labels\" text-anchor=\"middle\" fill=\"");
-    o.push_str(p.text);
+    o.push_str(&p.text);
     o.push_str("\">");
     for (k, e) in d.edges.iter().enumerate() {
         let (Some(Some((lx, ly))), true) = (labels.get(k), e.nt > 0) else { continue };
@@ -1362,9 +1352,9 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
         o.push_str("\" height=\"");
         num(&mut o, lh);
         o.push_str("\" rx=\"6\" fill=\"");
-        o.push_str(p.label_bg);
+        o.push_str(&p.label_bg);
         o.push_str("\" stroke=\"");
-        o.push_str(p.line);
+        o.push_str(&p.line);
         o.push_str("\"/>");
         for j in 0..e.nt {
             text_line(&mut o, lx + lw / 2.0, ly + 4.0 + 11.4 + j as f32 * LH, None, &d.texts[(e.t0 + j) as usize]);
@@ -1424,22 +1414,23 @@ fn text_line(o: &mut String, x: f32, y: f32, color: Option<&str>, text: &str) {
 // ---------------------------------------------------------------------------------------------
 // the entry point
 
-/// Parse, lay out and draw a state diagram. `theme` is `default`, `forest`, `dark` or `neutral`;
-/// `fast` trades layout quality for speed.
+/// Parse, lay out and draw a state diagram. `theme` is a preset name or a theme file (see
+/// [`crate::look`]); the diagram's own `themeVariables` apply on top. `fast` trades layout
+/// quality for speed.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
-    let palette = Palette::by_name(theme)?;
+    let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = super::parse_with(src, &Limits::NONE)?;
-    render_doc(&doc, &palette, theme, fast, t0)
+    render_doc(&doc, &palette, fast, t0)
 }
 
 /// [`render`] for an already parsed diagram
 pub fn render_document(doc: &Document, theme: &str, fast: bool) -> Result<Rendered, String> {
-    let palette = Palette::by_name(theme)?;
-    render_doc(doc, &palette, theme, fast, std::time::Instant::now())
+    let palette = Palette::resolve(Some(theme), None, "paper")?;
+    render_doc(doc, &palette, fast, std::time::Instant::now())
 }
 
-fn render_doc(doc: &Document, palette: &Palette, theme: &str, fast: bool, t0: std::time::Instant) -> Result<Rendered, String> {
+fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: std::time::Instant) -> Result<Rendered, String> {
     let m = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let me = Meas::new(&m);
     let mut notes = Vec::new();
@@ -1506,7 +1497,7 @@ fn render_doc(doc: &Document, palette: &Palette, theme: &str, fast: bool, t0: st
         labels[lay_of[i]] = l;
     }
     let geo = Geo { pos: lay.pos, routes, labels, cl_rect, size: lay.size };
-    let svg = draw(doc, &d, &geo, palette, theme, &me);
+    let svg = draw(doc, &d, &geo, palette, &me);
     let t3 = t0.elapsed();
     let ms = |x: std::time::Duration| x.as_secs_f64() * 1000.0;
     Ok(Rendered { svg, notes, phases: (ms(t1), ms(t2 - t1), ms(t3 - t2)) })

@@ -1,0 +1,16 @@
+flowchart LR
+  subgraph intake[Intake]
+    web([Web checkout]) --> api[Orders API]
+    app([Mobile app]) --> api
+  end
+  api --> valid{Valid order?}
+  valid -- no --> reject[Reject and notify]
+  valid -- yes --> pay[[Charge card]]
+  pay --> paid{Paid?}
+  paid -- no --> retry[Retry in 1h] -.-> pay
+  paid -- yes --> queue[(Fulfilment queue)]
+  subgraph warehouse[Warehouse]
+    queue --> pick[Pick] --> pack[Pack] --> label[Print label]
+  end
+  label --> ship>Hand to carrier]
+  ship --> done((Delivered))

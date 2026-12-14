@@ -183,28 +183,7 @@ pub struct Flow {
     pub clusters: Vec<Cluster>,
 }
 
-pub struct Palette {
-    pub bg: &'static str,
-    pub node_fill: &'static str,
-    pub node_stroke: &'static str,
-    pub text: &'static str,
-    pub line: &'static str,
-    pub label_bg: &'static str,
-    pub cluster_fill: &'static str,
-    pub cluster_stroke: &'static str,
-}
-
-impl Palette {
-    pub fn by_name(name: &str) -> Result<Palette, String> {
-        Ok(match name {
-            "default" => Palette { bg: "#ffffff", node_fill: "#f0f1fe", node_stroke: "#6a6fdc", text: "#1f2240", line: "#1f2240", label_bg: "#ffffff", cluster_fill: "#f9f9fb", cluster_stroke: "#bdbccc" },
-            "forest" => Palette { bg: "#ffffff", node_fill: "#cde498", node_stroke: "#13540c", text: "#000000", line: "#000000", label_bg: "#e8e8e8", cluster_fill: "#cdffb2", cluster_stroke: "#6eaa49" },
-            "dark" => Palette { bg: "#1a1b3a", node_fill: "#23254a", node_stroke: "#7a7eff", text: "#e8e9f7", line: "#e8e9f7", label_bg: "#34375e", cluster_fill: "#1e1a2e", cluster_stroke: "#bdbccc" },
-            "neutral" => Palette { bg: "#ffffff", node_fill: "#eeeeee", node_stroke: "#999999", text: "#333333", line: "#666666", label_bg: "#ffffff", cluster_fill: "#fcfcfc", cluster_stroke: "#707070" },
-            other => return Err(format!("unknown theme `{other}` (default, forest, dark, neutral)")),
-        })
-    }
-}
+pub use crate::look::Look as Palette;
 
 /// a node's size and its wrapped label, for the layout engine and the drawing
 pub struct Sized {
@@ -551,7 +530,7 @@ fn stroke_attrs(attrs: &str) -> &str {
 /// the `fill`/`stroke`/... attributes of a node
 fn node_attrs(s: &Style, p: &Palette) -> String {
     let mut a = String::with_capacity(96);
-    let _ = write!(a, "fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"", s.fill.as_deref().unwrap_or(p.node_fill), s.stroke.as_deref().unwrap_or(p.node_stroke), s.stroke_width.as_deref().unwrap_or("1.5"));
+    let _ = write!(a, "fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"", s.fill.as_deref().unwrap_or(&p.node_fill), s.stroke.as_deref().unwrap_or(&p.node_stroke), s.stroke_width.as_deref().unwrap_or("1.5"));
     if let Some(d) = &s.dash {
         let _ = write!(a, " stroke-dasharray=\"{d}\"");
     }
@@ -629,12 +608,12 @@ pub fn draw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m: &Metr
     let (w, h) = placed.size;
     let (w, h) = (w + 20.0, h + 20.0);
     let mut o = String::with_capacity(2048 + flow.nodes.len() * 360 + flow.edges.len() * 420);
-    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -10 {w:.0} {h:.0}\" width=\"{w:.0}\" height=\"{h:.0}\" font-family=\"Arimo, Arial, sans-serif\" font-size=\"{FONT}\"><rect x=\"-10\" y=\"-10\" width=\"{w:.0}\" height=\"{h:.0}\" fill=\"{}\"/>", p.bg);
+    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -10 {w:.0} {h:.0}\" width=\"{w:.0}\" height=\"{h:.0}\" font-family=\"{}\" font-size=\"{FONT}\"><rect x=\"-10\" y=\"-10\" width=\"{w:.0}\" height=\"{h:.0}\" fill=\"{}\"/>", p.font, p.bg);
 
     // marker definitions: one per (head, colour, end) used
     let mut defs = String::new();
     let mut made: Vec<(Head, String, bool)> = vec![];
-    let line_color = |e: &Edge| e.style.stroke.as_deref().unwrap_or(p.line).to_string();
+    let line_color = |e: &Edge| e.style.stroke.as_deref().unwrap_or(&p.line).to_string();
     let marker_id = |h: Head, c: &str, s: bool| format!("m{}{}{}", h as u8, if s { "s" } else { "e" }, c.trim_start_matches('#').replace(|ch: char| !ch.is_ascii_alphanumeric(), ""));
     for e in &flow.edges {
         let c = line_color(e);
@@ -652,9 +631,9 @@ pub fn draw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m: &Metr
     // subgraphs, outermost first (the layout lists parents before children)
     for (i, c) in flow.clusters.iter().enumerate() {
         let Some(&(x, y, cw, ch)) = placed.clusters.get(i) else { continue };
-        let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{cw:.1}\" height=\"{ch:.1}\" rx=\"6\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"/>", c.style.fill.as_deref().unwrap_or(p.cluster_fill), c.style.stroke.as_deref().unwrap_or(p.cluster_stroke), c.style.stroke_width.as_deref().unwrap_or("1"));
+        let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{cw:.1}\" height=\"{ch:.1}\" rx=\"6\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"/>", c.style.fill.as_deref().unwrap_or(&p.cluster_fill), c.style.stroke.as_deref().unwrap_or(&p.cluster_stroke), c.style.stroke_width.as_deref().unwrap_or("1"));
         if !c.title.is_empty() {
-            let _ = write!(o, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-weight=\"700\" fill=\"{}\">", x + cw / 2.0, y + 19.0, c.style.color.as_deref().unwrap_or(p.text));
+            let _ = write!(o, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-weight=\"700\" fill=\"{}\">", x + cw / 2.0, y + 19.0, c.style.color.as_deref().unwrap_or(&p.cluster_text));
             esc(&c.title, &mut o);
             o.push_str("</text>");
         }
@@ -697,7 +676,7 @@ pub fn draw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m: &Metr
         esc(&n.id, &mut o);
         o.push_str("\">");
         shape_svg(&mut o, n.shape, x, y, s.w, s.h, &attrs);
-        let color = n.style.color.as_deref().unwrap_or(p.text);
+        let color = n.style.color.as_deref().unwrap_or(&p.node_text);
         let n_lines = if matches!(n.shape, Shape::SmallCircle | Shape::FramedCircle | Shape::FilledCircle | Shape::Fork | Shape::CrossCirc | Shape::Hourglass) { 0.0 } else { s.lines.len() as f32 };
         let (cx, cy) = (x + s.w / 2.0, y + s.h / 2.0);
         // a cylinder's label sits below the top ellipse

@@ -15,8 +15,10 @@ pub struct Job {
     /// write the layout as JSON here too
     pub json_out: Option<String>,
     pub do_check: bool,
-    /// default | forest | dark | neutral; unset means forest, like prisma-erd-generator
+    /// a preset name or a theme file (see `crate::look`); unset means `paper`
     pub theme: Option<String>,
+    /// the diagram's text, so its own `theme` / `themeVariables` config applies
+    pub source: Option<String>,
     /// quicker layout (one start, short polish)
     pub fast: bool,
     /// PNG zoom, default 2 (capped at 50 megapixels)
@@ -29,7 +31,7 @@ pub struct Done {
 }
 
 pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
-    let theme = crate::theme::Theme::by_name(job.theme.as_deref().unwrap_or("forest"))?;
+    let theme = crate::theme::Theme::from_look(crate::look::Look::resolve(job.theme.as_deref(), job.source.as_deref(), "paper")?);
     let metrics = text::Metrics::new(FONT_DATA);
     let t = Instant::now();
     let boxes = render::size_boxes(model, &metrics);
@@ -134,7 +136,8 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
     let built = crate::flow::build(&doc, &metrics);
     let t_parse = t.elapsed();
     let format = crate::flow::Format::from_path(&job.output).unwrap_or(crate::flow::Format::Svg);
-    let (svg, phases) = crate::flow::render(&built, job.theme.as_deref().unwrap_or("default"), job.fast, &metrics, format)?;
+    let look = crate::look::Look::resolve(job.theme.as_deref(), Some(src), "paper")?;
+    let (svg, phases) = crate::flow::render_with(&built, &look, job.fast, &metrics, format)?;
     if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }

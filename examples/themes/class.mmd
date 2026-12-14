@@ -1,0 +1,41 @@
+classDiagram
+  class Order {
+    +UUID id
+    +Status status
+    +Money total()
+    +place() void
+    +cancel(reason) void
+  }
+  class LineItem {
+    +int quantity
+    +Money unitPrice
+    +Money subtotal()
+  }
+  class Product {
+    +String sku
+    +String title
+    +Money price
+  }
+  class Customer {
+    +String email
+    +String name
+    +orders() List~Order~
+  }
+  class Payment {
+    <<interface>>
+    +authorize(Money) bool
+    +capture() void
+  }
+  class CardPayment {
+    +String last4
+  }
+  class Invoice {
+    +Date due
+  }
+  Customer "1" --> "*" Order : places
+  Order "1" *-- "1..*" LineItem
+  LineItem --> Product
+  Order o-- Payment
+  Payment <|.. CardPayment
+  Payment <|.. Invoice
+  note for Order "Totals are computed, never stored"

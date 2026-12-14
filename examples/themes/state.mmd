@@ -1,0 +1,21 @@
+stateDiagram-v2
+  [*] --> Cart
+  Cart --> Checkout : checkout
+  Checkout --> Payment : submit
+  state Payment {
+    [*] --> Authorizing
+    Authorizing --> Captured : approved
+    Authorizing --> Declined : declined
+    Declined --> [*]
+    Captured --> [*]
+  }
+  Payment --> Fulfilment : paid
+  Payment --> Cart : declined
+  state Fulfilment {
+    [*] --> Picking
+    Picking --> Packed
+    Packed --> Shipped
+  }
+  Fulfilment --> Delivered
+  Delivered --> [*]
+  note right of Checkout : Prices lock here

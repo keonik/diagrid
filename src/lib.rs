@@ -15,6 +15,7 @@ pub mod generator;
 pub mod graph;
 pub mod layered;
 pub mod layout;
+pub mod look;
 pub mod layout_io;
 pub mod parse;
 pub mod render;

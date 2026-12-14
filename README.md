@@ -2,7 +2,7 @@
 
 A small, fast diagram engine in a single 3 MB binary, for Mermaid flowcharts, class, state and entity-relationship diagrams. No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
-![shop schema, default theme](docs/images/shop-default.png)
+![shop schema, paper theme](docs/images/shop-paper.png)
 
 ```sh
 diagrid schema.mmd -o ERD.svg          # also .png, .excalidraw, .drawio and .tldr
@@ -26,7 +26,7 @@ diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.draw
 
 | option | |
 |---|---|
-| `--theme default\|forest\|dark\|neutral` | colours, named after Mermaid 13's themes (default `forest`) |
+| `--theme NAME\|FILE.json` | a [theme](#themes): a preset (default `paper`) or a company theme file |
 | `--fast` | one layout start and a short polish: about 3x quicker on big schemas, somewhat more crossings |
 | `--scale N` | PNG zoom, default 2 (capped near 50 megapixels) |
 | `--layout FILE` | pin table positions from a layout JSON, a previous SVG or an `.excalidraw` file |
@@ -45,7 +45,7 @@ generator diagrid {
 }
 ```
 
-Config names follow [prisma-erd-generator](https://github.com/keonik/prisma-erd-generator): `tableOnly`, `ignoreEnums`, `ignoreViews`, `ignorePattern`, `includeRelationFromFields`, `sortFields`, `usePrismaNames`, `showIndexes`, `disabled`, plus `theme`, `layout`, `layoutOut`, `fast` and `scale`.
+Config names follow [prisma-erd-generator](https://github.com/keonik/prisma-erd-generator): `tableOnly`, `ignoreEnums`, `ignoreViews`, `ignorePattern`, `includeRelationFromFields`, `sortFields`, `usePrismaNames`, `showIndexes`, `disabled`, plus `theme`, `layout`, `layoutOut`, `fast` and `scale`. `theme` takes a preset or a theme file path; when it is unset the generator draws `forest`, as prisma-erd-generator always has.
 
 ### Layout as data
 
@@ -124,11 +124,64 @@ Cold process, SVG, generated diagrams, against Mermaid 13 in Node (`bench/class_
 
 The 2,000 rows were measured after a layout speed-up, the smaller rows before it. In process and warm, Mermaid 13 takes about 32 ms for the 2,000-state machine; diagrid takes about 19 ms including process start.
 
+## Themes
+
+Six presets, plus Mermaid 13's four (`default`, `forest`, `dark`, `neutral`) so existing diagrams keep their look:
+
+| | | |
+|---|---|---|
+| **paper** (default): white cards, slate ink, a colour per table | **midnight**: deep navy, raised cards, bright accents | **blueprint**: drafting blue, white linework |
+| ![paper](docs/images/themes/er-paper.png) | ![midnight](docs/images/themes/er-midnight.png) | ![blueprint](docs/images/themes/er-blueprint.png) |
+| **sage**: warm paper, botanical greens and clays | **ember**: cream, tangerine outlines, sunset accents | **mono**: black on white, for print and diffs |
+| ![sage](docs/images/themes/er-sage.png) | ![ember](docs/images/themes/er-ember.png) | ![mono](docs/images/themes/er-mono.png) |
+
+Every diagram type uses the same theme, so an ERD, a flowchart and a state machine in one doc match.
+
+### Your company's theme
+
+A theme file is a Mermaid config: `theme` plus `themeVariables`, under the names Mermaid uses (`primaryColor`, `primaryTextColor`, `primaryBorderColor`, `lineColor`, `background`, `textColor`, `edgeLabelBackground`, `clusterBkg`, `clusterBorder`, `noteBkgColor`, `attributeBackgroundColorOdd`/`Even`, `fontFamily`, …). A `config.json` you already hand to `mmdc -c` works as is. Two additions:
+
+- `tokens`: CSS files (`--brand-600: #…`) or design-token JSON (W3C / Style Dictionary, `{"color": {"brand": {"$value": "#…"}}}`) to read. Any variable can then be `var(--brand-600)`, `var(--x, #fallback)` or `{color.brand}`, so diagrams follow the design system instead of copying hex codes out of it.
+- `accents`: a list of colours dealt out to ER tables and class boxes in diagram order (`"none"` for one colour throughout).
+
+[`examples/themes/brand/`](examples/themes/brand) is a full example for a fictional company, Halyard: its `tokens.css` is the stylesheet the web app would import, and `diagrid-theme.json` maps it onto diagrams:
+
+```json
+{
+  "theme": "base",
+  "tokens": "tokens.css",
+  "themeVariables": {
+    "fontFamily": "Inter",
+    "background": "var(--surface-page)",
+    "textColor": "var(--text-primary)",
+    "primaryColor": "var(--brand-primary)",
+    "primaryTextColor": "var(--halyard-white)",
+    "lineColor": "var(--text-muted)",
+    "clusterBkg": "var(--surface-sunken)",
+    "accents": ["var(--halyard-navy-700)", "var(--halyard-coral-500)", "var(--halyard-teal-500)"]
+  }
+}
+```
+
+```sh
+diagrid flow.mmd -o flow.svg --theme examples/themes/brand/diagrid-theme.json
+```
+
+![Halyard flowchart](docs/images/themes/halyard-flow.png)
+
+| | |
+|---|---|
+| ![Halyard ERD](docs/images/themes/halyard-er.png) | ![Halyard class diagram](docs/images/themes/halyard-class.png) |
+
+What a theme leaves out is derived from what it sets: `{"theme": "base", "themeVariables": {"primaryColor": "#0057ff"}}` alone gives bold blue nodes with white text, matching borders, tinted tables and clusters, and slate lines. Derived colours are checked against WCAG contrast (7:1 for text in tables, 4.5:1 elsewhere) and darkened or lightened until they pass; colours you set are used exactly. `fontFamily` goes into the SVG with Arimo as the fallback; text is measured with Arimo, so a much wider font can crowd its box.
+
+A diagram can still choose for itself, as in Mermaid: its front matter `config` or a `%%{init: {"theme": "midnight", "themeVariables": {...}}}%%` directive applies on top of `--theme`.
+
 ## Limits
 
 - The Mermaid parser is a port of Mermaid's own ER grammar. It builds the same model as Mermaid 13's parser on all 861 cases of Mermaid's test corpus (accepting and rejecting the same text), and on about 33,000 mutated inputs, except that front matter is not validated as YAML: it reads only `title`. It draws everything Mermaid's ER diagrams contain except what is listed here.
-- Drawn: entities, aliases, attributes with `PK`, `FK`, `UK` keys and comments, every cardinality and line form, relationship labels, and the `fill`, `stroke`, `stroke-width` and `color` of `classDef`, `class`, `style` and `:::`. Read but not drawn (the command says so): `direction` (the layout has no direction), subgraph grouping (tables are drawn ungrouped; relations to a subgraph are skipped), the front matter `title`, `accTitle`/`accDescr`, other style properties, and `config`.
-- No PDF, `themeVariables` or `mermaidConfig`.
+- Drawn: entities, aliases, attributes with `PK`, `FK`, `UK` keys and comments, every cardinality and line form, relationship labels, and the `fill`, `stroke`, `stroke-width` and `color` of `classDef`, `class`, `style` and `:::`. Read but not drawn (the command says so): `direction` (the layout has no direction), subgraph grouping (tables are drawn ungrouped; relations to a subgraph are skipped), the front matter `title`, `accTitle`/`accDescr`, other style properties, and `config` other than `theme` and `themeVariables`.
+- No PDF. Of Mermaid's config, only `theme` and `themeVariables` are read (`fontSize` is ignored).
 - The layout ignores edge direction, so it is not a layered top-down layout. On diagrams up to 60 relations the layout leaves room for each relation's label; bigger ones do not, so labels there can sit on a table's edge.
 - Tested on macOS locally; CI builds and smoke-tests Linux and Windows.
 

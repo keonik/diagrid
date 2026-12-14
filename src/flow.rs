@@ -306,8 +306,12 @@ pub fn draw_timed(built: &Built, theme: &str, fast: bool, m: &Metrics) -> Result
 
 /// lay out and write the flowchart in `format`
 pub fn render(built: &Built, theme: &str, fast: bool, m: &Metrics, format: Format) -> Result<(String, Phases), String> {
+    render_with(built, &Palette::resolve(Some(theme), None, "paper")?, fast, m, format)
+}
+
+/// [`render`] with a resolved theme (see [`crate::look::Look::resolve`])
+pub fn render_with(built: &Built, palette: &Palette, fast: bool, m: &Metrics, format: Format) -> Result<(String, Phases), String> {
     let t = std::time::Instant::now();
-    let palette = Palette::by_name(theme)?;
     let sized = flowdraw::size_nodes(&built.flow, m);
     let nodes: Vec<layered::Node> = sized.iter().map(|s| layered::Node { w: s.w, h: s.h }).collect();
     let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)), min_len: e.min_len }).collect();
@@ -317,10 +321,10 @@ pub fn render(built: &Built, theme: &str, fast: bool, m: &Metrics, format: Forma
     let t2 = t.elapsed();
     let placed = flowdraw::Placed { pos: &lay.pos, routes: &lay.routes, labels: &lay.labels, clusters: &lay.clusters, size: lay.size };
     let out = match format {
-        Format::Svg => flowdraw::draw(&built.flow, &sized, &placed, &palette, m),
-        Format::Drawio => crate::flow_export::drawio(&built.flow, &sized, &placed, &palette),
-        Format::Excalidraw => crate::flow_export::excalidraw(&built.flow, &sized, &placed, &palette, m),
-        Format::Tldraw => crate::flow_export::tldraw(&built.flow, &sized, &placed, &palette),
+        Format::Svg => flowdraw::draw(&built.flow, &sized, &placed, palette, m),
+        Format::Drawio => crate::flow_export::drawio(&built.flow, &sized, &placed, palette),
+        Format::Excalidraw => crate::flow_export::excalidraw(&built.flow, &sized, &placed, palette, m),
+        Format::Tldraw => crate::flow_export::tldraw(&built.flow, &sized, &placed, palette),
     };
     let t3 = t.elapsed();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;

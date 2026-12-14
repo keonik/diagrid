@@ -194,7 +194,7 @@ pub fn write(s: &Scene) -> String {
     // relations first, so the tables are drawn over their ends
     for (k, (e, r)) in s.edges.iter().zip(&s.model.rels).enumerate() {
         let n = e.pts.len().saturating_sub(1).max(1);
-        let color = nearest(t.line);
+        let color = nearest(&t.line);
         // the label goes on the longest segment
         let longest = (0..n)
             .max_by(|&i, &j| {
@@ -224,7 +224,7 @@ pub fn write(s: &Scene) -> String {
 
     for (i, e) in s.model.entities.iter().enumerate() {
         let (b, (x, y)) = (&s.boxes[i], s.pos[i]);
-        let tone = t.tone_for(e);
+        let tone = t.tone_for(i, e);
         let group = format!("shape:table{i}");
         let (stroke, head_color) = (nearest(&tone.stroke), nearest(&tone.stroke));
         records.push(shape(&group, "group", PAGE, ids.next(), x, y, json!({}), json!({"diagrid": {"role": "table", "entity": e.name}})));

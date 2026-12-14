@@ -23,7 +23,7 @@ fn main() {
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        eprintln!("usage: diagrid <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme default|forest|dark|neutral]\n       diagrid        (no arguments: Prisma generator over JSON-RPC)");
+        eprintln!("usage: diagrid <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       diagrid        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", diagrid::look::PRESETS.join(", "));
         std::process::exit(2);
     };
     job.output = output;
@@ -50,7 +50,7 @@ fn main() {
                 };
             }
             Ok(diagrid::flow::Kind::Class) => {
-                let theme = job.theme.clone().unwrap_or_else(|| "default".into());
+                let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
                 let r = diagrid::class::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
                 return match run::run_svg("class", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
@@ -61,7 +61,7 @@ fn main() {
                 };
             }
             Ok(diagrid::flow::Kind::State) => {
-                let theme = job.theme.clone().unwrap_or_else(|| "default".into());
+                let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
                 let r = diagrid::state::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
                 return match run::run_svg("state", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
@@ -83,6 +83,9 @@ fn main() {
         eprintln!("parse error: {e}");
         std::process::exit(1)
     });
+    if !is_graph {
+        job.source = Some(src.clone());
+    }
     match run::run(&model, &job) {
         Ok(done) => {
             if let Some(r) = done.report {
