@@ -594,6 +594,35 @@ fn marker(o: &mut String, id: &str, head: Head, color: &str, start: bool) {
     }
 }
 
+
+/// The edge's route as drawn: its ends brought to the node outlines (or to a subgraph's border for
+/// a link that names one). None when there is nothing to draw (no route, or invisible).
+pub fn final_route(flow: &Flow, sized: &[Sized], placed: &Placed, k: usize) -> Option<Vec<(f32, f32)>> {
+    let e = &flow.edges[k];
+    let route = placed.routes.get(k)?;
+    if route.len() < 2 {
+        return None;
+    }
+    let mut pts = route.clone();
+    if e.from != e.to {
+        let (a, b) = (e.from, e.to);
+        let (sa, sb) = (&sized[a], &sized[b]);
+        pts[0] = clip(flow.nodes[a].shape, placed.pos[a].0, placed.pos[a].1, sa.w, sa.h, pts[1]);
+        let n = pts.len();
+        pts[n - 1] = clip(flow.nodes[b].shape, placed.pos[b].0, placed.pos[b].1, sb.w, sb.h, pts[n - 2]);
+        // a link to a subgraph stops at its border, not at the node inside it
+        if let Some(&r) = e.from_cluster.and_then(|c| placed.clusters.get(c)) {
+            pts = leave_rect(&pts, r);
+        }
+        if let Some(&r) = e.to_cluster.and_then(|c| placed.clusters.get(c)) {
+            pts.reverse();
+            pts = leave_rect(&pts, r);
+            pts.reverse();
+        }
+    }
+    (pts.len() >= 2).then_some(pts)
+}
+
 pub fn draw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m: &Metrics) -> String {
     let (w, h) = placed.size;
     let (w, h) = (w + 20.0, h + 20.0);
@@ -631,31 +660,10 @@ pub fn draw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m: &Metr
 
     // edges
     for (k, e) in flow.edges.iter().enumerate() {
-        let Some(route) = placed.routes.get(k) else { continue };
-        if route.len() < 2 || e.stroke == Stroke::Invisible {
+        if e.stroke == Stroke::Invisible {
             continue;
         }
-        // the route leaves the node's bounding box; bring its ends to the shape's outline
-        let mut pts = route.clone();
-        if e.from != e.to {
-            let (a, b) = (e.from, e.to);
-            let (sa, sb) = (&sized[a], &sized[b]);
-            pts[0] = clip(flow.nodes[a].shape, placed.pos[a].0, placed.pos[a].1, sa.w, sa.h, pts[1]);
-            let n = pts.len();
-            pts[n - 1] = clip(flow.nodes[b].shape, placed.pos[b].0, placed.pos[b].1, sb.w, sb.h, pts[n - 2]);
-            // a link to a subgraph stops at its border, not at the node inside it
-            if let Some(&r) = e.from_cluster.and_then(|c| placed.clusters.get(c)) {
-                pts = leave_rect(&pts, r);
-            }
-            if let Some(&r) = e.to_cluster.and_then(|c| placed.clusters.get(c)) {
-                pts.reverse();
-                pts = leave_rect(&pts, r);
-                pts.reverse();
-            }
-        }
-        if pts.len() < 2 {
-            continue;
-        }
+        let Some(pts) = final_route(flow, sized, placed, k) else { continue };
         let route = &pts;
         let color = line_color(e);
         let width = e.style.stroke_width.as_deref().unwrap_or(if e.stroke == Stroke::Thick { "3.5" } else { "1.8" });

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 /// `createTLSchema().serialize()` of tldraw 5.7.0
 const SCHEMA: &str = r#"{"schemaVersion":2,"sequences":{"com.tldraw.store":5,"com.tldraw.asset":1,"com.tldraw.camera":1,"com.tldraw.document":2,"com.tldraw.instance":26,"com.tldraw.instance_page_state":5,"com.tldraw.page":1,"com.tldraw.instance_presence":6,"com.tldraw.pointer":1,"com.tldraw.shape":4,"com.tldraw.user":1,"com.tldraw.asset.image":6,"com.tldraw.asset.video":5,"com.tldraw.asset.bookmark":2,"com.tldraw.shape.arrow":8,"com.tldraw.shape.bookmark":4,"com.tldraw.shape.draw":5,"com.tldraw.shape.embed":4,"com.tldraw.shape.frame":1,"com.tldraw.shape.geo":14,"com.tldraw.shape.group":0,"com.tldraw.shape.highlight":4,"com.tldraw.shape.image":7,"com.tldraw.shape.line":5,"com.tldraw.shape.note":15,"com.tldraw.shape.text":4,"com.tldraw.shape.video":6,"com.tldraw.binding.arrow":1}}"#;
 
-const PAGE: &str = "page:page";
+pub(crate) const PAGE: &str = "page:page";
 /// tldraw's size `s` is 18 px; text is scaled to the table's own font
 const BASE_FONT: f32 = 18.0;
 /// tldraw's line height for text, as a multiple of the font size
@@ -55,7 +55,7 @@ fn rgb(c: &str) -> Option<[u8; 3]> {
 
 /// the tldraw colour closest to `c`: by hue when it has one (a dark green stays green, not black),
 /// by lightness when it is grey
-fn nearest(c: &str) -> &'static str {
+pub(crate) fn nearest(c: &str) -> &'static str {
     let Some([r, g, b]) = rgb(c) else { return "black" };
     let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -131,12 +131,16 @@ fn cardinality(c: Card) -> &'static str {
     }
 }
 
-struct Ids {
+pub(crate) struct Ids {
     n: usize,
 }
 
 impl Ids {
-    fn next(&mut self) -> String {
+    pub(crate) fn new() -> Ids {
+        Ids { n: 0 }
+    }
+
+    pub(crate) fn next(&mut self) -> String {
         self.n += 1;
         index(self.n - 1)
     }
@@ -263,4 +267,40 @@ pub fn write(s: &Scene) -> String {
     records.extend(bindings);
     let schema: Value = serde_json::from_str(SCHEMA).expect("schema");
     serde_json::to_string(&json!({"tldrawFileFormatVersion": 1, "schema": schema, "records": records})).expect("tldraw json")
+}
+
+/// the document and page records every file starts with
+pub(crate) fn file_header() -> Vec<Value> {
+    vec![
+        json!({"gridSize": 10, "name": "", "meta": {}, "id": "document:document", "typeName": "document"}),
+        json!({"meta": {}, "id": PAGE, "name": "Diagram", "index": "a1", "typeName": "page"}),
+    ]
+}
+
+/// the finished file
+pub(crate) fn file(records: Vec<Value>) -> String {
+    let schema: Value = serde_json::from_str(SCHEMA).expect("schema");
+    serde_json::to_string(&json!({"tldrawFileFormatVersion": 1, "schema": schema, "records": records})).expect("tldraw json")
+}
+
+/// a geometric shape with a label; `v_align` is `start` or `middle`
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn geo_shape(id: &str, parent: &str, idx: String, x: f32, y: f32, w: f32, h: f32, geo_kind: &str, label: &str, color: &str, fill: &str, scale: f32, v_align: &str, meta: Value) -> Value {
+    shape(
+        id,
+        "geo",
+        parent,
+        idx,
+        x,
+        y,
+        json!({"w": (w * 10.0).round() / 10.0, "h": (h * 10.0).round() / 10.0, "geo": geo_kind, "dash": "solid", "growY": 0, "url": "", "scale": scale, "flipX": false, "flipY": false,
+               "labelColor": "black", "color": color, "fill": fill, "size": "s", "font": "sans", "align": "middle", "verticalAlign": v_align, "richText": rich(label)}),
+        meta,
+    )
+}
+
+/// one arrow of a chain; `from`/`to` are page coordinates
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn arrow_shape(id: &str, idx: String, from: (f32, f32), to: (f32, f32), start: &str, end: &str, label: &str, color: &str, dotted: bool, meta: Value) -> Value {
+    arrow(id, idx, from, to, start, end, label, color, dotted, meta)
 }

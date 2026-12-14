@@ -7,6 +7,7 @@ pub mod drawio;
 pub mod er;
 pub mod excalidraw;
 pub mod flow;
+pub mod flow_export;
 pub mod flowchart;
 pub mod flowdraw;
 pub mod generator;

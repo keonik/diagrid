@@ -133,16 +133,17 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
     let doc = crate::flowchart::parse_with(src, &crate::flowchart::Limits::NONE)?;
     let built = crate::flow::build(&doc, &metrics);
     let t_parse = t.elapsed();
-    let (svg, phases) = crate::flow::draw_timed(&built, job.theme.as_deref().unwrap_or("default"), job.fast, &metrics)?;
+    let format = crate::flow::Format::from_path(&job.output).unwrap_or(crate::flow::Format::Svg);
+    let (svg, phases) = crate::flow::render(&built, job.theme.as_deref().unwrap_or("default"), job.fast, &metrics, format)?;
     if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     if job.output.ends_with(".png") {
         write_png(&svg, job)?;
-    } else if job.output.ends_with(".svg") {
+    } else if crate::flow::Format::from_path(&job.output).is_some() {
         std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
     } else {
-        return Err("flowcharts are written as .svg or .png for now".into());
+        return Err("flowcharts are written as .svg, .png, .excalidraw, .drawio or .tldr".into());
     }
     let mut summary = String::new();
     if built.skipped > 0 {

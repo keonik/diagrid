@@ -273,7 +273,34 @@ pub struct Phases {
     pub svg: f64,
 }
 
+/// the text formats a flowchart can be written as
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Svg,
+    Drawio,
+    Excalidraw,
+    Tldraw,
+}
+
+impl Format {
+    /// from a file name's extension; None for `.png` (rasterised from the SVG) and unknown ones
+    pub fn from_path(path: &str) -> Option<Format> {
+        match path.rsplit('.').next()? {
+            "svg" => Some(Format::Svg),
+            "drawio" => Some(Format::Drawio),
+            "excalidraw" => Some(Format::Excalidraw),
+            "tldr" => Some(Format::Tldraw),
+            _ => None,
+        }
+    }
+}
+
 pub fn draw_timed(built: &Built, theme: &str, fast: bool, m: &Metrics) -> Result<(String, Phases), String> {
+    render(built, theme, fast, m, Format::Svg)
+}
+
+/// lay out and write the flowchart in `format`
+pub fn render(built: &Built, theme: &str, fast: bool, m: &Metrics, format: Format) -> Result<(String, Phases), String> {
     let t = std::time::Instant::now();
     let palette = Palette::by_name(theme)?;
     let sized = flowdraw::size_nodes(&built.flow, m);
@@ -284,10 +311,15 @@ pub fn draw_timed(built: &Built, theme: &str, fast: bool, m: &Metrics) -> Result
     let lay = layered::layout(&nodes, &edges, &built.clusters, &params);
     let t2 = t.elapsed();
     let placed = flowdraw::Placed { pos: &lay.pos, routes: &lay.routes, labels: &lay.labels, clusters: &lay.clusters, size: lay.size };
-    let svg = flowdraw::draw(&built.flow, &sized, &placed, &palette, m);
+    let out = match format {
+        Format::Svg => flowdraw::draw(&built.flow, &sized, &placed, &palette, m),
+        Format::Drawio => crate::flow_export::drawio(&built.flow, &sized, &placed, &palette),
+        Format::Excalidraw => crate::flow_export::excalidraw(&built.flow, &sized, &placed, &palette, m),
+        Format::Tldraw => crate::flow_export::tldraw(&built.flow, &sized, &placed, &palette),
+    };
     let t3 = t.elapsed();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-    Ok((svg, Phases { size: ms(t1), layout: ms(t2 - t1), svg: ms(t3 - t2) }))
+    Ok((out, Phases { size: ms(t1), layout: ms(t2 - t1), svg: ms(t3 - t2) }))
 }
 
 #[cfg(test)]
