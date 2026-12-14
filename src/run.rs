@@ -92,21 +92,7 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
     } else if job.output.ends_with(".drawio") {
         std::fs::write(&job.output, crate::drawio::write(&scene)).map_err(|e| format!("{}: {e}", job.output))?;
     } else if job.output.ends_with(".png") {
-        let mut opt = resvg::usvg::Options::default();
-        opt.font_family = "Arimo".to_string();
-        let fonts = resvg::usvg::FontdbResolver::new(|| {
-            let mut db = resvg::usvg::fontdb::Database::new();
-            db.load_font_data(FONT_DATA.to_vec());
-            db
-        });
-        let resolvers = resvg::usvg::Resolvers { font: &fonts, ..Default::default() };
-        let tree = resvg::usvg::Tree::from_str(&svg, &opt, &resolvers).map_err(|e| format!("svg does not parse: {e}"))?;
-        let s = tree.size();
-        let zoom = (50_000_000.0f32 / (s.width() * s.height())).sqrt().min(job.scale.unwrap_or(2.0));
-        let (w, h) = ((s.width() * zoom).ceil() as u32, (s.height() * zoom).ceil() as u32);
-        let mut pm = resvg::tiny_skia::Pixmap::new(w, h).ok_or("pixmap too large")?;
-        resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(zoom, zoom), &mut pm.as_mut());
-        pm.save_png(&job.output).map_err(|e| format!("{}: {e}", job.output))?;
+        write_png(&svg, job)?;
     } else {
         std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
     }
@@ -119,4 +105,71 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
         ),
         report,
     })
+}
+
+/// rasterize an SVG made by this crate (it uses the bundled font only) into `job.output`
+pub fn write_png(svg: &str, job: &Job) -> Result<(), String> {
+    let mut opt = resvg::usvg::Options::default();
+    opt.font_family = "Arimo".to_string();
+    let fonts = resvg::usvg::FontdbResolver::new(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_font_data(FONT_DATA.to_vec());
+        db
+    });
+    let resolvers = resvg::usvg::Resolvers { font: &fonts, ..Default::default() };
+    let tree = resvg::usvg::Tree::from_str(svg, &opt, &resolvers).map_err(|e| format!("svg does not parse: {e}"))?;
+    let s = tree.size();
+    let zoom = (50_000_000.0f32 / (s.width() * s.height())).sqrt().min(job.scale.unwrap_or(2.0));
+    let (w, h) = ((s.width() * zoom).ceil() as u32, (s.height() * zoom).ceil() as u32);
+    let mut pm = resvg::tiny_skia::Pixmap::new(w, h).ok_or("pixmap too large")?;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(zoom, zoom), &mut pm.as_mut());
+    pm.save_png(&job.output).map_err(|e| format!("{}: {e}", job.output))
+}
+
+/// a flowchart: parse, lay out, draw, write `.svg` or `.png`
+pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
+    let metrics = text::Metrics::new(FONT_DATA);
+    let t = Instant::now();
+    let doc = crate::flowchart::parse_with(src, &crate::flowchart::Limits::NONE)?;
+    let built = crate::flow::build(&doc, &metrics);
+    let t_parse = t.elapsed();
+    let format = crate::flow::Format::from_path(&job.output).unwrap_or(crate::flow::Format::Svg);
+    let (svg, phases) = crate::flow::render(&built, job.theme.as_deref().unwrap_or("default"), job.fast, &metrics, format)?;
+    if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    if job.output.ends_with(".png") {
+        write_png(&svg, job)?;
+    } else if crate::flow::Format::from_path(&job.output).is_some() {
+        std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
+    } else {
+        return Err("flowcharts are written as .svg, .png, .excalidraw, .drawio or .tldr".into());
+    }
+    let mut summary = String::new();
+    if built.skipped > 0 {
+        summary += &format!("note: {} in style lines are not drawn (fill, stroke, stroke-width, color and stroke-dasharray are)\n", built.skipped);
+    }
+    summary += &format!("{} nodes, {} edges | parse+build {:.1} ms, measure {:.1}, layout {:.1}, svg {:.1} ms", built.flow.nodes.len(), built.flow.edges.len(), t_parse.as_secs_f64() * 1000.0, phases.size, phases.layout, phases.svg);
+    Ok(Done { summary, report: None })
+}
+
+/// a diagram type whose module draws SVG itself (class, ...): write `.svg` or `.png`
+pub fn run_svg(kind: &str, rendered: Result<(String, Vec<String>, (f64, f64, f64)), String>, job: &Job) -> Result<Done, String> {
+    let (svg, notes, (parse, layout, draw)) = rendered?;
+    if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    if job.output.ends_with(".png") {
+        write_png(&svg, job)?;
+    } else if job.output.ends_with(".svg") {
+        std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
+    } else {
+        return Err(format!("{kind} diagrams are written as .svg or .png for now"));
+    }
+    let mut summary = String::new();
+    for n in notes {
+        summary += &format!("note: {n}\n");
+    }
+    summary += &format!("{kind} | parse+build {parse:.1} ms, layout {layout:.1}, svg {draw:.1} ms");
+    Ok(Done { summary, report: None })
 }

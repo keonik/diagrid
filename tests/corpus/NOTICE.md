@@ -1,3 +1,14 @@
+# Third-party material in the test corpora
+
+`er.json` and `flowchart.json` hold test diagrams from Mermaid (https://github.com/mermaid-js/mermaid):
+its conformance corpus (`packages/conformance/corpus`), its end-to-end fixtures (`e2e/diagrams`),
+its development diagrams (`dev-diagrams`), the examples in its documentation (`docs`) and its
+error corpus, each next to the model that Mermaid 13's own parser builds for it. `src/er.rs` and
+`src/flowchart/` are ports of Mermaid's parsers (`packages/diagram-er`, `packages/diagram-flowchart`,
+`packages/shared/src/parser`, `packages/core/src/preprocess` and `packages/core/src/parser-kit`),
+and `scripts/mermaid_oracle*.mjs` run Mermaid to produce the expected side. Mermaid is distributed
+under the following licence.
+
 The MIT License (MIT)
 
 Copyright (c) 2014 - 2022 Knut Sveidqvist
@@ -19,3 +30,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+`class.json` holds the same kind of material for class diagrams: Mermaid's conformance corpus
+(`class-cases.json`, `class-v12-specs.json`), its end-to-end fixtures (`e2e/diagrams`), its
+development diagrams and the examples in its documentation, each next to the model that Mermaid
+13's own parser builds for it. `src/class/` is a port of Mermaid's class diagram parser
+(`packages/diagram-class`, with the shared `packages/shared/src/parser` and
+`packages/core/src/preprocess` pieces) and `scripts/mermaid_oracle_class.mjs` runs Mermaid to
+produce the expected side. The licence above applies.
+
+`state.json` holds the same kind of material for state diagrams: the cases of `packages/conformance/corpus/state-cases.json` and `state-v12-specs.json`, the e2e fixtures and development diagrams that Mermaid detects as state diagrams, the examples in its documentation and its state error corpus, each next to the model that Mermaid 13's parser builds for it (`scripts/mermaid_oracle_state.mjs`). `src/state/` is a port of `packages/diagram-state` (with the shared `packages/shared/src/parser`, `packages/core/src/preprocess` and `packages/core/src/parser-kit`), under the same licence as above.
