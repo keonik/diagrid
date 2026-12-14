@@ -111,6 +111,7 @@ fn with_clusters(mut g: Graph, nclusters: usize, r: &mut Rng) -> Graph {
         }
     }
     g.clusters = cl;
+    g.dag = false; // cluster bodies may force edges upward
     g
 }
 
@@ -450,6 +451,7 @@ fn clusters_nested_chain_and_empty() {
     }
     cl.push(Cluster { nodes: vec![], children: vec![], pad: 6.0, title: (50.0, 16.0) });
     g.clusters = cl;
+    g.dag = false;
     for (name, p2) in all_params() {
         check(&g, &p2, &format!("deep {name}"));
     }

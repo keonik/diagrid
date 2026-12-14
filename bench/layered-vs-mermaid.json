@@ -1,0 +1,162 @@
+[
+ {
+  "shape": "random",
+  "n": 500,
+  "edges": 750,
+  "ours_ms": 0.27,
+  "ours": {
+   "crossings": 985,
+   "length": 899216,
+   "area": 81972,
+   "ptsPerEdge": 2.81
+  },
+  "mermaid_layout_ms": 6.8,
+  "mermaid": {
+   "crossings": 925,
+   "length": 958239,
+   "area": 122842,
+   "ptsPerEdge": 4.51
+  },
+  "mermaid_render_ms": 11.8
+ },
+ {
+  "shape": "random",
+  "n": 2000,
+  "edges": 3000,
+  "ours_ms": 1.76,
+  "ours": {
+   "crossings": 9180,
+   "length": 15595163,
+   "area": 985781,
+   "ptsPerEdge": 3.1
+  },
+  "mermaid_layout_ms": 24,
+  "mermaid": {
+   "crossings": 8780,
+   "length": 18053191,
+   "area": 2018126,
+   "ptsPerEdge": 5.01
+  },
+  "mermaid_render_ms": 33.9
+ },
+ {
+  "shape": "layered",
+  "n": 500,
+  "edges": 713,
+  "ours_ms": 0.49,
+  "ours": {
+   "crossings": 3386,
+   "length": 1850623,
+   "area": 61601,
+   "ptsPerEdge": 3.18
+  },
+  "mermaid_layout_ms": 4.4,
+  "mermaid": {
+   "crossings": 3318,
+   "length": 1720340,
+   "area": 112492,
+   "ptsPerEdge": 5.64
+  },
+  "mermaid_render_ms": 6.5
+ },
+ {
+  "shape": "layered",
+  "n": 2000,
+  "edges": 2892,
+  "ours_ms": 3.1,
+  "ours": {
+   "crossings": 40414,
+   "length": 25526534,
+   "area": 464052,
+   "ptsPerEdge": 3.27
+  },
+  "mermaid_layout_ms": 40,
+  "mermaid": {
+   "crossings": 39119,
+   "length": 21292096,
+   "area": 1514341,
+   "ptsPerEdge": 8.38
+  },
+  "mermaid_render_ms": 46.1
+ },
+ {
+  "shape": "tree",
+  "n": 500,
+  "edges": 750,
+  "ours_ms": 0.32,
+  "ours": {
+   "crossings": 491,
+   "length": 543919,
+   "area": 93257,
+   "ptsPerEdge": 2.57
+  },
+  "mermaid_layout_ms": 3.7,
+  "mermaid": {
+   "crossings": 432,
+   "length": 540648,
+   "area": 106613,
+   "ptsPerEdge": 4.81
+  },
+  "mermaid_render_ms": 6.3
+ },
+ {
+  "shape": "tree",
+  "n": 2000,
+  "edges": 3000,
+  "ours_ms": 1.62,
+  "ours": {
+   "crossings": 2551,
+   "length": 3122493,
+   "area": 614237,
+   "ptsPerEdge": 2.6
+  },
+  "mermaid_layout_ms": 14,
+  "mermaid": {
+   "crossings": 2448,
+   "length": 3799062,
+   "area": 1236203,
+   "ptsPerEdge": 4.94
+  },
+  "mermaid_render_ms": 28.7
+ },
+ {
+  "shape": "labels",
+  "n": 500,
+  "edges": 750,
+  "ours_ms": 0.54,
+  "ours": {
+   "crossings": 1196,
+   "length": 860897,
+   "area": 114661,
+   "ptsPerEdge": 2.95
+  },
+  "mermaid_layout_ms": 4.4,
+  "mermaid": {
+   "crossings": 989,
+   "length": 970942,
+   "area": 139524,
+   "ptsPerEdge": 4.5
+  },
+  "mermaid_render_ms": 8.3
+ },
+ {
+  "shape": "labels",
+  "n": 2000,
+  "edges": 3000,
+  "ours_ms": 2.81,
+  "ours": {
+   "crossings": 9949,
+   "length": 16656681,
+   "area": 1189809,
+   "ptsPerEdge": 3.23
+  },
+  "mermaid_layout_ms": 14.3,
+  "mermaid": {
+   "crossings": 9307,
+   "length": 18511068,
+   "area": 2286743,
+   "ptsPerEdge": 4.99
+  },
+  "mermaid_render_ms": 33.7
+ }
+]

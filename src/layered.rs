@@ -626,65 +626,14 @@ fn layout_comp(inp: &CompIn) -> CompOut {
         })
         .collect();
 
-    // ---------------------------------------------------------------- cycle removal (iterative DFS)
-    let mut os = vec![0u32; n + 1];
-    for e in 0..m {
-        if !is_loop[e] {
-            os[inp.edges[e].0 as usize + 1] += 1;
+    // ---------------------------------------------------------------- ranking (cycles broken per level)
+    let mut cdepth = vec![0u32; ncl];
+    for c in 0..ncl {
+        if cl[c].parent != NONE {
+            cdepth[c] = cdepth[cl[c].parent as usize] + 1;
         }
     }
-    prefix(&mut os);
-    let mut oe = vec![0u32; os[n] as usize];
-    {
-        let mut fill = os.clone();
-        for e in 0..m {
-            if !is_loop[e] {
-                let a = inp.edges[e].0 as usize;
-                oe[fill[a] as usize] = e as u32;
-                fill[a] += 1;
-            }
-        }
-    }
-    let mut rev = vec![false; m];
-    {
-        let mut indeg0 = vec![true; n];
-        for e in 0..m {
-            if !is_loop[e] {
-                indeg0[inp.edges[e].1 as usize] = false;
-            }
-        }
-        let mut color = vec![0u8; n];
-        let mut it: Vec<u32> = os[..n].to_vec();
-        let mut stack: Vec<u32> = Vec::new();
-        for pass in 0..2 {
-            for s in 0..n {
-                if color[s] != 0 || (pass == 0 && !indeg0[s]) {
-                    continue;
-                }
-                color[s] = 1;
-                stack.push(s as u32);
-                while let Some(&u) = stack.last() {
-                    let u = u as usize;
-                    if it[u] < os[u + 1] {
-                        let e = oe[it[u] as usize] as usize;
-                        it[u] += 1;
-                        let v = inp.edges[e].1 as usize;
-                        match color[v] {
-                            0 => {
-                                color[v] = 1;
-                                stack.push(v as u32);
-                            }
-                            1 => rev[e] = true,
-                            _ => {}
-                        }
-                    } else {
-                        color[u] = 2;
-                        stack.pop();
-                    }
-                }
-            }
-        }
-    }
+    let (rev, nrank) = rank_levels(inp, &is_loop, &cdepth, p);
 
     // ---------------------------------------------------------------- layout edges (merge unlabelled parallels)
     let oriented = |e: usize| -> (u32, u32) {
@@ -715,12 +664,10 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let mut le_label: Vec<Option<Pt>> = Vec::new();
     let mut e_le = vec![0u32; m];
     let mut e_mem = vec![0u32; m];
-    let mut lo_s = vec![0u32; n + 1]; // layout edges by tail: ids are created in tail order
     {
         let mut stamp = vec![NONE; n];
         let mut gid = vec![0u32; n];
         for a in 0..n {
-            lo_s[a] = le_a.len() as u32;
             for &e in &ael[ast[a] as usize..ast[a + 1] as usize] {
                 let e = e as usize;
                 let b = oriented(e).1 as usize;
@@ -745,99 +692,11 @@ fn layout_comp(inp: &CompIn) -> CompOut {
                 }
             }
         }
-        lo_s[n] = le_a.len() as u32;
     }
     let nl = le_a.len();
-    let minlen = |le: usize| -> u32 { if le_label[le].is_some() { 2 } else { 1 } };
-    let mut li_s = vec![0u32; n + 1];
-    for le in 0..nl {
-        li_s[le_b[le] as usize + 1] += 1;
-    }
-    prefix(&mut li_s);
-    let mut li = vec![0u32; nl];
-    {
-        let mut fill = li_s.clone();
-        for le in 0..nl {
-            let b = le_b[le] as usize;
-            li[fill[b] as usize] = le as u32;
-            fill[b] += 1;
-        }
-    }
-
-    // ---------------------------------------------------------------- ranking
-    let mut nrank = vec![0u32; n];
-    let mut topo: Vec<u32> = Vec::with_capacity(n);
-    {
-        let mut indeg: Vec<u32> = (0..n).map(|v| li_s[v + 1] - li_s[v]).collect();
-        for v in 0..n {
-            if indeg[v] == 0 {
-                topo.push(v as u32);
-            }
-        }
-        let mut head = 0;
-        while head < topo.len() {
-            let u = topo[head] as usize;
-            head += 1;
-            for le in lo_s[u] as usize..lo_s[u + 1] as usize {
-                let b = le_b[le] as usize;
-                nrank[b] = nrank[b].max(nrank[u] + minlen(le));
-                indeg[b] -= 1;
-                if indeg[b] == 0 {
-                    topo.push(b as u32);
-                }
-            }
-        }
-        debug_assert_eq!(topo.len(), n);
-        // slack balancing: a node with more outgoing than incoming weight moves down toward its
-        // successors, one with more incoming moves up toward its predecessors
-        let rounds = if p.fast { 1 } else { 2 };
-        for _ in 0..rounds {
-            for &u in topo.iter().rev() {
-                let u = u as usize;
-                let (ow, iw_) = (
-                    (lo_s[u]..lo_s[u + 1]).map(|le| le_gs[le as usize]).sum::<u32>(),
-                    (li_s[u]..li_s[u + 1]).map(|k| le_gs[li[k as usize] as usize]).sum::<u32>(),
-                );
-                if ow > iw_ {
-                    let hi = (lo_s[u]..lo_s[u + 1]).map(|le| nrank[le_b[le as usize] as usize] - minlen(le as usize)).min();
-                    if let Some(hi) = hi {
-                        if hi > nrank[u] {
-                            nrank[u] = hi;
-                        }
-                    }
-                }
-            }
-            for &u in topo.iter() {
-                let u = u as usize;
-                let (ow, iw_) = (
-                    (lo_s[u]..lo_s[u + 1]).map(|le| le_gs[le as usize]).sum::<u32>(),
-                    (li_s[u]..li_s[u + 1]).map(|k| le_gs[li[k as usize] as usize]).sum::<u32>(),
-                );
-                if iw_ > ow {
-                    let lo = (li_s[u]..li_s[u + 1])
-                        .map(|k| {
-                            let le = li[k as usize] as usize;
-                            nrank[le_a[le] as usize] + minlen(le)
-                        })
-                        .max();
-                    if let Some(lo) = lo {
-                        if lo < nrank[u] {
-                            nrank[u] = lo;
-                        }
-                    }
-                }
-            }
-        }
-    }
     let nr = nrank.iter().copied().max().unwrap_or(0) as usize + 1;
 
     // ---------------------------------------------------------------- items: nodes, dummies, placeholders
-    let mut cdepth = vec![0u32; ncl];
-    for c in 0..ncl {
-        if cl[c].parent != NONE {
-            cdepth[c] = cdepth[cl[c].parent as usize] + 1;
-        }
-    }
     let extra: usize = (0..nl).map(|le| (nrank[le_b[le] as usize] - nrank[le_a[le] as usize]) as usize - 1).sum();
     let cap = n + extra + 8;
     let mut g = G {
@@ -1464,7 +1323,7 @@ fn sweep_budget(g: &G, p: &Params) -> usize {
         return p.sweeps;
     }
     let work = (g.n + g.up_n.len()).max(1);
-    let (maxit, budget) = if p.fast { (4usize, 4_000_000usize) } else { (24usize, 30_000_000usize) };
+    let (maxit, budget) = if p.fast { (4usize, 4_000_000usize) } else { (40usize, 60_000_000usize) };
     (budget / work).clamp(2, maxit)
 }
 
@@ -1497,7 +1356,7 @@ fn order_plain(g: &mut G, p: &Params) {
             stall = 0;
         } else {
             stall += 1;
-            if stall >= 3 {
+            if stall >= 6 {
                 break;
             }
         }
@@ -2180,4 +2039,349 @@ fn push_seg(pts: &mut Vec<Pt>, rt: &Routing, p: Pt, q: Pt, s: Option<usize>, t: 
         }
     }
     pts.push(q);
+}
+
+// ======================================================================================
+// ranking: one level per cluster, clusters are rigid bodies of their parent's level
+// ======================================================================================
+
+/// Ranks the entities (nodes and child clusters) of every cluster, innermost first, then the top
+/// level. An edge belongs to the level of the lowest cluster holding both ends and constrains the
+/// entities holding them (offset by the ends' ranks inside their bodies), so a cluster is exactly as
+/// tall as its own edges make it and external edges cannot stretch it. Each level breaks cycles with
+/// an iterative DFS (returned in `rev`), ranks by longest path and balances slack. Returns
+/// (`rev`, rank of every node, minimum 0).
+fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (Vec<bool>, Vec<u32>) {
+    let n = inp.sizes.len();
+    let m = inp.edges.len();
+    let ncl = inp.cl.len();
+    let cl = &inp.cl;
+    let root = ncl;
+    let node_cl = &inp.node_cl;
+    let lvl_of = |c: u32| if c == NONE { root } else { c as usize };
+
+    // direct nodes and child clusters per level
+    let mut dns = vec![0u32; ncl + 2];
+    for v in 0..n {
+        dns[lvl_of(node_cl[v]) + 1] += 1;
+    }
+    prefix(&mut dns);
+    let mut dnl = vec![0u32; n];
+    {
+        let mut fill = dns.clone();
+        for v in 0..n {
+            let l = lvl_of(node_cl[v]);
+            dnl[fill[l] as usize] = v as u32;
+            fill[l] += 1;
+        }
+    }
+    let mut chs = vec![0u32; ncl + 2];
+    for c in 0..ncl {
+        chs[lvl_of(cl[c].parent) + 1] += 1;
+    }
+    prefix(&mut chs);
+    let mut chl = vec![0u32; ncl];
+    {
+        let mut fill = chs.clone();
+        for c in 0..ncl {
+            let l = lvl_of(cl[c].parent);
+            chl[fill[l] as usize] = c as u32;
+            fill[l] += 1;
+        }
+    }
+    // nodes in cluster-DFS order: each cluster's subtree is one contiguous range
+    let (mut lo, mut hi) = (vec![0u32; ncl], vec![0u32; ncl]);
+    let mut by_dfs: Vec<u32> = Vec::new();
+    if ncl > 0 {
+        by_dfs.reserve(n);
+        let mut stack: Vec<(u32, u32)> = Vec::new();
+        for ti in chs[root]..chs[root + 1] {
+            let t = chl[ti as usize] as usize;
+            lo[t] = by_dfs.len() as u32;
+            by_dfs.extend_from_slice(&dnl[dns[t] as usize..dns[t + 1] as usize]);
+            stack.push((t as u32, 0));
+            while let Some(top) = stack.last_mut() {
+                let c = top.0 as usize;
+                if chs[c] + top.1 < chs[c + 1] {
+                    let d = chl[(chs[c] + top.1) as usize] as usize;
+                    top.1 += 1;
+                    lo[d] = by_dfs.len() as u32;
+                    by_dfs.extend_from_slice(&dnl[dns[d] as usize..dns[d + 1] as usize]);
+                    stack.push((d as u32, 0));
+                } else {
+                    hi[c] = by_dfs.len() as u32;
+                    stack.pop();
+                }
+            }
+        }
+    }
+
+    // arcs, bucketed by level (stable in edge order)
+    let depth = |c: u32| -> i32 { if c == NONE { -1 } else { cdepth[c as usize] as i32 } };
+    let mut arc_lv: Vec<u32> = Vec::with_capacity(m);
+    let mut arc_ea: Vec<u32> = Vec::with_capacity(m);
+    let mut arc_eb: Vec<u32> = Vec::with_capacity(m);
+    let mut arc_e: Vec<u32> = Vec::with_capacity(m);
+    for e in 0..m {
+        if is_loop[e] {
+            continue;
+        }
+        let (u, v) = inp.edges[e];
+        let (mut pa, mut pb) = (node_cl[u as usize], node_cl[v as usize]);
+        let (mut ea, mut eb) = (u, v);
+        while pa != pb {
+            if depth(pa) >= depth(pb) {
+                ea = (n + pa as usize) as u32;
+                pa = cl[pa as usize].parent;
+            } else {
+                eb = (n + pb as usize) as u32;
+                pb = cl[pb as usize].parent;
+            }
+        }
+        arc_lv.push(lvl_of(pa) as u32);
+        arc_ea.push(ea);
+        arc_eb.push(eb);
+        arc_e.push(e as u32);
+    }
+    let na = arc_e.len();
+    let mut as_ = vec![0u32; ncl + 2];
+    for k in 0..na {
+        as_[arc_lv[k] as usize + 1] += 1;
+    }
+    prefix(&mut as_);
+    let mut arcs = vec![0u32; na];
+    if ncl == 0 {
+        for k in 0..na {
+            arcs[k] = k as u32;
+        }
+    } else {
+        let mut fill = as_.clone();
+        for k in 0..na {
+            let l = arc_lv[k] as usize;
+            arcs[fill[l] as usize] = k as u32;
+            fill[l] += 1;
+        }
+    }
+
+    let mut rev = vec![false; m];
+    let mut lrank = vec![0i32; n];
+    let mut eidx = vec![0u32; n + ncl];
+    let mut ents: Vec<u32> = Vec::new();
+    let minlen = |e: usize| -> i32 { if inp.elabel[e].is_some() { 2 } else { 1 } };
+    let rounds = if p.fast { 1 } else { 2 };
+    // scratch reused across levels
+    let (mut os, mut oa, mut color, mut it, mut stack) = (Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u8>::new(), Vec::<u32>::new(), Vec::<u32>::new());
+    let (mut arev, mut aw, mut ca, mut cb) = (Vec::<bool>::new(), Vec::<i32>::new(), Vec::<u32>::new(), Vec::<u32>::new());
+    let (mut ocs, mut oco, mut ics, mut ico, mut indeg, mut topo, mut base) = (Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<i32>::new());
+    for lvl in (0..ncl).rev().chain(std::iter::once(root)) {
+        let (a0, a1) = (as_[lvl] as usize, as_[lvl + 1] as usize);
+        if a0 == a1 {
+            continue;
+        }
+        ents.clear();
+        ents.extend_from_slice(&dnl[dns[lvl] as usize..dns[lvl + 1] as usize]);
+        for i in chs[lvl]..chs[lvl + 1] {
+            ents.push((n + chl[i as usize] as usize) as u32);
+        }
+        let ne = ents.len();
+        for (i, &x) in ents.iter().enumerate() {
+            eidx[x as usize] = i as u32;
+        }
+        let na = a1 - a0;
+        // out-CSR over entities, in arc order
+        os.clear();
+        os.resize(ne + 1, 0);
+        for &k in &arcs[a0..a1] {
+            os[eidx[arc_ea[k as usize] as usize] as usize + 1] += 1;
+        }
+        prefix(&mut os);
+        oa.clear();
+        oa.resize(na, 0);
+        {
+            ocs.clear();
+            ocs.extend_from_slice(&os);
+            for (j, &k) in arcs[a0..a1].iter().enumerate() {
+                let t = eidx[arc_ea[k as usize] as usize] as usize;
+                oa[ocs[t] as usize] = j as u32;
+                ocs[t] += 1;
+            }
+        }
+        // DFS feedback arc set
+        color.clear();
+        color.resize(ne, 0);
+        it.clear();
+        it.extend_from_slice(&os[..ne]);
+        arev.clear();
+        arev.resize(na, false);
+        {
+            indeg.clear();
+            indeg.resize(ne, 0);
+            for &k in &arcs[a0..a1] {
+                indeg[eidx[arc_eb[k as usize] as usize] as usize] += 1;
+            }
+            for pass in 0..2 {
+                for s in 0..ne {
+                    if color[s] != 0 || (pass == 0 && indeg[s] != 0) {
+                        continue;
+                    }
+                    color[s] = 1;
+                    stack.push(s as u32);
+                    while let Some(&u) = stack.last() {
+                        let u = u as usize;
+                        if it[u] < os[u + 1] {
+                            let j = oa[it[u] as usize] as usize;
+                            it[u] += 1;
+                            let v = eidx[arc_eb[arcs[a0 + j] as usize] as usize] as usize;
+                            match color[v] {
+                                0 => {
+                                    color[v] = 1;
+                                    stack.push(v as u32);
+                                }
+                                1 => arev[j] = true,
+                                _ => {}
+                            }
+                        } else {
+                            color[u] = 2;
+                            stack.pop();
+                        }
+                    }
+                }
+            }
+        }
+        // oriented arcs with weights
+        ca.clear();
+        cb.clear();
+        aw.clear();
+        for j in 0..na {
+            let k = arcs[a0 + j] as usize;
+            let e = arc_e[k] as usize;
+            let (u, v) = inp.edges[e];
+            let (ia, ib) = (eidx[arc_ea[k] as usize], eidx[arc_eb[k] as usize]);
+            if arev[j] {
+                rev[e] = true;
+                ca.push(ib);
+                cb.push(ia);
+                aw.push(lrank[v as usize] + minlen(e) - lrank[u as usize]);
+            } else {
+                ca.push(ia);
+                cb.push(ib);
+                aw.push(lrank[u as usize] + minlen(e) - lrank[v as usize]);
+            }
+        }
+        // CSR out and in of oriented arcs
+        ocs.clear();
+        ocs.resize(ne + 1, 0);
+        ics.clear();
+        ics.resize(ne + 1, 0);
+        for j in 0..na {
+            ocs[ca[j] as usize + 1] += 1;
+            ics[cb[j] as usize + 1] += 1;
+        }
+        prefix(&mut ocs);
+        prefix(&mut ics);
+        oco.clear();
+        oco.resize(na, 0);
+        ico.clear();
+        ico.resize(na, 0);
+        {
+            let mut fo: Vec<u32> = ocs.clone();
+            let mut fi: Vec<u32> = ics.clone();
+            for j in 0..na {
+                oco[fo[ca[j] as usize] as usize] = j as u32;
+                fo[ca[j] as usize] += 1;
+                ico[fi[cb[j] as usize] as usize] = j as u32;
+                fi[cb[j] as usize] += 1;
+            }
+        }
+        // longest path (Kahn)
+        indeg.clear();
+        indeg.extend((0..ne).map(|v| ics[v + 1] - ics[v]));
+        topo.clear();
+        for v in 0..ne {
+            if indeg[v] == 0 {
+                topo.push(v as u32);
+            }
+        }
+        base.clear();
+        base.resize(ne, 0);
+        let mut head = 0;
+        while head < topo.len() {
+            let u = topo[head] as usize;
+            head += 1;
+            for q in ocs[u] as usize..ocs[u + 1] as usize {
+                let j = oco[q] as usize;
+                let v = cb[j] as usize;
+                let c = base[u] + aw[j];
+                if c > base[v] {
+                    base[v] = c;
+                }
+                indeg[v] -= 1;
+                if indeg[v] == 0 {
+                    topo.push(v as u32);
+                }
+            }
+        }
+        // slack balancing: more arcs out than in moves an entity down toward its successors, more in than out up
+        for _ in 0..rounds {
+            for &u in topo.iter().rev() {
+                let u = u as usize;
+                let (od, id) = (ocs[u + 1] - ocs[u], ics[u + 1] - ics[u]);
+                if od > id {
+                    let hi_ = (ocs[u]..ocs[u + 1]).map(|q| {
+                        let j = oco[q as usize] as usize;
+                        base[cb[j] as usize] - aw[j]
+                    });
+                    if let Some(h) = hi_.min() {
+                        if h > base[u] {
+                            base[u] = h;
+                        }
+                    }
+                }
+            }
+            for &u in topo.iter() {
+                let u = u as usize;
+                let (od, id) = (ocs[u + 1] - ocs[u], ics[u + 1] - ics[u]);
+                if id > od {
+                    let lo_ = (ics[u]..ics[u + 1]).map(|q| {
+                        let j = ico[q as usize] as usize;
+                        base[ca[j] as usize] + aw[j]
+                    });
+                    if let Some(l) = lo_.max() {
+                        if l < base[u] {
+                            base[u] = l;
+                        }
+                    }
+                }
+            }
+        }
+        // bases into node ranks (relative to this level), then shift so the level starts at 0
+        let mut minr = i32::MAX;
+        for (i, &x) in ents.iter().enumerate() {
+            let b = base[i];
+            if (x as usize) < n {
+                lrank[x as usize] += b;
+                minr = minr.min(lrank[x as usize]);
+            } else {
+                let c = x as usize - n;
+                for &v in &by_dfs[lo[c] as usize..hi[c] as usize] {
+                    lrank[v as usize] += b;
+                    minr = minr.min(lrank[v as usize]);
+                }
+            }
+        }
+        if minr != 0 && minr != i32::MAX {
+            for &x in ents.iter() {
+                if (x as usize) < n {
+                    lrank[x as usize] -= minr;
+                } else {
+                    let c = x as usize - n;
+                    for &v in &by_dfs[lo[c] as usize..hi[c] as usize] {
+                        lrank[v as usize] -= minr;
+                    }
+                }
+            }
+        }
+    }
+    let rank: Vec<u32> = lrank.iter().map(|&r| r.max(0) as u32).collect();
+    (rev, rank)
 }
