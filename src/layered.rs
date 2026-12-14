@@ -1,0 +1,2387 @@
+//! Layered (Sugiyama-style) graph layout for flowcharts, class and state diagrams.
+//!
+//! Pipeline, all on flat `Vec`s with `u32` indices and CSR adjacency:
+//!
+//! 1. split into independent components (edges and cluster membership both connect), each laid out
+//!    on its own (on scoped threads when there are several big ones) and then shelf-packed;
+//! 2. per component: self-loops set aside, cycles broken with an iterative DFS (back edges are
+//!    reversed and their routes reversed back), unlabelled parallel edges merged into one weighted
+//!    chain that is fanned out again at the end;
+//! 3. ranking: longest path plus weighted slack-balancing sweeps (O(V+E));
+//! 4. long edges and labels become dummy nodes (a label gets a dummy of its own size on the middle
+//!    rank of its edge, so it never overlaps a node);
+//! 5. crossing minimisation: DFS initial order, weighted barycentre sweeps with a capped count,
+//!    best-order tracking by an O(E log V) crossing counter, optional transposition;
+//! 6. x coordinates: Brandes-Koepf (four alignments, balanced); y from rank heights;
+//! 7. clusters: during ordering each cluster is a contiguous block per rank with sibling clusters in
+//!    one consistent global order; after BK a constraint DAG (cluster left/right borders as
+//!    variables) is solved forwards and backwards from the BK positions and the two solutions are
+//!    averaged, which keeps every rectangle around its members and away from everything else;
+//! 8. routes through the dummy positions, clipped to the node boxes, with collinear points dropped.
+//!
+//! Everything is computed in "TB" space and transformed for `LR`, `RL`, `BT` at the very end (the
+//! node sizes are swapped on the way in for `LR`/`RL`), so all four directions cost the same.
+//! Output is deterministic (threads only compute independent components, results are merged in
+//! component order).
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const NONE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    TB,
+    BT,
+    LR,
+    RL,
+}
+
+/// Size of a node's box, in final orientation (the caller never swaps for `LR`).
+#[derive(Clone, Copy, Debug)]
+pub struct Node {
+    pub w: f32,
+    pub h: f32,
+}
+
+/// `from -> to`. `label` is the label box (w, h) in final orientation, if the edge has one.
+#[derive(Clone, Debug)]
+pub struct Edge {
+    pub from: usize,
+    pub to: usize,
+    pub label: Option<(f32, f32)>,
+}
+
+/// A subgraph. `nodes` are its direct members, `children` indices of nested clusters. A node or
+/// cluster listed twice keeps its first (cluster) / last (node) owner; cluster cycles are cut.
+/// `pad` is the space between the rectangle and its content, `title` the box (w, h) the
+/// renderer will draw at the top of the rectangle (in final orientation); the rectangle reserves
+/// that room and is at least `title.0 + 2 * pad` wide.
+#[derive(Clone, Debug, Default)]
+pub struct Cluster {
+    pub nodes: Vec<usize>,
+    pub children: Vec<usize>,
+    pub pad: f32,
+    pub title: (f32, f32),
+}
+
+#[derive(Clone, Debug)]
+pub struct Params {
+    pub direction: Direction,
+    /// space between neighbouring boxes of one rank (and between sibling clusters)
+    pub node_gap: f32,
+    /// space between consecutive ranks
+    pub rank_gap: f32,
+    /// space between a long edge's dummy track and its neighbours
+    pub edge_gap: f32,
+    /// spacing between merged parallel edges
+    pub fan: f32,
+    /// quality/speed trade: fewer sweeps, no transposition, two BK alignments
+    pub fast: bool,
+    /// crossing-minimisation iterations; 0 picks by mode and graph size
+    pub sweeps: usize,
+    /// worker threads for independent components; 0 = available parallelism, 1 = never spawn
+    pub threads: usize,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0 }
+    }
+}
+
+/// All coordinates are in the final orientation. `pos` is each node's top-left corner;
+/// `routes[e]` is the polyline from `edges[e].from`'s boundary to `edges[e].to`'s boundary (a
+/// self-loop leaves and re-enters the same box); `labels[e]` is the top-left of the label box,
+/// centred on the route; `clusters[c]` is `(x, y, w, h)`; `size` is the bounding box (origin 0,0).
+#[derive(Clone, Debug, Default)]
+pub struct Layout {
+    pub pos: Vec<(f32, f32)>,
+    pub routes: Vec<Vec<(f32, f32)>>,
+    pub labels: Vec<Option<(f32, f32)>>,
+    pub clusters: Vec<(f32, f32, f32, f32)>,
+    pub size: (f32, f32),
+}
+
+type Pt = (f32, f32);
+
+fn san(v: f32) -> f32 {
+    if v.is_finite() && v > 0.0 { v } else { 0.0 }
+}
+
+/// per-cluster geometry in internal (TB) space
+#[derive(Clone, Copy, Debug)]
+struct CInfo {
+    parent: u32,
+    xlo: f32,
+    xhi: f32,
+    ylo: f32,
+    yhi: f32,
+    min_w: f32,
+    min_h: f32,
+}
+
+struct CompIn<'a> {
+    sizes: Vec<Pt>,
+    node_cl: Vec<u32>,
+    edges: Vec<(u32, u32)>,
+    elabel: Vec<Option<Pt>>,
+    cl: Vec<CInfo>, // parents before children
+    p: &'a Params,
+}
+
+#[derive(Default)]
+struct CompOut {
+    pos: Vec<Pt>,
+    routes: Vec<Vec<Pt>>,
+    labels: Vec<Option<Pt>>,
+    clusters: Vec<(f32, f32, f32, f32)>,
+    w: f32,
+    h: f32,
+}
+
+struct Dsu(Vec<u32>);
+impl Dsu {
+    fn new(n: usize) -> Self {
+        Dsu((0..n as u32).collect())
+    }
+    fn find(&mut self, mut x: u32) -> u32 {
+        while self.0[x as usize] != x {
+            let p = self.0[x as usize];
+            self.0[x as usize] = self.0[p as usize];
+            x = self.0[x as usize];
+        }
+        x
+    }
+    fn union(&mut self, a: u32, b: u32) {
+        let (a, b) = (self.find(a), self.find(b));
+        if a != b {
+            let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+            self.0[hi as usize] = lo;
+        }
+    }
+}
+
+/// Lays out the graph. See the module docs for the algorithm and [`Layout`] for the output.
+pub fn layout(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params) -> Layout {
+    let n_user = nodes.len();
+    let nc = clusters.len();
+    let swap = matches!(p.direction, Direction::LR | Direction::RL);
+    let sw = |a: Pt| if swap { (a.1, a.0) } else { a };
+
+    let mut sizes: Vec<Pt> = nodes.iter().map(|n| sw((san(n.w), san(n.h)))).collect();
+
+    // ---- cluster tree: parents, parents-first order, owner of each node
+    let mut cpar = vec![NONE; nc];
+    for (c, cl) in clusters.iter().enumerate() {
+        for &d in &cl.children {
+            if d < nc && d != c && cpar[d] == NONE {
+                cpar[d] = c as u32;
+            }
+        }
+    }
+    let mut ncl = vec![NONE; n_user];
+    for (c, cl) in clusters.iter().enumerate() {
+        for &v in &cl.nodes {
+            if v < n_user {
+                ncl[v] = c as u32;
+            }
+        }
+    }
+    let mut corder: Vec<u32> = Vec::with_capacity(nc);
+    if nc > 0 {
+        let mut cs = vec![0u32; nc + 1];
+        for c in 0..nc {
+            if cpar[c] != NONE {
+                cs[cpar[c] as usize + 1] += 1;
+            }
+        }
+        for i in 0..nc {
+            cs[i + 1] += cs[i];
+        }
+        let mut cl_list = vec![0u32; cs[nc] as usize];
+        let mut fill = cs.clone();
+        for c in 0..nc {
+            if cpar[c] != NONE {
+                cl_list[fill[cpar[c] as usize] as usize] = c as u32;
+                fill[cpar[c] as usize] += 1;
+            }
+        }
+        let mut seen = vec![false; nc];
+        let bfs = |start: usize, corder: &mut Vec<u32>, seen: &mut Vec<bool>| {
+            let from = corder.len();
+            seen[start] = true;
+            corder.push(start as u32);
+            let mut i = from;
+            while i < corder.len() {
+                let c = corder[i] as usize;
+                i += 1;
+                for &d in &cl_list[cs[c] as usize..cs[c + 1] as usize] {
+                    if !seen[d as usize] {
+                        seen[d as usize] = true;
+                        corder.push(d);
+                    }
+                }
+            }
+        };
+        for c in 0..nc {
+            if cpar[c] == NONE {
+                bfs(c, &mut corder, &mut seen);
+            }
+        }
+        for c in 0..nc {
+            if !seen[c] {
+                cpar[c] = NONE; // part of a cycle: cut it here
+                bfs(c, &mut corder, &mut seen);
+            }
+        }
+        // empty leaf clusters get a hidden 1x1 node so they still have a rectangle
+        let mut has_child = vec![false; nc];
+        for c in 0..nc {
+            if cpar[c] != NONE {
+                has_child[cpar[c] as usize] = true;
+            }
+        }
+        let mut direct = vec![0u32; nc];
+        for &o in &ncl {
+            if o != NONE {
+                direct[o as usize] += 1;
+            }
+        }
+        for c in 0..nc {
+            if direct[c] == 0 && !has_child[c] {
+                sizes.push((1.0, 1.0));
+                ncl.push(c as u32);
+            }
+        }
+    }
+    let n_total = sizes.len();
+
+    let cinfo: Vec<CInfo> = clusters
+        .iter()
+        .enumerate()
+        .map(|(c, cl)| {
+            let pad = san(cl.pad);
+            let (tw, th) = (san(cl.title.0), san(cl.title.1));
+            let mut ci = CInfo { parent: cpar[c], xlo: pad, xhi: pad, ylo: pad, yhi: pad, min_w: tw + 2.0 * pad, min_h: 0.0 };
+            match p.direction {
+                Direction::TB => ci.ylo += th,
+                Direction::BT => ci.yhi += th,
+                Direction::LR | Direction::RL => {
+                    ci.xlo += th;
+                    ci.min_w = th + 2.0 * pad;
+                    ci.min_h = tw + 2.0 * pad;
+                }
+            }
+            ci
+        })
+        .collect();
+
+    // ---- components: edges and cluster membership connect
+    let mut dsu = Dsu::new(n_total + nc);
+    let mut e_ok = vec![false; edges.len()];
+    for (e, ed) in edges.iter().enumerate() {
+        if ed.from < n_user && ed.to < n_user {
+            e_ok[e] = true;
+            dsu.union(ed.from as u32, ed.to as u32);
+        }
+    }
+    for v in 0..n_total {
+        if ncl[v] != NONE {
+            dsu.union(v as u32, (n_total + ncl[v] as usize) as u32);
+        }
+    }
+    for c in 0..nc {
+        if cpar[c] != NONE {
+            dsu.union((n_total + c) as u32, n_total as u32 + cpar[c]);
+        }
+    }
+    let mut comp_id = vec![NONE; n_total + nc];
+    let mut ncomp = 0usize;
+    let mut node_comp = vec![0u32; n_total];
+    for v in 0..n_total {
+        let r = dsu.find(v as u32) as usize;
+        if comp_id[r] == NONE {
+            comp_id[r] = ncomp as u32;
+            ncomp += 1;
+        }
+        node_comp[v] = comp_id[r];
+    }
+    // bucket nodes / edges / clusters by component (stable)
+    let bucket = |ks: &[u32]| -> (Vec<u32>, Vec<u32>) {
+        let mut st = vec![0u32; ncomp + 1];
+        for &k in ks {
+            if k != NONE {
+                st[k as usize + 1] += 1;
+            }
+        }
+        for i in 0..ncomp {
+            st[i + 1] += st[i];
+        }
+        let mut fill = st.clone();
+        let mut list = vec![0u32; st[ncomp] as usize];
+        for (i, &k) in ks.iter().enumerate() {
+            if k != NONE {
+                list[fill[k as usize] as usize] = i as u32;
+                fill[k as usize] += 1;
+            }
+        }
+        (st, list)
+    };
+    let (cn_s, cn_l) = bucket(&node_comp);
+    let ekeys: Vec<u32> = (0..edges.len()).map(|e| if e_ok[e] { node_comp[edges[e].from] } else { NONE }).collect();
+    let (ce_s, ce_l) = bucket(&ekeys);
+    let mut cl_comp = vec![NONE; nc];
+    for c in 0..nc {
+        cl_comp[c] = comp_id[dsu.find((n_total + c) as u32) as usize];
+    }
+    // clusters in parents-first order within a component
+    let (cc_s, cc_l) = {
+        let mut st = vec![0u32; ncomp + 1];
+        for c in 0..nc {
+            st[cl_comp[c] as usize + 1] += 1;
+        }
+        for i in 0..ncomp {
+            st[i + 1] += st[i];
+        }
+        let mut fill = st.clone();
+        let mut list = vec![0u32; nc];
+        for &c in &corder {
+            let k = cl_comp[c as usize] as usize;
+            list[fill[k] as usize] = c;
+            fill[k] += 1;
+        }
+        (st, list)
+    };
+
+    // local index maps (global -> local), shared read-only by all components
+    let mut loc_node = vec![0u32; n_total];
+    for k in 0..ncomp {
+        for (i, &v) in cn_l[cn_s[k] as usize..cn_s[k + 1] as usize].iter().enumerate() {
+            loc_node[v as usize] = i as u32;
+        }
+    }
+    let mut loc_cl = vec![0u32; nc];
+    for k in 0..ncomp {
+        for (i, &c) in cc_l[cc_s[k] as usize..cc_s[k + 1] as usize].iter().enumerate() {
+            loc_cl[c as usize] = i as u32;
+        }
+    }
+
+    let build = |k: usize| -> Option<CompIn> {
+        let nodes_k = &cn_l[cn_s[k] as usize..cn_s[k + 1] as usize];
+        let edges_k = &ce_l[ce_s[k] as usize..ce_s[k + 1] as usize];
+        let cls_k = &cc_l[cc_s[k] as usize..cc_s[k + 1] as usize];
+        if nodes_k.len() == 1 && edges_k.is_empty() && cls_k.is_empty() {
+            return None;
+        }
+        Some(CompIn {
+            sizes: nodes_k.iter().map(|&v| sizes[v as usize]).collect(),
+            node_cl: nodes_k.iter().map(|&v| if ncl[v as usize] == NONE { NONE } else { loc_cl[ncl[v as usize] as usize] }).collect(),
+            edges: edges_k.iter().map(|&e| (loc_node[edges[e as usize].from], loc_node[edges[e as usize].to])).collect(),
+            elabel: edges_k.iter().map(|&e| edges[e as usize].label.map(|l| sw((san(l.0), san(l.1))))).collect(),
+            cl: cls_k
+                .iter()
+                .map(|&c| {
+                    let mut ci = cinfo[c as usize];
+                    if ci.parent != NONE {
+                        ci.parent = loc_cl[ci.parent as usize];
+                    }
+                    ci
+                })
+                .collect(),
+            p,
+        })
+    };
+
+    // ---- lay out each component (big ones in parallel)
+    let mut outs: Vec<CompOut> = (0..ncomp).map(|_| CompOut::default()).collect();
+    let big: Vec<usize> = {
+        let mut b: Vec<usize> = (0..ncomp).filter(|&k| (cn_s[k + 1] - cn_s[k]) as usize >= 1500).collect();
+        b.sort_by_key(|&k| std::cmp::Reverse(cn_s[k + 1] - cn_s[k]));
+        b
+    };
+    let threads = if p.threads == 0 { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) } else { p.threads };
+    let mut done = vec![false; ncomp];
+    if big.len() >= 2 && threads >= 2 {
+        let next = AtomicUsize::new(0);
+        let results: Vec<(usize, CompOut)> = std::thread::scope(|sc| {
+            let hs: Vec<_> = (0..threads.min(big.len()))
+                .map(|_| {
+                    let (next, big, build) = (&next, &big, &build);
+                    sc.spawn(move || {
+                        let mut mine = vec![];
+                        loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            if i >= big.len() {
+                                break;
+                            }
+                            let k = big[i];
+                            if let Some(inp) = build(k) {
+                                mine.push((k, layout_comp(&inp)));
+                            }
+                        }
+                        mine
+                    })
+                })
+                .collect();
+            hs.into_iter().flat_map(|h| h.join().expect("layout thread")).collect()
+        });
+        for (k, o) in results {
+            outs[k] = o;
+            done[k] = true;
+        }
+    }
+    for k in 0..ncomp {
+        if done[k] {
+            continue;
+        }
+        match build(k) {
+            Some(inp) => outs[k] = layout_comp(&inp),
+            None => {
+                let v = cn_l[cn_s[k] as usize] as usize;
+                outs[k] = CompOut { pos: vec![(0.0, 0.0)], w: sizes[v].0, h: sizes[v].1, ..Default::default() };
+            }
+        }
+    }
+
+    // ---- pack components (internal space) with a shelf algorithm
+    let gap = p.node_gap.max(0.0);
+    let total_area: f64 = outs.iter().map(|o| (o.w + gap) as f64 * (o.h + gap) as f64).sum();
+    let max_w = outs.iter().fold(0.0f32, |a, o| a.max(o.w));
+    let target = (total_area * 2.5).sqrt() as f32;
+    let row_w = if ncomp <= 1 { f32::INFINITY } else { max_w.max(target) };
+    let mut off = vec![(0.0f32, 0.0f32); ncomp];
+    let (mut cx, mut cy, mut row_h, mut tot_w) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for k in 0..ncomp {
+        let o = &outs[k];
+        if cx > 0.0 && cx + o.w > row_w {
+            cy += row_h + gap;
+            cx = 0.0;
+            row_h = 0.0;
+        }
+        off[k] = (cx, cy);
+        cx += o.w + gap;
+        row_h = row_h.max(o.h);
+        tot_w = tot_w.max(cx - gap);
+    }
+    let (iw, ih) = (tot_w.max(0.0), if ncomp == 0 { 0.0 } else { cy + row_h });
+
+    // ---- assemble in final orientation
+    let dir = p.direction;
+    let tp = |x: f32, y: f32| -> Pt {
+        match dir {
+            Direction::TB => (x, y),
+            Direction::BT => (x, ih - y),
+            Direction::LR => (y, x),
+            Direction::RL => (ih - y, x),
+        }
+    };
+    // internal rect (x, y, w, h) -> final top-left
+    let trect = |x: f32, y: f32, h: f32| -> Pt {
+        match dir {
+            Direction::TB => (x, y),
+            Direction::BT => (x, ih - y - h),
+            Direction::LR => (y, x),
+            Direction::RL => (ih - y - h, x),
+        }
+    };
+    let mut out = Layout {
+        pos: vec![(0.0, 0.0); n_user],
+        routes: vec![Vec::new(); edges.len()],
+        labels: vec![None; edges.len()],
+        clusters: vec![(0.0, 0.0, 0.0, 0.0); nc],
+        size: if swap { (ih, iw) } else { (iw, ih) },
+    };
+    for k in 0..ncomp {
+        let (ox, oy) = off[k];
+        let o = &mut outs[k];
+        for (i, &v) in cn_l[cn_s[k] as usize..cn_s[k + 1] as usize].iter().enumerate() {
+            if (v as usize) < n_user {
+                let (x, y) = (o.pos[i].0 + ox, o.pos[i].1 + oy);
+                out.pos[v as usize] = trect(x, y, sizes[v as usize].1);
+            }
+        }
+        for (i, &e) in ce_l[ce_s[k] as usize..ce_s[k + 1] as usize].iter().enumerate() {
+            let r = std::mem::take(&mut o.routes[i]);
+            out.routes[e as usize] = r.into_iter().map(|(x, y)| tp(x + ox, y + oy)).collect();
+            if let Some((lx, ly)) = o.labels[i] {
+                let lh = edges[e as usize].label.map(|l| sw((san(l.0), san(l.1))).1).unwrap_or(0.0);
+                out.labels[e as usize] = Some(trect(lx + ox, ly + oy, lh));
+            }
+        }
+        for (i, &c) in cc_l[cc_s[k] as usize..cc_s[k + 1] as usize].iter().enumerate() {
+            let (x, y, w, h) = o.clusters[i];
+            let (fx, fy) = trect(x + ox, y + oy, h);
+            out.clusters[c as usize] = if swap { (fx, fy, h, w) } else { (fx, fy, w, h) };
+        }
+    }
+    out
+}
+
+// ======================================================================================
+// per-component layered layout
+// ======================================================================================
+
+/// The layered graph: real nodes, dummies (long-edge tracks, labels) and cluster placeholders as
+/// "items", ranked, with segments only between consecutive ranks, in CSR form both ways.
+struct G {
+    n: usize,
+    nr: usize,
+    w: Vec<f32>,
+    h: Vec<f32>,
+    rank: Vec<u32>,
+    par: Vec<u32>,
+    kind: Vec<u8>, // 0 real, 1 edge dummy, 2 label dummy, 3 placeholder
+    up_s: Vec<u32>,
+    up_n: Vec<u32>,
+    up_g: Vec<u32>,
+    dn_s: Vec<u32>,
+    dn_n: Vec<u32>,
+    dn_g: Vec<u32>,
+    seg_w: Vec<u32>,
+    rs: Vec<u32>,
+    ord: Vec<u32>,
+    pos: Vec<u32>,
+}
+
+impl G {
+    #[inline]
+    fn up(&self, v: usize) -> std::ops::Range<usize> {
+        self.up_s[v] as usize..self.up_s[v + 1] as usize
+    }
+    #[inline]
+    fn dn(&self, v: usize) -> std::ops::Range<usize> {
+        self.dn_s[v] as usize..self.dn_s[v + 1] as usize
+    }
+    #[inline]
+    fn rank_range(&self, r: usize) -> std::ops::Range<usize> {
+        self.rs[r] as usize..self.rs[r + 1] as usize
+    }
+    fn set_pos(&mut self) {
+        for r in 0..self.nr {
+            let rg = self.rank_range(r);
+            for k in rg.clone() {
+                self.pos[self.ord[k] as usize] = (k - rg.start) as u32;
+            }
+        }
+    }
+}
+
+fn prefix(counts: &mut [u32]) {
+    for i in 1..counts.len() {
+        counts[i] += counts[i - 1];
+    }
+}
+
+fn lca(cl: &[CInfo], depth: &[u32], mut x: u32, mut y: u32) -> u32 {
+    while x != y {
+        if x == NONE || y == NONE {
+            return NONE;
+        }
+        if depth[x as usize] >= depth[y as usize] {
+            x = cl[x as usize].parent;
+        } else {
+            y = cl[y as usize].parent;
+        }
+    }
+    x
+}
+
+fn layout_comp(inp: &CompIn) -> CompOut {
+    let p = inp.p;
+    let n = inp.sizes.len();
+    let m = inp.edges.len();
+    let ncl = inp.cl.len();
+    let cl = &inp.cl;
+
+    // ---------------------------------------------------------------- self loops
+    let mut is_loop = vec![false; m];
+    let mut loop_cnt = vec![0u32; n];
+    let mut loop_idx = vec![0u32; m];
+    let mut loop_lw = vec![0f32; n];
+    let mut loop_lh = vec![0f32; n];
+    let mut loop_lab_y = vec![0f32; m];
+    for e in 0..m {
+        let (a, b) = inp.edges[e];
+        if a == b {
+            let a = a as usize;
+            is_loop[e] = true;
+            loop_idx[e] = loop_cnt[a];
+            loop_cnt[a] += 1;
+            if let Some((lw, lh)) = inp.elabel[e] {
+                loop_lw[a] = loop_lw[a].max(lw);
+                loop_lab_y[e] = loop_lh[a];
+                loop_lh[a] += lh;
+            }
+        }
+    }
+    let loop_dist = (p.node_gap * 0.3).max(8.0);
+    let loop_ext: Vec<f32> = (0..n)
+        .map(|v| {
+            if loop_cnt[v] == 0 {
+                0.0
+            } else {
+                loop_dist * loop_cnt[v] as f32 + if loop_lw[v] > 0.0 { 4.0 + loop_lw[v] } else { 0.0 }
+            }
+        })
+        .collect();
+
+    // ---------------------------------------------------------------- ranking (cycles broken per level)
+    let mut cdepth = vec![0u32; ncl];
+    for c in 0..ncl {
+        if cl[c].parent != NONE {
+            cdepth[c] = cdepth[cl[c].parent as usize] + 1;
+        }
+    }
+    let (rev, nrank) = rank_levels(inp, &is_loop, &cdepth, p);
+
+    // ---------------------------------------------------------------- layout edges (merge unlabelled parallels)
+    let oriented = |e: usize| -> (u32, u32) {
+        let (a, b) = inp.edges[e];
+        if rev[e] { (b, a) } else { (a, b) }
+    };
+    let mut ast = vec![0u32; n + 1];
+    for e in 0..m {
+        if !is_loop[e] {
+            ast[oriented(e).0 as usize + 1] += 1;
+        }
+    }
+    prefix(&mut ast);
+    let mut ael = vec![0u32; ast[n] as usize];
+    {
+        let mut fill = ast.clone();
+        for e in 0..m {
+            if !is_loop[e] {
+                let a = oriented(e).0 as usize;
+                ael[fill[a] as usize] = e as u32;
+                fill[a] += 1;
+            }
+        }
+    }
+    let mut le_a: Vec<u32> = Vec::new();
+    let mut le_b: Vec<u32> = Vec::new();
+    let mut le_gs: Vec<u32> = Vec::new();
+    let mut le_label: Vec<Option<Pt>> = Vec::new();
+    let mut e_le = vec![0u32; m];
+    let mut e_mem = vec![0u32; m];
+    {
+        let mut stamp = vec![NONE; n];
+        let mut gid = vec![0u32; n];
+        for a in 0..n {
+            for &e in &ael[ast[a] as usize..ast[a + 1] as usize] {
+                let e = e as usize;
+                let b = oriented(e).1 as usize;
+                let lab = inp.elabel[e];
+                if lab.is_none() && stamp[b] == a as u32 {
+                    let le = gid[b] as usize;
+                    e_le[e] = le as u32;
+                    e_mem[e] = le_gs[le];
+                    le_gs[le] += 1;
+                } else {
+                    let le = le_a.len();
+                    le_a.push(a as u32);
+                    le_b.push(b as u32);
+                    le_gs.push(1);
+                    le_label.push(lab);
+                    e_le[e] = le as u32;
+                    e_mem[e] = 0;
+                    if lab.is_none() {
+                        stamp[b] = a as u32;
+                        gid[b] = le as u32;
+                    }
+                }
+            }
+        }
+    }
+    let nl = le_a.len();
+    let nr = nrank.iter().copied().max().unwrap_or(0) as usize + 1;
+
+    // ---------------------------------------------------------------- items: nodes, dummies, placeholders
+    let extra: usize = (0..nl).map(|le| (nrank[le_b[le] as usize] - nrank[le_a[le] as usize]) as usize - 1).sum();
+    let cap = n + extra + 8;
+    let mut g = G {
+        n: 0,
+        nr,
+        w: Vec::with_capacity(cap),
+        h: Vec::with_capacity(cap),
+        rank: Vec::with_capacity(cap),
+        par: Vec::with_capacity(cap),
+        kind: Vec::with_capacity(cap),
+        up_s: Vec::new(),
+        up_n: Vec::new(),
+        up_g: Vec::new(),
+        dn_s: Vec::new(),
+        dn_n: Vec::new(),
+        dn_g: Vec::new(),
+        seg_w: Vec::new(),
+        rs: Vec::new(),
+        ord: Vec::new(),
+        pos: Vec::new(),
+    };
+    for v in 0..n {
+        g.w.push(inp.sizes[v].0 + loop_ext[v]);
+        g.h.push(inp.sizes[v].1);
+        g.rank.push(nrank[v]);
+        g.par.push(inp.node_cl[v]);
+        g.kind.push(0);
+    }
+    let mut chain_s = vec![0u32; nl + 1];
+    let mut chain: Vec<u32> = Vec::with_capacity(extra);
+    let mut label_item = vec![NONE; nl];
+    for le in 0..nl {
+        chain_s[le] = chain.len() as u32;
+        let (a, b) = (le_a[le] as usize, le_b[le] as usize);
+        let span = nrank[b] - nrank[a];
+        let par = if ncl > 0 { lca(cl, &cdepth, inp.node_cl[a], inp.node_cl[b]) } else { NONE };
+        let lab_j = if le_label[le].is_some() { span / 2 } else { 0 };
+        let dw = if le_gs[le] > 1 { (le_gs[le] - 1) as f32 * p.fan } else { 0.0 };
+        for j in 1..span {
+            let id = g.w.len() as u32;
+            if j == lab_j {
+                let (lw, lh) = le_label[le].unwrap();
+                g.w.push(lw);
+                g.h.push(lh);
+                g.kind.push(2);
+                label_item[le] = id;
+            } else {
+                g.w.push(dw);
+                g.h.push(0.0);
+                g.kind.push(1);
+            }
+            g.rank.push(nrank[a] + j);
+            g.par.push(par);
+            chain.push(id);
+        }
+    }
+    chain_s[nl] = chain.len() as u32;
+
+    // clusters: rank ranges, placeholders so that every rank of a cluster has a member
+    let mut cminr = vec![u32::MAX; ncl];
+    let mut cmaxr = vec![0u32; ncl];
+    if ncl > 0 {
+        for i in 0..g.w.len() {
+            let c = g.par[i];
+            if c != NONE {
+                let c = c as usize;
+                cminr[c] = cminr[c].min(g.rank[i]);
+                cmaxr[c] = cmaxr[c].max(g.rank[i]);
+            }
+        }
+        for c in (0..ncl).rev() {
+            let pc = cl[c].parent;
+            if pc != NONE && cminr[c] != u32::MAX {
+                let pc = pc as usize;
+                cminr[pc] = cminr[pc].min(cminr[c]);
+                cmaxr[pc] = cmaxr[pc].max(cmaxr[c]);
+            }
+        }
+        // children and direct members in CSR
+        let mut chs = vec![0u32; ncl + 1];
+        for c in 0..ncl {
+            if cl[c].parent != NONE {
+                chs[cl[c].parent as usize + 1] += 1;
+            }
+        }
+        prefix(&mut chs);
+        let mut chl = vec![0u32; chs[ncl] as usize];
+        {
+            let mut fill = chs.clone();
+            for c in 0..ncl {
+                if cl[c].parent != NONE {
+                    let q = cl[c].parent as usize;
+                    chl[fill[q] as usize] = c as u32;
+                    fill[q] += 1;
+                }
+            }
+        }
+        let ni = g.w.len();
+        let mut ms = vec![0u32; ncl + 1];
+        for i in 0..ni {
+            if g.par[i] != NONE {
+                ms[g.par[i] as usize + 1] += 1;
+            }
+        }
+        prefix(&mut ms);
+        let mut ml = vec![0u32; ms[ncl] as usize];
+        {
+            let mut fill = ms.clone();
+            for i in 0..ni {
+                if g.par[i] != NONE {
+                    let c = g.par[i] as usize;
+                    ml[fill[c] as usize] = i as u32;
+                    fill[c] += 1;
+                }
+            }
+        }
+        let mut cover: Vec<i32> = Vec::new();
+        for c in 0..ncl {
+            if cminr[c] == u32::MAX {
+                continue;
+            }
+            let (lo, hi) = (cminr[c], cmaxr[c]);
+            let len = (hi - lo + 1) as usize;
+            cover.clear();
+            cover.resize(len + 1, 0);
+            for &i in &ml[ms[c] as usize..ms[c + 1] as usize] {
+                let r = (g.rank[i as usize] - lo) as usize;
+                cover[r] += 1;
+                cover[r + 1] -= 1;
+            }
+            for &d in &chl[chs[c] as usize..chs[c + 1] as usize] {
+                let d = d as usize;
+                if cminr[d] != u32::MAX {
+                    cover[(cminr[d] - lo) as usize] += 1;
+                    cover[(cmaxr[d] - lo) as usize + 1] -= 1;
+                }
+            }
+            let mut run = 0;
+            for r in 0..len {
+                run += cover[r];
+                if run == 0 {
+                    g.w.push(0.0);
+                    g.h.push(0.0);
+                    g.rank.push(lo + r as u32);
+                    g.par.push(c as u32);
+                    g.kind.push(3);
+                }
+            }
+        }
+    }
+    let ni = g.w.len();
+    g.n = ni;
+
+    // ---------------------------------------------------------------- segments, CSR both ways
+    let mut seg_u: Vec<u32> = Vec::with_capacity(ni + nl);
+    let mut seg_d: Vec<u32> = Vec::with_capacity(ni + nl);
+    for le in 0..nl {
+        let gs = le_gs[le];
+        let mut prev = le_a[le];
+        let chain_le = &chain[chain_s[le] as usize..chain_s[le + 1] as usize];
+        let mut push = |u: u32, d: u32, g: &mut G| {
+            let (ku, kd) = (g.kind[u as usize] != 0, g.kind[d as usize] != 0);
+            let f = if ku && kd { 8 } else if ku || kd { 2 } else { 1 };
+            seg_u.push(u);
+            seg_d.push(d);
+            g.seg_w.push(f * gs);
+        };
+        for &d in chain_le {
+            push(prev, d, &mut g);
+            prev = d;
+        }
+        push(prev, le_b[le], &mut g);
+    }
+    let ns = seg_u.len();
+    g.up_s = vec![0u32; ni + 1];
+    g.dn_s = vec![0u32; ni + 1];
+    for s in 0..ns {
+        g.up_s[seg_d[s] as usize + 1] += 1;
+        g.dn_s[seg_u[s] as usize + 1] += 1;
+    }
+    prefix(&mut g.up_s);
+    prefix(&mut g.dn_s);
+    g.up_n = vec![0; ns];
+    g.up_g = vec![0; ns];
+    g.dn_n = vec![0; ns];
+    g.dn_g = vec![0; ns];
+    {
+        let mut fu = g.up_s.clone();
+        let mut fd = g.dn_s.clone();
+        for s in 0..ns {
+            let (u, d) = (seg_u[s] as usize, seg_d[s] as usize);
+            g.up_n[fu[d] as usize] = u as u32;
+            g.up_g[fu[d] as usize] = s as u32;
+            fu[d] += 1;
+            g.dn_n[fd[u] as usize] = d as u32;
+            g.dn_g[fd[u] as usize] = s as u32;
+            fd[u] += 1;
+        }
+    }
+    drop((seg_u, seg_d));
+
+    // ---------------------------------------------------------------- initial order (DFS pre-order)
+    g.rs = vec![0u32; nr + 1];
+    for i in 0..ni {
+        g.rs[g.rank[i] as usize + 1] += 1;
+    }
+    prefix(&mut g.rs);
+    g.ord = vec![0u32; ni];
+    g.pos = vec![0u32; ni];
+    {
+        let mut fill: Vec<u32> = g.rs[..nr].to_vec();
+        let mut seen = vec![false; ni];
+        let mut stack: Vec<u32> = Vec::new();
+        for pass in 0..3 {
+            for s in 0..ni {
+                if seen[s] {
+                    continue;
+                }
+                let ok = match pass {
+                    0 => g.rank[s] == 0,
+                    1 => g.up_s[s] == g.up_s[s + 1],
+                    _ => true,
+                };
+                if !ok {
+                    continue;
+                }
+                stack.push(s as u32);
+                while let Some(v) = stack.pop() {
+                    let v = v as usize;
+                    if seen[v] {
+                        continue;
+                    }
+                    seen[v] = true;
+                    let r = g.rank[v] as usize;
+                    g.ord[fill[r] as usize] = v as u32;
+                    fill[r] += 1;
+                    for e in g.dn(v).rev() {
+                        let d = g.dn_n[e];
+                        if !seen[d as usize] {
+                            stack.push(d);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    g.set_pos();
+
+    // ---------------------------------------------------------------- crossing minimisation
+    if ncl == 0 {
+        order_plain(&mut g, p);
+    } else {
+        order_hier(&mut g, p, cl, &cdepth);
+    }
+
+    // ---------------------------------------------------------------- x coordinates
+    let mut sep_after = vec![0f32; ni];
+    for r in 0..nr {
+        let rg = g.rank_range(r);
+        for k in rg.start..rg.end.saturating_sub(1) {
+            let (a, b) = (g.ord[k] as usize, g.ord[k + 1] as usize);
+            let ga = if g.kind[a] == 0 { p.node_gap } else { p.edge_gap };
+            let gb = if g.kind[b] == 0 { p.node_gap } else { p.edge_gap };
+            let mut s = (g.w[a] + g.w[b]) * 0.5 + (ga + gb) * 0.5;
+            if ncl > 0 && g.par[a] != g.par[b] {
+                let (mut ca, mut cb) = (g.par[a], g.par[b]);
+                while ca != cb {
+                    let da = if ca == NONE { -1 } else { cdepth[ca as usize] as i32 };
+                    let db = if cb == NONE { -1 } else { cdepth[cb as usize] as i32 };
+                    if da >= db {
+                        s += cl[ca as usize].xhi;
+                        ca = cl[ca as usize].parent;
+                    } else {
+                        s += cl[cb as usize].xlo;
+                        cb = cl[cb as usize].parent;
+                    }
+                }
+            }
+            sep_after[k] = s;
+        }
+    }
+    let mut xc = brandes_koepf(&g, &sep_after, p);
+
+    // ---------------------------------------------------------------- y coordinates (+ cluster rects)
+    let mut hmax = vec![0f32; nr];
+    let mut has_real = vec![false; nr];
+    for i in 0..ni {
+        let r = g.rank[i] as usize;
+        hmax[r] = hmax[r].max(g.h[i]);
+        if g.kind[i] == 0 {
+            has_real[r] = true;
+        }
+    }
+    let mut ytop = vec![0f32; nr];
+    let mut ctop = vec![0f32; ncl];
+    let mut cbot = vec![0f32; ncl];
+    {
+        // top room a cluster needs above its first rank (nested clusters starting on the same rank add up)
+        let mut te = vec![0f32; ncl];
+        let mut tmax = vec![0f32; ncl];
+        let mut need_top = vec![0f32; nr + 1];
+        for c in (0..ncl).rev() {
+            if cminr[c] == u32::MAX {
+                continue;
+            }
+            te[c] = cl[c].ylo + tmax[c];
+            let q = cl[c].parent;
+            if q != NONE && cminr[q as usize] == cminr[c] {
+                tmax[q as usize] = tmax[q as usize].max(te[c]);
+            }
+            let r = cminr[c] as usize;
+            need_top[r] = need_top[r].max(te[c]);
+        }
+        let mut ends: Vec<u32> = (0..ncl as u32).filter(|&c| cminr[c as usize] != u32::MAX).collect();
+        ends.sort_unstable_by_key(|&c| (cmaxr[c as usize], std::cmp::Reverse(cdepth[c as usize])));
+        let mut chs = vec![0u32; ncl + 1];
+        for c in 0..ncl {
+            if cl[c].parent != NONE {
+                chs[cl[c].parent as usize + 1] += 1;
+            }
+        }
+        prefix(&mut chs);
+        let mut chl = vec![0u32; chs[ncl] as usize];
+        {
+            let mut fill = chs.clone();
+            for c in 0..ncl {
+                if cl[c].parent != NONE {
+                    let q = cl[c].parent as usize;
+                    chl[fill[q] as usize] = c as u32;
+                    fill[q] += 1;
+                }
+            }
+        }
+        let mut y = 0f32;
+        let mut ep = 0;
+        for r in 0..nr {
+            ytop[r] = y;
+            let yend = y + hmax[r];
+            let mut reserve = 0f32;
+            while ep < ends.len() && cmaxr[ends[ep] as usize] as usize == r {
+                let c = ends[ep] as usize;
+                ep += 1;
+                let mut t = ytop[cminr[c] as usize];
+                let mut b = yend;
+                for &d in &chl[chs[c] as usize..chs[c + 1] as usize] {
+                    if cminr[d as usize] != u32::MAX {
+                        t = t.min(ctop[d as usize]);
+                        b = b.max(cbot[d as usize]);
+                    }
+                }
+                ctop[c] = t - cl[c].ylo;
+                cbot[c] = (b + cl[c].yhi).max(ctop[c] + cl[c].min_h);
+                reserve = reserve.max(cbot[c] - yend);
+            }
+            if r + 1 < nr {
+                let base = if has_real[r] && has_real[r + 1] { p.rank_gap } else { p.rank_gap * 0.5 };
+                let nt = need_top[r + 1];
+                let gapv = if reserve > 0.0 || nt > 0.0 { base.max(reserve + nt + base * 0.4) } else { base };
+                y = yend + gapv;
+            } else {
+                y = yend;
+            }
+        }
+    }
+    let mut yc = vec![0f32; ni];
+    for i in 0..ni {
+        let r = g.rank[i] as usize;
+        yc[i] = ytop[r] + hmax[r] * 0.5;
+    }
+
+    // ---------------------------------------------------------------- cluster x extents
+    let mut cl_lr: Vec<(f32, f32)> = vec![(0.0, 0.0); ncl];
+    if ncl > 0 {
+        cluster_fix(&g, cl, &cdepth, p, &mut xc, &mut cl_lr);
+    }
+
+    // ---------------------------------------------------------------- bounds and shift
+    let (mut minx, mut maxx) = (f32::INFINITY, f32::NEG_INFINITY);
+    for i in 0..ni {
+        minx = minx.min(xc[i] - g.w[i] * 0.5);
+        maxx = maxx.max(xc[i] + g.w[i] * 0.5);
+    }
+    let (mut miny, mut maxy) = (0f32, ytop[nr - 1] + hmax[nr - 1]);
+    for c in 0..ncl {
+        if cminr[c] != u32::MAX {
+            minx = minx.min(cl_lr[c].0);
+            maxx = maxx.max(cl_lr[c].1);
+            miny = miny.min(ctop[c]);
+            maxy = maxy.max(cbot[c]);
+        }
+    }
+    let (sx, sy) = (-minx, -miny);
+
+    // ---------------------------------------------------------------- output
+    let mut out = CompOut { w: maxx - minx, h: maxy - miny, ..Default::default() };
+    out.pos = (0..n).map(|v| (xc[v] - g.w[v] * 0.5 + sx, yc[v] - g.h[v] * 0.5 + sy)).collect();
+    out.clusters = (0..ncl).map(|c| (cl_lr[c].0 + sx, ctop[c] + sy, cl_lr[c].1 - cl_lr[c].0, cbot[c] - ctop[c])).collect();
+    out.routes = vec![Vec::new(); m];
+    out.labels = vec![None; m];
+    let center = |v: usize| -> Pt { (xc[v] - g.w[v] * 0.5 + inp.sizes[v].0 * 0.5 + sx, yc[v] + sy) };
+    let mut pts: Vec<Pt> = Vec::new();
+    let routing = Routing { g: &g, xc: &xc, yc: &yc, ytop: &ytop, hmax: &hmax, sx, sy };
+    for e in 0..m {
+        let (a0, _) = inp.edges[e];
+        if is_loop[e] {
+            let v = a0 as usize;
+            let (bx, by) = center(v);
+            let (sw_, sh_) = inp.sizes[v];
+            let xr = bx + sw_ * 0.5;
+            let k = loop_cnt[v].max(1) as f32;
+            let j = loop_idx[e] as f32;
+            let d = loop_dist * (j + 1.0);
+            let hb = sh_ * 0.5 * (0.4 + 0.5 * j / k);
+            out.routes[e] = vec![(xr, by - hb), (xr + d, by - hb), (xr + d, by + hb), (xr, by + hb)];
+            if let Some((_, lh)) = inp.elabel[e] {
+                let tot = loop_lh[v];
+                let _ = lh;
+                out.labels[e] = Some((xr + loop_dist * loop_cnt[v] as f32 + 4.0, by - tot * 0.5 + loop_lab_y[e]));
+            }
+            continue;
+        }
+        let le = e_le[e] as usize;
+        let (a, b) = (le_a[le] as usize, le_b[le] as usize);
+        let gs = le_gs[le];
+        let off = if gs > 1 { (e_mem[e] as f32 - (gs - 1) as f32 * 0.5) * p.fan } else { 0.0 };
+        let (pa, pb) = (center(a), center(b));
+        let ch = &chain[chain_s[le] as usize..chain_s[le + 1] as usize];
+        pts.clear();
+        pts.push(pa);
+        let mut prev_item = a;
+        let mut prev_pt = pa;
+        for step in 0..=ch.len() {
+            let (t, q) = if step < ch.len() {
+                let d = ch[step] as usize;
+                (d, (xc[d] + off + sx, yc[d] + sy))
+            } else {
+                (b, pb)
+            };
+            if gs > 1 && ch.is_empty() {
+                // parallel edges: bend in the middle of the gap between the two ranks so they fan out
+                let yb = ytop[g.rank[prev_item] as usize] + hmax[g.rank[prev_item] as usize] + sy;
+                let yt = ytop[g.rank[t] as usize] + sy;
+                let mid = ((prev_pt.0 + q.0) * 0.5 + off, (yb + yt) * 0.5);
+                push_seg(&mut pts, &routing, prev_pt, mid, Some(prev_item), None);
+                push_seg(&mut pts, &routing, mid, q, None, Some(t));
+            } else {
+                push_seg(&mut pts, &routing, prev_pt, q, Some(prev_item), Some(t));
+            }
+            prev_item = t;
+            prev_pt = q;
+        }
+        // drop interior collinear points
+        let mut w = 1;
+        for i in 1..pts.len() - 1 {
+            let (p0, p1, p2) = (pts[w - 1], pts[i], pts[i + 1]);
+            let cr = (p1.0 - p0.0) * (p2.1 - p1.1) - (p1.1 - p0.1) * (p2.0 - p1.0);
+            let dt = (p1.0 - p0.0) * (p2.0 - p1.0) + (p1.1 - p0.1) * (p2.1 - p1.1);
+            let scale = (p1.0 - p0.0).abs() + (p1.1 - p0.1).abs() + (p2.0 - p1.0).abs() + (p2.1 - p1.1).abs();
+            if !(cr.abs() <= 1e-3 * scale && dt > 0.0) {
+                pts[w] = p1;
+                w += 1;
+            }
+        }
+        let last = pts[pts.len() - 1];
+        pts[w] = last;
+        pts.truncate(w + 1);
+        let np = pts.len();
+        pts[0] = clip(pa, inp.sizes[a], pts[1]);
+        pts[np - 1] = clip(pb, inp.sizes[b], pts[np - 2]);
+        let mut route = pts.clone();
+        if rev[e] {
+            route.reverse();
+        }
+        out.routes[e] = route;
+        let li_ = label_item[le];
+        if li_ != NONE && inp.elabel[e].is_some() {
+            let i = li_ as usize;
+            out.labels[e] = Some((xc[i] - g.w[i] * 0.5 + sx, yc[i] - g.h[i] * 0.5 + sy));
+        }
+    }
+    out
+}
+
+/// Point where the ray from the box centre `c` towards `toward` leaves the box of size `sz`.
+fn clip(c: Pt, sz: Pt, toward: Pt) -> Pt {
+    let (dx, dy) = (toward.0 - c.0, toward.1 - c.1);
+    let (hw, hh) = (sz.0 * 0.5, sz.1 * 0.5);
+    if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
+        return (c.0, c.1 + hh);
+    }
+    let tx = if dx.abs() > 1e-9 { hw / dx.abs() } else { f32::INFINITY };
+    let ty = if dy.abs() > 1e-9 { hh / dy.abs() } else { f32::INFINITY };
+    let t = tx.min(ty);
+    (c.0 + dx * t, c.1 + dy * t)
+}
+
+// ======================================================================================
+// crossing minimisation
+// ======================================================================================
+
+/// Weighted number of crossings between consecutive ranks (accumulator via Fenwick tree).
+fn count_crossings(g: &G, fen: &mut Vec<u64>) -> u64 {
+    let mut total = 0u64;
+    for r in 0..g.nr.saturating_sub(1) {
+        let low = g.rank_range(r + 1);
+        let llen = low.len();
+        fen.clear();
+        fen.resize(llen + 1, 0);
+        let mut inserted = 0u64;
+        for k in g.rank_range(r) {
+            let v = g.ord[k] as usize;
+            for e in g.dn(v) {
+                let q = g.pos[g.dn_n[e] as usize] as usize;
+                let w = g.seg_w[g.dn_g[e] as usize] as u64;
+                // inserted weight with lower position <= q
+                let mut i = q + 1;
+                let mut le = 0u64;
+                while i > 0 {
+                    le += fen[i];
+                    i &= i - 1;
+                }
+                total += w * (inserted - le);
+            }
+            for e in g.dn(v) {
+                let q = g.pos[g.dn_n[e] as usize] as usize;
+                let w = g.seg_w[g.dn_g[e] as usize] as u64;
+                let mut i = q + 1;
+                while i <= llen {
+                    fen[i] += w;
+                    i += i & i.wrapping_neg();
+                }
+                inserted += w;
+            }
+        }
+    }
+    total
+}
+
+/// Reorders rank `r` by weighted barycentre of the neighbours in the adjacent rank
+/// (`use_up`: the rank above). Vertices without neighbours keep their slot.
+fn reorder_rank(g: &mut G, r: usize, use_up: bool, keys: &mut Vec<u64>, slots: &mut Vec<u32>, tmp: &mut Vec<u32>) {
+    let rg = g.rank_range(r);
+    let b0 = rg.start;
+    keys.clear();
+    slots.clear();
+    for k in rg.clone() {
+        let v = g.ord[k] as usize;
+        let range = if use_up { g.up(v) } else { g.dn(v) };
+        if range.is_empty() {
+            continue;
+        }
+        let (mut s, mut ws) = (0u64, 0u64);
+        for e in range {
+            let (nb, sg) = if use_up { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+            let w = g.seg_w[sg as usize] as u64;
+            s += g.pos[nb as usize] as u64 * w;
+            ws += w;
+        }
+        let bary = s as f32 / ws as f32;
+        keys.push(((bary.to_bits() as u64) << 32) | (k - b0) as u64);
+        slots.push((k - b0) as u32);
+    }
+    if keys.len() < 2 {
+        return;
+    }
+    keys.sort_unstable();
+    tmp.clear();
+    tmp.extend_from_slice(&g.ord[rg.clone()]);
+    for (t, &key) in keys.iter().enumerate() {
+        let src = (key & 0xffff_ffff) as usize;
+        let dst = slots[t] as usize;
+        let v = tmp[src];
+        g.ord[b0 + dst] = v;
+        g.pos[v as usize] = dst as u32;
+    }
+}
+
+/// Adjacent-swap pass: swaps neighbours in a rank when that lowers crossings with both adjacent ranks.
+fn transpose(g: &mut G) -> bool {
+    let mut any = false;
+    for r in 0..g.nr {
+        let rg = g.rank_range(r);
+        if rg.len() < 2 {
+            continue;
+        }
+        for k in rg.start..rg.end - 1 {
+            let (u, v) = (g.ord[k] as usize, g.ord[k + 1] as usize);
+            let (mut c_uv, mut c_vu) = (0u64, 0u64);
+            for side in 0..2 {
+                let (ru, rv) = if side == 0 { (g.up(u), g.up(v)) } else { (g.dn(u), g.dn(v)) };
+                if ru.len() * rv.len() > 2048 {
+                    c_uv = 0;
+                    c_vu = 0;
+                    break;
+                }
+                for eu in ru.clone() {
+                    let (a, wa) = if side == 0 { (g.up_n[eu], g.seg_w[g.up_g[eu] as usize]) } else { (g.dn_n[eu], g.seg_w[g.dn_g[eu] as usize]) };
+                    let pa = g.pos[a as usize];
+                    for ev in rv.clone() {
+                        let (b, wb) = if side == 0 { (g.up_n[ev], g.seg_w[g.up_g[ev] as usize]) } else { (g.dn_n[ev], g.seg_w[g.dn_g[ev] as usize]) };
+                        let pb = g.pos[b as usize];
+                        let w = wa as u64 * wb as u64;
+                        if pa > pb {
+                            c_uv += w;
+                        } else if pa < pb {
+                            c_vu += w;
+                        }
+                    }
+                }
+            }
+            if c_vu < c_uv {
+                g.ord.swap(k, k + 1);
+                g.pos[u] = (k + 1 - rg.start) as u32;
+                g.pos[v] = (k - rg.start) as u32;
+                any = true;
+            }
+        }
+    }
+    any
+}
+
+fn sweep_budget(g: &G, p: &Params) -> usize {
+    if p.sweeps > 0 {
+        return p.sweeps;
+    }
+    let work = (g.n + g.up_n.len()).max(1);
+    let (maxit, budget) = if p.fast { (4usize, 4_000_000usize) } else { (40usize, 60_000_000usize) };
+    (budget / work).clamp(2, maxit)
+}
+
+fn order_plain(g: &mut G, p: &Params) {
+    if g.nr < 2 {
+        return;
+    }
+    let iters = sweep_budget(g, p);
+    let (mut keys, mut slots, mut tmp, mut fen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut best = count_crossings(g, &mut fen);
+    let mut best_ord = g.ord.clone();
+    let mut stall = 0;
+    for _ in 0..iters {
+        if best == 0 {
+            break;
+        }
+        for r in 1..g.nr {
+            reorder_rank(g, r, true, &mut keys, &mut slots, &mut tmp);
+        }
+        for r in (0..g.nr - 1).rev() {
+            reorder_rank(g, r, false, &mut keys, &mut slots, &mut tmp);
+        }
+        if !p.fast {
+            transpose(g);
+        }
+        let c = count_crossings(g, &mut fen);
+        if c < best {
+            best = c;
+            best_ord.copy_from_slice(&g.ord);
+            stall = 0;
+        } else {
+            stall += 1;
+            if stall >= 6 {
+                break;
+            }
+        }
+    }
+    g.ord.copy_from_slice(&best_ord);
+    g.set_pos();
+}
+
+// ---- hierarchical (cluster-aware) ordering
+
+const CL_FLAG: u32 = 1 << 31;
+
+struct HierScratch {
+    stamp: Vec<u32>,
+    epoch: u32,
+    present: Vec<u32>,
+    bsum: Vec<f32>,
+    bcnt: Vec<u32>,
+    entries: Vec<(u32, f32, u32, u32)>, // parent slot, key, tie, id
+    glo: Vec<u32>,
+    ghi: Vec<u32>,
+    out: Vec<u32>,
+    stack: Vec<(u32, u32)>,
+    cl_keys: Vec<f32>,
+    cl_ids: Vec<(f32, u32, usize)>,
+}
+
+/// mean normalised position of each cluster's members: the global order of sibling clusters
+fn cluster_pi(g: &G, cl: &[CInfo], pi: &mut [f32]) {
+    let ncl = cl.len();
+    let mut sum = vec![0f64; ncl];
+    let mut cnt = vec![0u32; ncl];
+    for r in 0..g.nr {
+        let rg = g.rank_range(r);
+        let len = rg.len() as f64;
+        for k in g.rank_range(r) {
+            let v = g.ord[k] as usize;
+            let c = g.par[v];
+            if c != NONE {
+                sum[c as usize] += (g.pos[v] as f64 + 0.5) / len;
+                cnt[c as usize] += 1;
+            }
+        }
+    }
+    for c in (0..ncl).rev() {
+        let q = cl[c].parent;
+        if q != NONE {
+            sum[q as usize] += sum[c];
+            cnt[q as usize] += cnt[c];
+        }
+    }
+    for c in 0..ncl {
+        pi[c] = if cnt[c] > 0 { (sum[c] / cnt[c] as f64) as f32 } else { 0.0 };
+    }
+}
+
+/// Re-sorts rank `r` by `key` keeping every cluster contiguous and sibling clusters in `pi` order.
+fn hier_sort(g: &mut G, r: usize, key: &[f32], pi: &[f32], cl: &[CInfo], sc: &mut HierScratch) {
+    let ncl = cl.len();
+    let rg = g.rank_range(r);
+    sc.epoch += 1;
+    let epoch = sc.epoch;
+    sc.present.clear();
+    for k in rg.clone() {
+        let mut c = g.par[g.ord[k] as usize];
+        while c != NONE && sc.stamp[c as usize] != epoch {
+            sc.stamp[c as usize] = epoch;
+            sc.present.push(c);
+            sc.bsum[c as usize] = 0.0;
+            sc.bcnt[c as usize] = 0;
+            c = cl[c as usize].parent;
+        }
+    }
+    for k in rg.clone() {
+        let v = g.ord[k] as usize;
+        let mut c = g.par[v];
+        while c != NONE {
+            sc.bsum[c as usize] += key[v];
+            sc.bcnt[c as usize] += 1;
+            c = cl[c as usize].parent;
+        }
+    }
+    sc.entries.clear();
+    for k in rg.clone() {
+        let v = g.ord[k];
+        let par = g.par[v as usize];
+        sc.entries.push((if par == NONE { ncl as u32 } else { par }, key[v as usize], k as u32, v));
+    }
+    for &c in &sc.present {
+        let q = cl[c as usize].parent;
+        sc.entries.push((if q == NONE { ncl as u32 } else { q }, sc.bsum[c as usize] / sc.bcnt[c as usize] as f32, 0, c | CL_FLAG));
+    }
+    sc.entries.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
+    // groups
+    let mut i = 0;
+    while i < sc.entries.len() {
+        let par = sc.entries[i].0;
+        let mut j = i;
+        while j < sc.entries.len() && sc.entries[j].0 == par {
+            j += 1;
+        }
+        sc.glo[par as usize] = i as u32;
+        sc.ghi[par as usize] = j as u32;
+        // sibling clusters: hand the sorted block keys out in pi order
+        sc.cl_keys.clear();
+        sc.cl_ids.clear();
+        for t in i..j {
+            let e = sc.entries[t];
+            if e.3 & CL_FLAG != 0 {
+                sc.cl_keys.push(e.1);
+                sc.cl_ids.push((pi[(e.3 & !CL_FLAG) as usize], e.3 & !CL_FLAG, t));
+            }
+        }
+        if sc.cl_ids.len() > 1 {
+            sc.cl_keys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            sc.cl_ids.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+            for (k, &(_, _, t)) in sc.cl_ids.iter().enumerate() {
+                sc.entries[t].1 = sc.cl_keys[k];
+            }
+        }
+        sc.entries[i..j].sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
+        i = j;
+    }
+    // emit depth-first
+    sc.out.clear();
+    sc.stack.clear();
+    if let Some(_) = sc.entries.iter().find(|e| e.0 == ncl as u32) {
+        sc.stack.push((sc.glo[ncl], sc.ghi[ncl]));
+    }
+    while let Some(top) = sc.stack.last_mut() {
+        if top.0 >= top.1 {
+            sc.stack.pop();
+            continue;
+        }
+        let e = sc.entries[top.0 as usize];
+        top.0 += 1;
+        if e.3 & CL_FLAG == 0 {
+            sc.out.push(e.3);
+        } else {
+            let c = (e.3 & !CL_FLAG) as usize;
+            sc.stack.push((sc.glo[c], sc.ghi[c]));
+        }
+    }
+    debug_assert_eq!(sc.out.len(), rg.len());
+    for (t, &v) in sc.out.iter().enumerate() {
+        g.ord[rg.start + t] = v;
+        g.pos[v as usize] = t as u32;
+    }
+}
+
+fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], _cdepth: &[u32]) {
+    let ncl = cl.len();
+    let mut sc = HierScratch {
+        stamp: vec![0; ncl],
+        epoch: 0,
+        present: Vec::new(),
+        bsum: vec![0.0; ncl],
+        bcnt: vec![0; ncl],
+        entries: Vec::new(),
+        glo: vec![0; ncl + 1],
+        ghi: vec![0; ncl + 1],
+        out: Vec::new(),
+        stack: Vec::new(),
+        cl_keys: Vec::new(),
+        cl_ids: Vec::new(),
+    };
+    let mut pi = vec![0f32; ncl];
+    let mut key = vec![0f32; g.n];
+    let iters = sweep_budget(g, p).min(if p.fast { 3 } else { 8 });
+    // start from the DFS order made hierarchical
+    cluster_pi(g, cl, &mut pi);
+    for r in 0..g.nr {
+        for k in g.rank_range(r) {
+            let v = g.ord[k] as usize;
+            key[v] = g.pos[v] as f32;
+        }
+        hier_sort(g, r, &key, &pi, cl, &mut sc);
+    }
+    for _ in 0..iters {
+        if g.nr < 2 {
+            break;
+        }
+        for dir in 0..2 {
+            cluster_pi(g, cl, &mut pi);
+            let up = dir == 0;
+            let ranks: Vec<usize> = if up { (1..g.nr).collect() } else { (0..g.nr - 1).rev().collect() };
+            for r in ranks {
+                for k in g.rank_range(r) {
+                    let v = g.ord[k] as usize;
+                    let range = if up { g.up(v) } else { g.dn(v) };
+                    if range.is_empty() {
+                        key[v] = g.pos[v] as f32;
+                        continue;
+                    }
+                    let (mut s, mut ws) = (0f32, 0f32);
+                    for e in range {
+                        let (nb, sg) = if up { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+                        let w = g.seg_w[sg as usize] as f32;
+                        s += g.pos[nb as usize] as f32 * w;
+                        ws += w;
+                    }
+                    key[v] = s / ws;
+                }
+                hier_sort(g, r, &key, &pi, cl, &mut sc);
+            }
+        }
+    }
+    // one consistent sibling order on every rank
+    cluster_pi(g, cl, &mut pi);
+    for r in 0..g.nr {
+        for k in g.rank_range(r) {
+            let v = g.ord[k] as usize;
+            key[v] = g.pos[v] as f32;
+        }
+        hier_sort(g, r, &key, &pi, cl, &mut sc);
+    }
+}
+
+// ======================================================================================
+// x coordinates: Brandes-Koepf
+// ======================================================================================
+
+/// One of the four BK alignments (`down`: align to the rank above; `mirror`: scan right to left).
+/// Returns centre x of every item in real (un-mirrored) coordinates.
+fn bk_variant(g: &G, sep_after: &[f32], marked: &[bool], down: bool, mirror: bool) -> Vec<f32> {
+    let (ni, nr) = (g.n, g.nr);
+    let mut root: Vec<u32> = (0..ni as u32).collect();
+    let mut align: Vec<u32> = root.clone();
+    let mut cand: Vec<(u32, u32, u32)> = Vec::new();
+    for ri in 0..nr {
+        let r = if down { ri } else { nr - 1 - ri };
+        let rb = g.rank_range(r);
+        let len = rb.len();
+        let mut rr: i64 = -1;
+        for kv in 0..len {
+            let a = if mirror { len - 1 - kv } else { kv };
+            let v = g.ord[rb.start + a] as usize;
+            let range = if down { g.up(v) } else { g.dn(v) };
+            if range.is_empty() {
+                continue;
+            }
+            cand.clear();
+            for e in range {
+                let (u, sg) = if down { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+                let ulen = g.rank_range(g.rank[u as usize] as usize).len() as u32;
+                let pu = g.pos[u as usize];
+                cand.push((if mirror { ulen - 1 - pu } else { pu }, u, sg));
+            }
+            if cand.len() > 1 {
+                cand.sort_unstable();
+            }
+            let d = cand.len();
+            let (m0, m1) = ((d - 1) / 2, d / 2);
+            for step in 0..2 {
+                if step == 1 && m1 == m0 {
+                    break;
+                }
+                let mi = if step == 0 { m0 } else { m1 };
+                if align[v] == v as u32 {
+                    let (vp, u, sg) = cand[mi];
+                    if !marked[sg as usize] && rr < vp as i64 {
+                        align[u as usize] = v as u32;
+                        root[v] = root[u as usize];
+                        align[v] = root[v];
+                        rr = vp as i64;
+                    }
+                }
+            }
+        }
+    }
+    // block graph: consecutive items (in view order) of a rank
+    let mut bf: Vec<u32> = Vec::with_capacity(ni);
+    let mut bt: Vec<u32> = Vec::with_capacity(ni);
+    let mut bw: Vec<f32> = Vec::with_capacity(ni);
+    for r in 0..nr {
+        let rb = g.rank_range(r);
+        let len = rb.len();
+        for kv in 1..len {
+            let (ap, ac, si) = if mirror { (len - kv, len - kv - 1, len - kv - 1) } else { (kv - 1, kv, kv - 1) };
+            let (vp, vc) = (g.ord[rb.start + ap] as usize, g.ord[rb.start + ac] as usize);
+            let (ru, rv) = (root[vp], root[vc]);
+            if ru != rv {
+                bf.push(ru);
+                bt.push(rv);
+                bw.push(sep_after[rb.start + si]);
+            }
+        }
+    }
+    let ne = bf.len();
+    let mut bs = vec![0u32; ni + 1];
+    let mut indeg = vec![0u32; ni];
+    for e in 0..ne {
+        bs[bf[e] as usize + 1] += 1;
+        indeg[bt[e] as usize] += 1;
+    }
+    prefix(&mut bs);
+    let mut ot = vec![0u32; ne];
+    let mut ow = vec![0f32; ne];
+    {
+        let mut fill = bs.clone();
+        for e in 0..ne {
+            let f = bf[e] as usize;
+            ot[fill[f] as usize] = bt[e];
+            ow[fill[f] as usize] = bw[e];
+            fill[f] += 1;
+        }
+    }
+    let mut xs = vec![0f32; ni];
+    let mut queue: Vec<u32> = Vec::new();
+    for v in 0..ni {
+        if root[v] == v as u32 && indeg[v] == 0 {
+            queue.push(v as u32);
+        }
+    }
+    let mut head = 0;
+    while head < queue.len() {
+        let u = queue[head] as usize;
+        head += 1;
+        for e in bs[u] as usize..bs[u + 1] as usize {
+            let v = ot[e] as usize;
+            let cand_x = xs[u] + ow[e];
+            if cand_x > xs[v] {
+                xs[v] = cand_x;
+            }
+            indeg[v] -= 1;
+            if indeg[v] == 0 {
+                queue.push(v as u32);
+            }
+        }
+    }
+    (0..ni).map(|v| if mirror { -xs[root[v] as usize] } else { xs[root[v] as usize] }).collect()
+}
+
+fn brandes_koepf(g: &G, sep_after: &[f32], p: &Params) -> Vec<f32> {
+    let (ni, nr) = (g.n, g.nr);
+    // type-1 conflicts: non-inner segments crossing inner ones lose
+    let mut marked = vec![false; g.seg_w.len()];
+    for r in 0..nr.saturating_sub(1) {
+        let (ub, lb) = (g.rank_range(r), g.rank_range(r + 1));
+        let (ulen, llen) = (ub.len(), lb.len());
+        if ulen == 0 || llen == 0 {
+            continue;
+        }
+        let (mut k0, mut l) = (0usize, 0usize);
+        for l1 in 0..llen {
+            let v = g.ord[lb.start + l1] as usize;
+            let mut inner = None;
+            if g.kind[v] != 0 {
+                let up = g.up(v);
+                if up.len() == 1 {
+                    let u = g.up_n[up.start] as usize;
+                    if g.kind[u] != 0 {
+                        inner = Some(g.pos[u] as usize);
+                    }
+                }
+            }
+            if l1 == llen - 1 || inner.is_some() {
+                let k1 = inner.unwrap_or(ulen - 1);
+                while l <= l1 {
+                    let w = g.ord[lb.start + l] as usize;
+                    for e in g.up(w) {
+                        let k = g.pos[g.up_n[e] as usize] as usize;
+                        if k < k0 || k > k1 {
+                            marked[g.up_g[e] as usize] = true;
+                        }
+                    }
+                    l += 1;
+                }
+                k0 = k1;
+            }
+        }
+    }
+    let variants: &[(bool, bool)] = if p.fast { &[(true, false), (true, true)] } else { &[(true, false), (true, true), (false, false), (false, true)] };
+    let xs: Vec<Vec<f32>> = if ni >= 40_000 && p.threads != 1 {
+        std::thread::scope(|sc| {
+            let hs: Vec<_> = variants
+                .iter()
+                .map(|&(d, m)| {
+                    let marked = &marked;
+                    sc.spawn(move || bk_variant(g, sep_after, marked, d, m))
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().expect("bk thread")).collect()
+        })
+    } else {
+        variants.iter().map(|&(d, m)| bk_variant(g, sep_after, &marked, d, m)).collect()
+    };
+    let ext: Vec<(f32, f32)> = xs
+        .iter()
+        .map(|x| {
+            let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+            for i in 0..ni {
+                lo = lo.min(x[i] - g.w[i] * 0.5);
+                hi = hi.max(x[i] + g.w[i] * 0.5);
+            }
+            (lo, hi)
+        })
+        .collect();
+    let mut s = 0;
+    for k in 1..xs.len() {
+        if ext[k].1 - ext[k].0 < ext[s].1 - ext[s].0 {
+            s = k;
+        }
+    }
+    let shifts: Vec<f32> = variants.iter().enumerate().map(|(k, &(_, m))| if m { ext[s].1 - ext[k].1 } else { ext[s].0 - ext[k].0 }).collect();
+    (0..ni)
+        .map(|i| {
+            if xs.len() == 4 {
+                let mut c = [xs[0][i] + shifts[0], xs[1][i] + shifts[1], xs[2][i] + shifts[2], xs[3][i] + shifts[3]];
+                c.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                (c[1] + c[2]) * 0.5
+            } else {
+                (xs[0][i] + shifts[0] + xs[1][i] + shifts[1]) * 0.5
+            }
+        })
+        .collect()
+}
+
+// ======================================================================================
+// clusters: enforce rectangles that contain their members and exclude everything else
+// ======================================================================================
+
+/// `x` are item centres from BK. Builds the difference-constraint DAG over items and cluster
+/// borders (rank neighbours at the same nesting level, membership with padding, minimum width),
+/// solves it once pushing right and once pushing left from `x`, averages the two (still feasible,
+/// the feasible set is convex) and then tightens each border to its content.
+fn cluster_fix(g: &G, cl: &[CInfo], cdepth: &[u32], p: &Params, x: &mut [f32], lr: &mut [(f32, f32)]) {
+    let (ni, ncl) = (g.n, cl.len());
+    let nv = ni + 2 * ncl;
+    let lv = |c: usize| (ni + 2 * c) as u32;
+    let rv = |c: usize| (ni + 2 * c + 1) as u32;
+    let mut ce: Vec<(u32, u32, f32)> = Vec::with_capacity(3 * ni + 3 * ncl);
+    for i in 0..ni {
+        let c = g.par[i];
+        if c != NONE {
+            let c = c as usize;
+            ce.push((lv(c), i as u32, cl[c].xlo + g.w[i] * 0.5));
+            ce.push((i as u32, rv(c), g.w[i] * 0.5 + cl[c].xhi));
+        }
+    }
+    for c in 0..ncl {
+        let q = cl[c].parent;
+        if q != NONE {
+            ce.push((lv(q as usize), lv(c), cl[q as usize].xlo));
+            ce.push((rv(c), rv(q as usize), cl[q as usize].xhi));
+        }
+        ce.push((lv(c), rv(c), cl[c].min_w));
+    }
+    let depth = |c: u32| -> i32 { if c == NONE { -1 } else { cdepth[c as usize] as i32 } };
+    for r in 0..g.nr {
+        let rg = g.rank_range(r);
+        for k in rg.start..rg.end.saturating_sub(1) {
+            let (a, b) = (g.ord[k] as usize, g.ord[k + 1] as usize);
+            let ga = if g.kind[a] == 0 { p.node_gap } else { p.edge_gap };
+            let gb = if g.kind[b] == 0 { p.node_gap } else { p.edge_gap };
+            let gap = (ga + gb) * 0.5;
+            let (mut pa, mut pb) = (g.par[a], g.par[b]);
+            let (mut ea, mut eb) = (a as u32, b as u32);
+            let (mut ac, mut bc) = (false, false);
+            while pa != pb {
+                if depth(pa) >= depth(pb) {
+                    ea = pa;
+                    ac = true;
+                    pa = cl[pa as usize].parent;
+                } else {
+                    eb = pb;
+                    bc = true;
+                    pb = cl[pb as usize].parent;
+                }
+            }
+            let (fv, fo) = if ac { (rv(ea as usize), 0.0) } else { (ea, g.w[ea as usize] * 0.5) };
+            let (tv, to) = if bc { (lv(eb as usize), 0.0) } else { (eb, g.w[eb as usize] * 0.5) };
+            ce.push((fv, tv, fo + gap + to));
+        }
+    }
+    let ne = ce.len();
+    let mut cs = vec![0u32; nv + 1];
+    let mut indeg = vec![0u32; nv];
+    for &(f, t, _) in &ce {
+        cs[f as usize + 1] += 1;
+        indeg[t as usize] += 1;
+    }
+    prefix(&mut cs);
+    let mut ot = vec![0u32; ne];
+    let mut ow = vec![0f32; ne];
+    {
+        let mut fill = cs.clone();
+        for &(f, t, s) in &ce {
+            ot[fill[f as usize] as usize] = t;
+            ow[fill[f as usize] as usize] = s;
+            fill[f as usize] += 1;
+        }
+    }
+    drop(ce);
+
+    // desired values
+    let mut v0 = vec![0f32; nv];
+    v0[..ni].copy_from_slice(&x[..ni]);
+    let mut tmin = vec![f32::INFINITY; ncl];
+    let mut tmax = vec![f32::NEG_INFINITY; ncl];
+    for i in 0..ni {
+        let c = g.par[i];
+        if c != NONE {
+            tmin[c as usize] = tmin[c as usize].min(x[i] - g.w[i] * 0.5);
+            tmax[c as usize] = tmax[c as usize].max(x[i] + g.w[i] * 0.5);
+        }
+    }
+    for c in (0..ncl).rev() {
+        let l = if tmin[c].is_finite() { tmin[c] - cl[c].xlo } else { 0.0 };
+        let r = if tmax[c].is_finite() { (tmax[c] + cl[c].xhi).max(l + cl[c].min_w) } else { l + cl[c].min_w };
+        v0[lv(c) as usize] = l;
+        v0[rv(c) as usize] = r;
+        let q = cl[c].parent;
+        if q != NONE {
+            tmin[q as usize] = tmin[q as usize].min(l);
+            tmax[q as usize] = tmax[q as usize].max(r);
+        }
+    }
+
+    // topological order
+    let mut topo: Vec<u32> = Vec::with_capacity(nv);
+    for v in 0..nv {
+        if indeg[v] == 0 {
+            topo.push(v as u32);
+        }
+    }
+    let mut head = 0;
+    while head < topo.len() {
+        let u = topo[head] as usize;
+        head += 1;
+        for e in cs[u] as usize..cs[u + 1] as usize {
+            let v = ot[e] as usize;
+            indeg[v] -= 1;
+            if indeg[v] == 0 {
+                topo.push(v as u32);
+            }
+        }
+    }
+    let solved = topo.len() == nv;
+    let xf: Vec<f32> = if solved {
+        let mut xr = v0.clone();
+        for &u in &topo {
+            let u = u as usize;
+            for e in cs[u] as usize..cs[u + 1] as usize {
+                let v = ot[e] as usize;
+                let c = xr[u] + ow[e];
+                if c > xr[v] {
+                    xr[v] = c;
+                }
+            }
+        }
+        let mut xl = v0.clone();
+        for &u in topo.iter().rev() {
+            let u = u as usize;
+            for e in cs[u] as usize..cs[u + 1] as usize {
+                let c = xl[ot[e] as usize] - ow[e];
+                if c < xl[u] {
+                    xl[u] = c;
+                }
+            }
+        }
+        (0..nv).map(|i| (xr[i] + xl[i]) * 0.5).collect()
+    } else {
+        v0
+    };
+    x[..ni].copy_from_slice(&xf[..ni]);
+
+    // tighten each border to the content (children first)
+    tmin.iter_mut().for_each(|v| *v = f32::INFINITY);
+    tmax.iter_mut().for_each(|v| *v = f32::NEG_INFINITY);
+    for i in 0..ni {
+        let c = g.par[i];
+        if c != NONE {
+            tmin[c as usize] = tmin[c as usize].min(xf[i] - g.w[i] * 0.5);
+            tmax[c as usize] = tmax[c as usize].max(xf[i] + g.w[i] * 0.5);
+        }
+    }
+    for c in (0..ncl).rev() {
+        let mut l = if tmin[c].is_finite() { tmin[c] - cl[c].xlo } else { xf[lv(c) as usize] };
+        let mut r = if tmax[c].is_finite() { tmax[c] + cl[c].xhi } else { xf[rv(c) as usize] };
+        let need = cl[c].min_w;
+        if r - l < need {
+            let extra = need - (r - l);
+            let (lo, hi) = if solved { (xf[lv(c) as usize], xf[rv(c) as usize] - need) } else { (f32::NEG_INFINITY, f32::INFINITY) };
+            l = (l - extra * 0.5).min(hi).max(lo);
+            r = l + need;
+        }
+        lr[c] = (l, r);
+        let q = cl[c].parent;
+        if q != NONE {
+            tmin[q as usize] = tmin[q as usize].min(l);
+            tmax[q as usize] = tmax[q as usize].max(r);
+        }
+    }
+}
+
+// ======================================================================================
+// routing helpers
+// ======================================================================================
+
+struct Routing<'a> {
+    g: &'a G,
+    xc: &'a [f32],
+    yc: &'a [f32],
+    ytop: &'a [f32],
+    hmax: &'a [f32],
+    sx: f32,
+    sy: f32,
+}
+
+/// does the segment p-q pass through the open box [x0,x1]x[y0,y1]?
+fn seg_box(p: Pt, q: Pt, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (pp, qq) in [(-dx, p.0 - x0), (dx, x1 - p.0), (-dy, p.1 - y0), (dy, y1 - p.1)] {
+        if pp.abs() < 1e-9 {
+            if qq <= 0.0 {
+                return false;
+            }
+        } else {
+            let t = qq / pp;
+            if pp < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+            if t0 >= t1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+impl Routing<'_> {
+    /// Does segment p-q run into a box that is a rank-neighbour of `it` (scanning from `it` toward
+    /// the other end of the segment)?
+    fn hits(&self, it: usize, p: Pt, q: Pt, toward_right: bool) -> bool {
+        let g = self.g;
+        let rg = g.rank_range(g.rank[it] as usize);
+        let k = rg.start + g.pos[it] as usize;
+        let (xmin, xmax) = (p.0.min(q.0), p.0.max(q.0));
+        let mut j = k as isize;
+        loop {
+            j += if toward_right { 1 } else { -1 };
+            if j < rg.start as isize || j >= rg.end as isize {
+                return false;
+            }
+            let i = g.ord[j as usize] as usize;
+            let (l, r) = (self.xc[i] - g.w[i] * 0.5 + self.sx, self.xc[i] + g.w[i] * 0.5 + self.sx);
+            if toward_right && l > xmax || !toward_right && r < xmin {
+                return false;
+            }
+            if g.h[i] > 0.0 && g.w[i] > 0.0 {
+                let (t, b) = (self.yc[i] - g.h[i] * 0.5 + self.sy, self.yc[i] + g.h[i] * 0.5 + self.sy);
+                if seg_box(p, q, l + 0.5, t + 0.5, r - 0.5, b - 0.5) {
+                    return true;
+                }
+            }
+        }
+    }
+}
+
+/// Appends the segment p -> q between ranks (`s` above, `t` below). A diagonal is used when it
+/// clears the neighbours of both ends; otherwise it drops straight to the bottom of `s`'s rank,
+/// crosses the gap and enters `t`'s rank straight from the top.
+fn push_seg(pts: &mut Vec<Pt>, rt: &Routing, p: Pt, q: Pt, s: Option<usize>, t: Option<usize>) {
+    if (p.0 - q.0).abs() > 1e-4 {
+        let right = q.0 > p.0;
+        let hit = s.is_some_and(|s| rt.hits(s, p, q, right)) || t.is_some_and(|t| rt.hits(t, p, q, !right));
+        if hit {
+            if let Some(s) = s {
+                let r = rt.g.rank[s] as usize;
+                pts.push((p.0, rt.ytop[r] + rt.hmax[r] + rt.sy));
+            }
+            if let Some(t) = t {
+                let r = rt.g.rank[t] as usize;
+                pts.push((q.0, rt.ytop[r] + rt.sy));
+            }
+        }
+    }
+    pts.push(q);
+}
+
+// ======================================================================================
+// ranking: one level per cluster, clusters are rigid bodies of their parent's level
+// ======================================================================================
+
+/// Ranks the entities (nodes and child clusters) of every cluster, innermost first, then the top
+/// level. An edge belongs to the level of the lowest cluster holding both ends and constrains the
+/// entities holding them (offset by the ends' ranks inside their bodies), so a cluster is exactly as
+/// tall as its own edges make it and external edges cannot stretch it. Each level breaks cycles with
+/// an iterative DFS (returned in `rev`), ranks by longest path and balances slack. Returns
+/// (`rev`, rank of every node, minimum 0).
+fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (Vec<bool>, Vec<u32>) {
+    let n = inp.sizes.len();
+    let m = inp.edges.len();
+    let ncl = inp.cl.len();
+    let cl = &inp.cl;
+    let root = ncl;
+    let node_cl = &inp.node_cl;
+    let lvl_of = |c: u32| if c == NONE { root } else { c as usize };
+
+    // direct nodes and child clusters per level
+    let mut dns = vec![0u32; ncl + 2];
+    for v in 0..n {
+        dns[lvl_of(node_cl[v]) + 1] += 1;
+    }
+    prefix(&mut dns);
+    let mut dnl = vec![0u32; n];
+    {
+        let mut fill = dns.clone();
+        for v in 0..n {
+            let l = lvl_of(node_cl[v]);
+            dnl[fill[l] as usize] = v as u32;
+            fill[l] += 1;
+        }
+    }
+    let mut chs = vec![0u32; ncl + 2];
+    for c in 0..ncl {
+        chs[lvl_of(cl[c].parent) + 1] += 1;
+    }
+    prefix(&mut chs);
+    let mut chl = vec![0u32; ncl];
+    {
+        let mut fill = chs.clone();
+        for c in 0..ncl {
+            let l = lvl_of(cl[c].parent);
+            chl[fill[l] as usize] = c as u32;
+            fill[l] += 1;
+        }
+    }
+    // nodes in cluster-DFS order: each cluster's subtree is one contiguous range
+    let (mut lo, mut hi) = (vec![0u32; ncl], vec![0u32; ncl]);
+    let mut by_dfs: Vec<u32> = Vec::new();
+    if ncl > 0 {
+        by_dfs.reserve(n);
+        let mut stack: Vec<(u32, u32)> = Vec::new();
+        for ti in chs[root]..chs[root + 1] {
+            let t = chl[ti as usize] as usize;
+            lo[t] = by_dfs.len() as u32;
+            by_dfs.extend_from_slice(&dnl[dns[t] as usize..dns[t + 1] as usize]);
+            stack.push((t as u32, 0));
+            while let Some(top) = stack.last_mut() {
+                let c = top.0 as usize;
+                if chs[c] + top.1 < chs[c + 1] {
+                    let d = chl[(chs[c] + top.1) as usize] as usize;
+                    top.1 += 1;
+                    lo[d] = by_dfs.len() as u32;
+                    by_dfs.extend_from_slice(&dnl[dns[d] as usize..dns[d + 1] as usize]);
+                    stack.push((d as u32, 0));
+                } else {
+                    hi[c] = by_dfs.len() as u32;
+                    stack.pop();
+                }
+            }
+        }
+    }
+
+    // arcs, bucketed by level (stable in edge order)
+    let depth = |c: u32| -> i32 { if c == NONE { -1 } else { cdepth[c as usize] as i32 } };
+    let mut arc_lv: Vec<u32> = Vec::with_capacity(m);
+    let mut arc_ea: Vec<u32> = Vec::with_capacity(m);
+    let mut arc_eb: Vec<u32> = Vec::with_capacity(m);
+    let mut arc_e: Vec<u32> = Vec::with_capacity(m);
+    for e in 0..m {
+        if is_loop[e] {
+            continue;
+        }
+        let (u, v) = inp.edges[e];
+        let (mut pa, mut pb) = (node_cl[u as usize], node_cl[v as usize]);
+        let (mut ea, mut eb) = (u, v);
+        while pa != pb {
+            if depth(pa) >= depth(pb) {
+                ea = (n + pa as usize) as u32;
+                pa = cl[pa as usize].parent;
+            } else {
+                eb = (n + pb as usize) as u32;
+                pb = cl[pb as usize].parent;
+            }
+        }
+        arc_lv.push(lvl_of(pa) as u32);
+        arc_ea.push(ea);
+        arc_eb.push(eb);
+        arc_e.push(e as u32);
+    }
+    let na = arc_e.len();
+    let mut as_ = vec![0u32; ncl + 2];
+    for k in 0..na {
+        as_[arc_lv[k] as usize + 1] += 1;
+    }
+    prefix(&mut as_);
+    let mut arcs = vec![0u32; na];
+    if ncl == 0 {
+        for k in 0..na {
+            arcs[k] = k as u32;
+        }
+    } else {
+        let mut fill = as_.clone();
+        for k in 0..na {
+            let l = arc_lv[k] as usize;
+            arcs[fill[l] as usize] = k as u32;
+            fill[l] += 1;
+        }
+    }
+
+    let mut rev = vec![false; m];
+    let mut lrank = vec![0i32; n];
+    let mut eidx = vec![0u32; n + ncl];
+    let mut ents: Vec<u32> = Vec::new();
+    let minlen = |e: usize| -> i32 { if inp.elabel[e].is_some() { 2 } else { 1 } };
+    let rounds = if p.fast { 1 } else { 2 };
+    // scratch reused across levels
+    let (mut os, mut oa, mut color, mut it, mut stack) = (Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u8>::new(), Vec::<u32>::new(), Vec::<u32>::new());
+    let (mut arev, mut aw, mut ca, mut cb) = (Vec::<bool>::new(), Vec::<i32>::new(), Vec::<u32>::new(), Vec::<u32>::new());
+    let (mut ocs, mut oco, mut ics, mut ico, mut indeg, mut topo, mut base) = (Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<i32>::new());
+    for lvl in (0..ncl).rev().chain(std::iter::once(root)) {
+        let (a0, a1) = (as_[lvl] as usize, as_[lvl + 1] as usize);
+        if a0 == a1 {
+            continue;
+        }
+        ents.clear();
+        ents.extend_from_slice(&dnl[dns[lvl] as usize..dns[lvl + 1] as usize]);
+        for i in chs[lvl]..chs[lvl + 1] {
+            ents.push((n + chl[i as usize] as usize) as u32);
+        }
+        let ne = ents.len();
+        for (i, &x) in ents.iter().enumerate() {
+            eidx[x as usize] = i as u32;
+        }
+        let na = a1 - a0;
+        // out-CSR over entities, in arc order
+        os.clear();
+        os.resize(ne + 1, 0);
+        for &k in &arcs[a0..a1] {
+            os[eidx[arc_ea[k as usize] as usize] as usize + 1] += 1;
+        }
+        prefix(&mut os);
+        oa.clear();
+        oa.resize(na, 0);
+        {
+            ocs.clear();
+            ocs.extend_from_slice(&os);
+            for (j, &k) in arcs[a0..a1].iter().enumerate() {
+                let t = eidx[arc_ea[k as usize] as usize] as usize;
+                oa[ocs[t] as usize] = j as u32;
+                ocs[t] += 1;
+            }
+        }
+        // DFS feedback arc set
+        color.clear();
+        color.resize(ne, 0);
+        it.clear();
+        it.extend_from_slice(&os[..ne]);
+        arev.clear();
+        arev.resize(na, false);
+        {
+            indeg.clear();
+            indeg.resize(ne, 0);
+            for &k in &arcs[a0..a1] {
+                indeg[eidx[arc_eb[k as usize] as usize] as usize] += 1;
+            }
+            for pass in 0..2 {
+                for s in 0..ne {
+                    if color[s] != 0 || (pass == 0 && indeg[s] != 0) {
+                        continue;
+                    }
+                    color[s] = 1;
+                    stack.push(s as u32);
+                    while let Some(&u) = stack.last() {
+                        let u = u as usize;
+                        if it[u] < os[u + 1] {
+                            let j = oa[it[u] as usize] as usize;
+                            it[u] += 1;
+                            let v = eidx[arc_eb[arcs[a0 + j] as usize] as usize] as usize;
+                            match color[v] {
+                                0 => {
+                                    color[v] = 1;
+                                    stack.push(v as u32);
+                                }
+                                1 => arev[j] = true,
+                                _ => {}
+                            }
+                        } else {
+                            color[u] = 2;
+                            stack.pop();
+                        }
+                    }
+                }
+            }
+        }
+        // oriented arcs with weights
+        ca.clear();
+        cb.clear();
+        aw.clear();
+        for j in 0..na {
+            let k = arcs[a0 + j] as usize;
+            let e = arc_e[k] as usize;
+            let (u, v) = inp.edges[e];
+            let (ia, ib) = (eidx[arc_ea[k] as usize], eidx[arc_eb[k] as usize]);
+            if arev[j] {
+                rev[e] = true;
+                ca.push(ib);
+                cb.push(ia);
+                aw.push(lrank[v as usize] + minlen(e) - lrank[u as usize]);
+            } else {
+                ca.push(ia);
+                cb.push(ib);
+                aw.push(lrank[u as usize] + minlen(e) - lrank[v as usize]);
+            }
+        }
+        // CSR out and in of oriented arcs
+        ocs.clear();
+        ocs.resize(ne + 1, 0);
+        ics.clear();
+        ics.resize(ne + 1, 0);
+        for j in 0..na {
+            ocs[ca[j] as usize + 1] += 1;
+            ics[cb[j] as usize + 1] += 1;
+        }
+        prefix(&mut ocs);
+        prefix(&mut ics);
+        oco.clear();
+        oco.resize(na, 0);
+        ico.clear();
+        ico.resize(na, 0);
+        {
+            let mut fo: Vec<u32> = ocs.clone();
+            let mut fi: Vec<u32> = ics.clone();
+            for j in 0..na {
+                oco[fo[ca[j] as usize] as usize] = j as u32;
+                fo[ca[j] as usize] += 1;
+                ico[fi[cb[j] as usize] as usize] = j as u32;
+                fi[cb[j] as usize] += 1;
+            }
+        }
+        // longest path (Kahn)
+        indeg.clear();
+        indeg.extend((0..ne).map(|v| ics[v + 1] - ics[v]));
+        topo.clear();
+        for v in 0..ne {
+            if indeg[v] == 0 {
+                topo.push(v as u32);
+            }
+        }
+        base.clear();
+        base.resize(ne, 0);
+        let mut head = 0;
+        while head < topo.len() {
+            let u = topo[head] as usize;
+            head += 1;
+            for q in ocs[u] as usize..ocs[u + 1] as usize {
+                let j = oco[q] as usize;
+                let v = cb[j] as usize;
+                let c = base[u] + aw[j];
+                if c > base[v] {
+                    base[v] = c;
+                }
+                indeg[v] -= 1;
+                if indeg[v] == 0 {
+                    topo.push(v as u32);
+                }
+            }
+        }
+        // slack balancing: more arcs out than in moves an entity down toward its successors, more in than out up
+        for _ in 0..rounds {
+            for &u in topo.iter().rev() {
+                let u = u as usize;
+                let (od, id) = (ocs[u + 1] - ocs[u], ics[u + 1] - ics[u]);
+                if od > id {
+                    let hi_ = (ocs[u]..ocs[u + 1]).map(|q| {
+                        let j = oco[q as usize] as usize;
+                        base[cb[j] as usize] - aw[j]
+                    });
+                    if let Some(h) = hi_.min() {
+                        if h > base[u] {
+                            base[u] = h;
+                        }
+                    }
+                }
+            }
+            for &u in topo.iter() {
+                let u = u as usize;
+                let (od, id) = (ocs[u + 1] - ocs[u], ics[u + 1] - ics[u]);
+                if id > od {
+                    let lo_ = (ics[u]..ics[u + 1]).map(|q| {
+                        let j = ico[q as usize] as usize;
+                        base[ca[j] as usize] + aw[j]
+                    });
+                    if let Some(l) = lo_.max() {
+                        if l < base[u] {
+                            base[u] = l;
+                        }
+                    }
+                }
+            }
+        }
+        // bases into node ranks (relative to this level), then shift so the level starts at 0
+        let mut minr = i32::MAX;
+        for (i, &x) in ents.iter().enumerate() {
+            let b = base[i];
+            if (x as usize) < n {
+                lrank[x as usize] += b;
+                minr = minr.min(lrank[x as usize]);
+            } else {
+                let c = x as usize - n;
+                for &v in &by_dfs[lo[c] as usize..hi[c] as usize] {
+                    lrank[v as usize] += b;
+                    minr = minr.min(lrank[v as usize]);
+                }
+            }
+        }
+        if minr != 0 && minr != i32::MAX {
+            for &x in ents.iter() {
+                if (x as usize) < n {
+                    lrank[x as usize] -= minr;
+                } else {
+                    let c = x as usize - n;
+                    for &v in &by_dfs[lo[c] as usize..hi[c] as usize] {
+                        lrank[v as usize] -= minr;
+                    }
+                }
+            }
+        }
+    }
+    let rank: Vec<u32> = lrank.iter().map(|&r| r.max(0) as u32).collect();
+    (rev, rank)
+}

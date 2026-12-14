@@ -9,6 +9,7 @@ pub mod excalidraw;
 pub mod flowdraw;
 pub mod generator;
 pub mod graph;
+pub mod layered;
 pub mod layout;
 pub mod layout_io;
 pub mod parse;
