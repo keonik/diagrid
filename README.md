@@ -1,6 +1,6 @@
 # diagrid
 
-A small, fast diagram engine in a single 3 MB binary. No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
+A small, fast diagram engine in a single 3 MB binary, for Mermaid flowcharts and entity-relationship diagrams. No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, default theme](docs/images/shop-default.png)
 
@@ -81,6 +81,24 @@ Cold process, one run per invocation, macOS arm64 (16 cores), SVG, median. Schem
 With `--fast`, cal.com is 62 ms and trigger.dev 85 ms. Layout restarts run on separate threads, so the default mode is slower on machines with few cores. PNG is dominated by rasterising: 200 to 750 ms here, against 570 to 1400 ms for Mermaid 13 and 700 to 1970 ms for `mmdc`.
 
 The layout is usually less tangled as well. On 8 real schemas it has fewer edge crossings than Mermaid 13's layout (10 to 88 percent fewer), with no edge passing through an unrelated table. Full tables, methodology and the things that did not work are in [docs/NOTES.md](docs/NOTES.md); the raw numbers are in `bench/`. These are numbers from one machine and one family of schemas (web-app SaaS), so treat them as a signal.
+
+## Flowcharts
+
+```sh
+diagrid flow.mmd -o flow.svg          # `flowchart` / `graph`; also .png
+```
+
+The type is read from the header, so the same command draws `erDiagram` and `flowchart`/`graph` text. Flowcharts use a layered (Sugiyama-style) layout written for speed: ranking, crossing minimisation, Brandes–Köpf coordinates, and subgraphs as contiguous blocks, in `LR`, `RL`, `TB` and `BT`. The parser is a port of Mermaid's own flowchart grammar and builds the same model as Mermaid 13 on all 1,209 cases of its test corpus (`tests/conformance_flowchart.rs`). Drawn: every classic shape and most of the `@{ shape: ... }` names, solid, thick, dotted and invisible links, arrow, circle and cross heads at either end, link labels, subgraphs (nested, with titles, and links to them), and `style`, `classDef`, `class`, `:::` and `linkStyle` for fill, stroke, stroke-width, color and dash. Not yet drawn: icons, images and click handlers, shapes with no drawing here (they fall back to a rectangle), `direction` inside a subgraph, `config` in front matter, and the PNG/SVG-only limit: Excalidraw, draw.io and tldraw export is ER only for now.
+
+Cold process, SVG, one run per invocation (`python3 bench/flow_bench.py`, macOS arm64, 16 cores), against Mermaid 13 in Node:
+
+| nodes | diagrid | Mermaid 13 |
+|---|---|---|
+| 50 | 2 ms | 85 ms |
+| 200 | 3 ms | 95 ms |
+| 1,000 | 8 to 13 ms | 139 to 173 ms |
+
+Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where diagrid's parse, layout and drawing take about 17 ms (3.5 ms layout in `--fast`). Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
 
 ## Limits
 

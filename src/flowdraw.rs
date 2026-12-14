@@ -34,28 +34,66 @@ pub enum Shape {
     Ellipse,
     /// text with no outline
     Text,
+    SmallCircle,
+    FramedCircle,
+    FilledCircle,
+    Fork,
+    NotchRect,
+    LinRect,
+    Doc,
+    Delay,
+    HCyl,
+    Tri,
+    FlipTri,
+    CrossCirc,
+    Hourglass,
+    DivRect,
+    WinPane,
+    StRect,
+    SlRect,
+    NotchPent,
 }
 
 impl Shape {
     /// a shape from Mermaid's names (`square`, `round`, `diamond`, ... and the `@{ shape: }` aliases)
     pub fn from_name(name: &str) -> Shape {
-        match name.to_ascii_lowercase().as_str() {
-            "square" | "rect" | "rectangle" | "proc" | "process" | "task" => Shape::Rect,
-            "round" | "rounded" | "event" => Shape::Round,
-            "stadium" | "pill" | "terminal" => Shape::Stadium,
-            "subroutine" | "fr-rect" | "subproc" | "framed-rectangle" => Shape::Subroutine,
-            "cylinder" | "cyl" | "db" | "database" => Shape::Cylinder,
-            "circle" | "circ" | "sm-circ" | "small-circle" | "start" | "f-circ" | "junction" => Shape::Circle,
-            "doublecircle" | "dbl-circ" | "double-circle" | "stop" | "fr-circ" => Shape::DoubleCircle,
-            "diamond" | "rhombus" | "decision" | "question" | "diam" => Shape::Diamond,
+        // Mermaid's shape groups: the first name, then its aliases (`@{ shape: }` and the bracket forms)
+        match name {
+            "square" | "rect" | "proc" | "process" | "rectangle" | "squareRect" | "note" | "task" => Shape::Rect,
+            "round" | "rounded" | "event" | "roundedRect" | "state" => Shape::Round,
+            "stadium" | "terminal" | "pill" => Shape::Stadium,
+            "subroutine" | "fr-rect" | "subprocess" | "subproc" | "framed-rectangle" => Shape::Subroutine,
+            "cylinder" | "cyl" | "db" | "database" | "lin-cyl" | "disk" | "lined-cylinder" => Shape::Cylinder,
+            "circle" | "circ" => Shape::Circle,
+            "doublecircle" | "dbl-circ" | "double-circle" => Shape::DoubleCircle,
+            "diamond" | "diam" | "decision" | "question" | "rhombus" => Shape::Diamond,
             "hex" | "hexagon" | "prepare" => Shape::Hexagon,
             "lean_right" | "lean-r" | "lean-right" | "in-out" | "parallelogram" => Shape::LeanRight,
             "lean_left" | "lean-l" | "lean-left" | "out-in" => Shape::LeanLeft,
             "trapezoid" | "trap-b" | "priority" | "trapezoid-bottom" => Shape::Trapezoid,
             "inv_trapezoid" | "trap-t" | "manual" | "trapezoid-top" | "inv-trapezoid" => Shape::InvTrapezoid,
-            "odd" | "rect_left_inv_arrow" | "odd-shape" => Shape::Odd,
+            "odd" | "rect_left_inv_arrow" | "odd-shape" | "flag" | "paper-tape" => Shape::Odd,
             "ellipse" => Shape::Ellipse,
             "text" => Shape::Text,
+            "sm-circ" | "start" | "small-circle" | "stateStart" => Shape::SmallCircle,
+            "fr-circ" | "stop" | "framed-circle" | "stateEnd" => Shape::FramedCircle,
+            "f-circ" | "junction" | "filled-circle" => Shape::FilledCircle,
+            "fork" | "join" | "forkJoin" => Shape::Fork,
+            "notch-rect" | "card" | "notched-rectangle" => Shape::NotchRect,
+            "lin-rect" | "lined-rectangle" | "lined-process" | "lin-proc" | "shaded-process" => Shape::LinRect,
+            "doc" | "document" | "lin-doc" | "lined-document" | "tag-doc" | "tagged-document" => Shape::Doc,
+            "delay" | "half-rounded-rectangle" => Shape::Delay,
+            "h-cyl" | "das" | "horizontal-cylinder" => Shape::HCyl,
+            "tri" | "extract" | "triangle" => Shape::Tri,
+            "flip-tri" | "manual-file" | "flipped-triangle" => Shape::FlipTri,
+            "cross-circ" | "summary" | "crossed-circle" => Shape::CrossCirc,
+            "hourglass" | "collate" => Shape::Hourglass,
+            "div-rect" | "div-proc" | "divided-rectangle" | "divided-process" => Shape::DivRect,
+            "win-pane" | "internal-storage" | "window-pane" => Shape::WinPane,
+            "st-rect" | "procs" | "processes" | "stacked-rectangle" | "docs" | "documents" | "st-doc" | "stacked-document" => Shape::StRect,
+            "sl-rect" | "manual-input" | "sloped-rectangle" => Shape::SlRect,
+            "notch-pent" | "loop-limit" | "notched-pentagon" => Shape::NotchPent,
+            "tag-rect" | "tagged-rectangle" | "tag-proc" | "tagged-process" | "bow-rect" | "stored-data" | "bow-tie-rectangle" | "curv-trap" | "curved-trapezoid" | "display" | "datastore" | "data-store" | "folder" | "directory" | "brace" | "comment" | "brace-l" | "bolt" | "com-link" | "lightning-bolt" => Shape::Rect,
             _ => Shape::Rect,
         }
     }
@@ -223,6 +261,20 @@ fn fit(shape: Shape, tw: f32, th: f32) -> (f32, f32) {
         Shape::LeanRight | Shape::LeanLeft | Shape::Trapezoid | Shape::InvTrapezoid => (w + h * 0.6, h.max(34.0)),
         Shape::Odd => (w + h * 0.4, h.max(34.0)),
         Shape::Ellipse => (w * 1.3, h * 1.25),
+        Shape::SmallCircle | Shape::FilledCircle => (14.0, 14.0),
+        Shape::FramedCircle => (20.0, 20.0),
+        Shape::Fork => (80.0, 8.0),
+        Shape::NotchRect | Shape::LinRect | Shape::DivRect | Shape::WinPane | Shape::StRect | Shape::SlRect => (w.max(40.0) + 6.0, h.max(34.0) + 4.0),
+        Shape::Doc => (w.max(40.0), h.max(34.0) + 12.0),
+        Shape::Delay => (w + h * 0.5, h.max(34.0)),
+        Shape::HCyl => (w + 24.0, h.max(34.0)),
+        Shape::Tri | Shape::FlipTri => (w * 1.5, h * 1.5),
+        Shape::CrossCirc => {
+            let d = tw.hypot(th) + 2.0 * PAD_Y;
+            (d.max(40.0), d.max(40.0))
+        }
+        Shape::Hourglass => (60.0, 60.0),
+        Shape::NotchPent => (w + 12.0, h.max(34.0)),
     }
 }
 
@@ -322,6 +374,66 @@ fn shape_svg(o: &mut String, shape: Shape, x: f32, y: f32, w: f32, h: f32, attrs
             let d = (h * 0.3).min(w / 3.0);
             let _ = write!(o, "<polygon points=\"{x:.1},{y:.1} {:.1},{y:.1} {:.1},{:.1} {x:.1},{:.1} {:.1},{cy:.1}\" {attrs}/>", x + w, x + w, y + h, y + h, x + d);
         }
+        Shape::SmallCircle | Shape::FilledCircle => {
+            let _ = write!(o, "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" {} fill=\"{}\"/>", w.min(h) / 2.0, stroke_attrs(attrs), stroke_color(attrs));
+        }
+        Shape::FramedCircle => {
+            let r = w.min(h) / 2.0;
+            let _ = write!(o, "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"none\" {}/><circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" fill=\"{}\"/>", stroke_attrs(attrs), r - 4.0, stroke_color(attrs));
+        }
+        Shape::Fork => {
+            let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" rx=\"2\" fill=\"{}\"/>", stroke_color(attrs));
+        }
+        Shape::NotchRect => {
+            let d = 10.0f32.min(h / 3.0);
+            let _ = write!(o, "<polygon points=\"{:.1},{y:.1} {:.1},{y:.1} {:.1},{:.1} {x:.1},{:.1} {x:.1},{:.1}\" {attrs}/>", x + d, x + w, x + w, y + h, y + h, y + d);
+        }
+        Shape::LinRect => {
+            let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" {attrs}/><path d=\"M{:.1},{y:.1}V{:.1}\" fill=\"none\" {}/>", x + 8.0, y + h, stroke_attrs(attrs));
+        }
+        Shape::DivRect => {
+            let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" {attrs}/><path d=\"M{x:.1},{:.1}H{:.1}\" fill=\"none\" {}/>", y + 8.0, x + w, stroke_attrs(attrs));
+        }
+        Shape::WinPane => {
+            let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" {attrs}/><path d=\"M{:.1},{y:.1}V{:.1}M{x:.1},{:.1}H{:.1}\" fill=\"none\" {}/>", x + 8.0, y + h, y + 8.0, x + w, stroke_attrs(attrs));
+        }
+        Shape::StRect => {
+            let _ = write!(o, "<rect x=\"{:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" {attrs}/><rect x=\"{x:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" {attrs}/>", x + 6.0, w - 6.0, h - 6.0, y + 6.0, w - 6.0, h - 6.0);
+        }
+        Shape::SlRect => {
+            let d = 10.0f32.min(h / 3.0);
+            let _ = write!(o, "<polygon points=\"{x:.1},{:.1} {:.1},{y:.1} {:.1},{y:.1} {:.1},{:.1} {x:.1},{:.1}\" {attrs}/>", y + d, x + w, x + w, x + w, y + h, y + h);
+        }
+        Shape::Doc => {
+            let b = h - 8.0;
+            let _ = write!(o, "<path d=\"M{x:.1},{y:.1}H{:.1}V{:.1}C{:.1},{:.1} {:.1},{:.1} {x:.1},{:.1}Z\" {attrs}/>", x + w, y + b, x + w * 0.75, y + b - 10.0, x + w * 0.25, y + b + 12.0, y + b);
+        }
+        Shape::Delay => {
+            let _ = write!(o, "<path d=\"M{x:.1},{y:.1}H{:.1}A{:.1},{:.1} 0 0 1 {:.1},{:.1}H{x:.1}Z\" {attrs}/>", x + w - h / 2.0, h / 2.0, h / 2.0, x + w - h / 2.0, y + h);
+        }
+        Shape::HCyl => {
+            let rx = (w * 0.1).clamp(6.0, 12.0);
+            let ry = h / 2.0;
+            let _ = write!(o, "<path d=\"M{:.1},{y:.1}H{:.1}A{rx:.1},{ry:.1} 0 0 1 {:.1},{:.1}H{:.1}A{rx:.1},{ry:.1} 0 0 1 {:.1},{y:.1}Z\" {attrs}/><path d=\"M{:.1},{y:.1}A{rx:.1},{ry:.1} 0 0 0 {:.1},{:.1}\" fill=\"none\" {}/>", x + rx, x + w - rx, x + w - rx, y + h, x + rx, x + rx, x + rx, x + rx, y + h, stroke_attrs(attrs));
+        }
+        Shape::Tri => {
+            let _ = write!(o, "<polygon points=\"{cx:.1},{y:.1} {:.1},{:.1} {x:.1},{:.1}\" {attrs}/>", x + w, y + h, y + h);
+        }
+        Shape::FlipTri => {
+            let _ = write!(o, "<polygon points=\"{x:.1},{y:.1} {:.1},{y:.1} {cx:.1},{:.1}\" {attrs}/>", x + w, y + h);
+        }
+        Shape::CrossCirc => {
+            let r = w.min(h) / 2.0;
+            let k = r * 0.7071;
+            let _ = write!(o, "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" {attrs}/><path d=\"M{:.1},{:.1}L{:.1},{:.1}M{:.1},{:.1}L{:.1},{:.1}\" fill=\"none\" {}/>", cx - k, cy - k, cx + k, cy + k, cx - k, cy + k, cx + k, cy - k, stroke_attrs(attrs));
+        }
+        Shape::Hourglass => {
+            let _ = write!(o, "<polygon points=\"{x:.1},{y:.1} {:.1},{y:.1} {x:.1},{:.1} {:.1},{:.1}\" {attrs}/>", x + w, y + h, x + w, y + h);
+        }
+        Shape::NotchPent => {
+            let d = 10.0f32.min(h / 3.0);
+            let _ = write!(o, "<polygon points=\"{:.1},{y:.1} {:.1},{y:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {x:.1},{:.1}\" {attrs}/>", x + d, x + w - d, x + w, y + d, x + w, y + h, x, y + h, y + d);
+        }
     }
 }
 
@@ -347,6 +459,9 @@ fn polygon(shape: Shape, x: f32, y: f32, w: f32, h: f32) -> Option<Vec<(f32, f32
             let d = (h * 0.3).min(w / 3.0);
             vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x + d, cy)]
         }
+        Shape::Tri => vec![(cx, y), (x + w, y + h), (x, y + h)],
+        Shape::FlipTri => vec![(x, y), (x + w, y), (cx, y + h)],
+        Shape::Hourglass => vec![(x, y), (x + w, y), (x, y + h), (x + w, y + h)],
         _ => return None,
     })
 }
@@ -359,7 +474,7 @@ fn clip(shape: Shape, x: f32, y: f32, w: f32, h: f32, to: (f32, f32)) -> (f32, f
         return (cx, cy);
     }
     match shape {
-        Shape::Circle | Shape::DoubleCircle | Shape::Ellipse => {
+        Shape::Circle | Shape::DoubleCircle | Shape::Ellipse | Shape::SmallCircle | Shape::FramedCircle | Shape::FilledCircle | Shape::CrossCirc => {
             let (rx, ry) = if shape == Shape::Ellipse { (w / 2.0, h / 2.0) } else { (w.min(h) / 2.0, w.min(h) / 2.0) };
             let t = 1.0 / ((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt();
             (cx + dx * t, cy + dy * t)
@@ -416,6 +531,14 @@ fn leave_rect(pts: &[(f32, f32)], r: (f32, f32, f32, f32)) -> Vec<(f32, f32)> {
         }
     }
     pts.to_vec()
+}
+
+/// the colour in `stroke="..."`
+fn stroke_color(attrs: &str) -> &str {
+    attrs.find("stroke=\"").map_or("#000", |i| {
+        let rest = &attrs[i + 8..];
+        &rest[..rest.find('"').unwrap_or(rest.len())]
+    })
 }
 
 /// just the `stroke=...` part of an attribute string
@@ -565,12 +688,12 @@ pub fn draw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m: &Metr
         o.push_str("\">");
         shape_svg(&mut o, n.shape, x, y, s.w, s.h, &attrs);
         let color = n.style.color.as_deref().unwrap_or(p.text);
-        let n_lines = s.lines.len() as f32;
+        let n_lines = if matches!(n.shape, Shape::SmallCircle | Shape::FramedCircle | Shape::FilledCircle | Shape::Fork | Shape::CrossCirc | Shape::Hourglass) { 0.0 } else { s.lines.len() as f32 };
         let (cx, cy) = (x + s.w / 2.0, y + s.h / 2.0);
         // a cylinder's label sits below the top ellipse
         let cy = if n.shape == Shape::Cylinder { cy + 5.0 } else { cy };
         let top = cy - n_lines * LINE_H / 2.0;
-        for (j, line) in s.lines.iter().enumerate() {
+        for (j, line) in s.lines.iter().enumerate().take(n_lines as usize) {
             if line.is_empty() {
                 continue;
             }
