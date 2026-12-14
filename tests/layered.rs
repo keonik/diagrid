@@ -115,6 +115,51 @@ fn with_clusters(mut g: Graph, nclusters: usize, r: &mut Rng) -> Graph {
     g
 }
 
+/// a few big subgraphs of ~30 nodes, mostly internal edges, ~12% across clusters
+fn big_subgraphs(n: usize, r: &mut Rng) -> Graph {
+    let per = 30;
+    let ng = n.div_ceil(per);
+    let (mut edges, mut clusters) = (vec![], vec![]);
+    for g in 0..ng {
+        let (lo, hi) = (g * per, ((g + 1) * per).min(n));
+        for i in lo + 1..hi {
+            edges.push(Edge { from: lo + r.below(i - lo), to: i, label: None });
+        }
+        clusters.push(Cluster { nodes: (lo..hi).collect(), children: vec![], pad: 10.0, title: (80.0, 18.0) });
+    }
+    for _ in 0..edges.len() / 8 {
+        let (a, b) = (r.below(n), r.below(n));
+        if a / per != b / per {
+            edges.push(Edge { from: a.min(b), to: a.max(b), label: None });
+        }
+    }
+    Graph { nodes: sizes(n, r), edges, clusters, dag: false }
+}
+
+/// an outer 'system' cluster holding 4 inner groups, plus free nodes outside every group
+fn nested_system(n: usize, r: &mut Rng) -> Graph {
+    let free = (n / 10).max(1);
+    let groups = 4;
+    let gsz = (n - free).div_ceil(groups);
+    let mut edges = vec![];
+    for i in 1..n {
+        let lo = if i < free { 0 } else { free + (i - free) / gsz * gsz };
+        let a = if i > lo { lo + r.below(i - lo) } else { r.below(i) };
+        let label = if r.chance(15) { Some((30.0, 14.0)) } else { None };
+        edges.push(Edge { from: a, to: i, label });
+    }
+    let mut cl = vec![];
+    for k in 0..groups {
+        let (lo, hi) = (free + k * gsz, (free + (k + 1) * gsz).min(n));
+        if lo < hi {
+            cl.push(Cluster { nodes: (lo..hi).collect(), children: vec![], pad: 10.0, title: (70.0, 18.0) });
+        }
+    }
+    let ch: Vec<usize> = (0..cl.len()).collect();
+    cl.push(Cluster { nodes: vec![], children: ch, pad: 12.0, title: (90.0, 18.0) });
+    Graph { nodes: sizes(n, r), edges, clusters: cl, dag: false }
+}
+
 // ---------------------------------------------------------------- checks
 
 type Box4 = (f32, f32, f32, f32);
@@ -501,4 +546,15 @@ fn star_and_hub_graphs() {
     let edges: Vec<Edge> = (1..n).map(|i| Edge { from: i, to: 0, label: None }).collect();
     let g = Graph { nodes: sizes(n, &mut r), edges, clusters: vec![], dag: true };
     check(&g, &Params { direction: Direction::LR, ..Params::default() }, "in-star");
+}
+
+#[test]
+fn realistic_cluster_shapes() {
+    let mut r = Rng(2024);
+    for (name, p) in all_params() {
+        for n in [20usize, 100, 400] {
+            check(&big_subgraphs(n, &mut r), &p, &format!("big n={n} {name}"));
+            check(&nested_system(n, &mut r), &p, &format!("nested n={n} {name}"));
+        }
+    }
 }

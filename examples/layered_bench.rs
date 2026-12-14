@@ -104,6 +104,64 @@ fn make_graph(shape: &str, n: usize) -> Graph {
                 clusters.push(Cluster { nodes: vec![], children: (g * up..((g + 1) * up).min(ng)).collect(), pad: 10.0, title: (90.0, 18.0) });
             }
         }
+        "big" | "big0" => {
+            // a few big subgraphs of ~30 nodes, ~12% of edges cross clusters
+            let per = 30;
+            let ng = n.div_ceil(per);
+            for g in 0..ng {
+                let (lo, hi) = (g * per, ((g + 1) * per).min(n));
+                for i in lo + 1..hi {
+                    edges.push(e(lo + r.below(i - lo).max((i - lo).saturating_sub(1 + r.below(6))), i, None));
+                }
+                for _ in 0..(hi - lo) / 3 {
+                    let (a, b) = (lo + r.below(hi - lo), lo + r.below(hi - lo));
+                    if a < b {
+                        edges.push(e(a, b, None));
+                    }
+                }
+                clusters.push(Cluster { nodes: (lo..hi).collect(), children: vec![], pad: 10.0, title: (80.0, 18.0) });
+            }
+            for _ in 0..if shape == "big0" { 0 } else { edges.len() / 8 } {
+                let (a, b) = (r.below(n), r.below(n));
+                if a / per != b / per && a != b {
+                    edges.push(e(a.min(b), a.max(b), None));
+                }
+            }
+        }
+        "nested" => {
+            // outer system with 4 inner groups plus free nodes: ids 0..free are free, rest split into groups
+            let free = (n / 10).max(1);
+            let groups = 4;
+            let inner = n - free;
+            let gsz = inner.div_ceil(groups);
+            let grp = |i: usize| (i - free) / gsz;
+            for i in 1..n {
+                let lo = if i < free { 0 } else { free + grp(i) * gsz };
+                if i > lo && r.below(10) < 9 {
+                    edges.push(e(lo + r.below(i - lo).max((i - lo).saturating_sub(1 + r.below(6))), i, None));
+                } else {
+                    edges.push(e(r.below(i), i, None));
+                }
+            }
+            while edges.len() < target {
+                let a = r.below(n - 1);
+                let same = a >= free && (a + 1 + 5) < n && grp(a) == grp((a + 5).min(n - 1));
+                let b = (a + 1 + r.below(if same { 5 } else { 20 })).min(n - 1);
+                if a != b && (a < free || b < free || grp(a) == grp(b) || r.below(6) == 0) {
+                    edges.push(e(a, b, None));
+                }
+            }
+            let mut ch = vec![];
+            for k in 0..groups {
+                let lo = free + k * gsz;
+                let hi = (free + (k + 1) * gsz).min(n);
+                if lo < hi {
+                    clusters.push(Cluster { nodes: (lo..hi).collect(), children: vec![], pad: 10.0, title: (70.0, 18.0) });
+                    ch.push(clusters.len() - 1);
+                }
+            }
+            clusters.push(Cluster { nodes: (free..free).collect(), children: ch, pad: 12.0, title: (90.0, 18.0) });
+        }
         "layered" => {
             let width = ((n as f64).sqrt() as usize).max(3);
             let layers = n.div_ceil(width);
@@ -206,7 +264,7 @@ fn median(v: &mut [f64]) -> f64 {
 
 fn time_cmd(args: &[String]) {
     let sizes: Vec<usize> = if args.is_empty() { vec![100, 1000, 10000, 100000] } else { args.iter().map(|s| s.parse().unwrap()).collect() };
-    let shapes = ["random", "layered", "tree", "clusters", "subgraphs", "labels"];
+    let shapes = ["random", "layered", "tree", "clusters", "subgraphs", "big", "nested", "labels"];
     println!("{:<9} {:>7} {:>8} | {:>10} {:>10} | {:>9} {:>11}", "shape", "nodes", "edges", "full ms", "fast ms", "crossings", "edge length");
     for shape in shapes {
         for &n in &sizes {
@@ -324,8 +382,11 @@ fn main() {
                 l = Some(r);
             }
             let l = l.unwrap();
+            let (cr, len) = metrics(&g, &l);
             let out = json!({
                 "ms": best,
+                "crossings": cr,
+                "length": len,
                 "size": [l.size.0, l.size.1],
                 "pos": l.pos,
                 "routes": l.routes,

@@ -1275,7 +1275,7 @@ fn reorder_rank(g: &mut G, r: usize, use_up: bool, keys: &mut Vec<u64>, slots: &
 }
 
 /// Adjacent-swap pass: swaps neighbours in a rank when that lowers crossings with both adjacent ranks.
-fn transpose(g: &mut G) -> bool {
+fn transpose(g: &mut G, same_parent: bool) -> bool {
     let mut any = false;
     for r in 0..g.nr {
         let rg = g.rank_range(r);
@@ -1284,6 +1284,9 @@ fn transpose(g: &mut G) -> bool {
         }
         for k in rg.start..rg.end - 1 {
             let (u, v) = (g.ord[k] as usize, g.ord[k + 1] as usize);
+            if same_parent && g.par[u] != g.par[v] {
+                continue;
+            }
             let (mut c_uv, mut c_vu) = (0u64, 0u64);
             for side in 0..2 {
                 let (ru, rv) = if side == 0 { (g.up(u), g.up(v)) } else { (g.dn(u), g.dn(v)) };
@@ -1323,7 +1326,7 @@ fn sweep_budget(g: &G, p: &Params) -> usize {
         return p.sweeps;
     }
     let work = (g.n + g.up_n.len()).max(1);
-    let (maxit, budget) = if p.fast { (4usize, 4_000_000usize) } else { (40usize, 60_000_000usize) };
+    let (maxit, budget) = if p.fast { (4usize, 4_000_000usize) } else { (40usize, 12_000_000usize) };
     (budget / work).clamp(2, maxit)
 }
 
@@ -1347,7 +1350,7 @@ fn order_plain(g: &mut G, p: &Params) {
             reorder_rank(g, r, false, &mut keys, &mut slots, &mut tmp);
         }
         if !p.fast {
-            transpose(g);
+            transpose(g, false);
         }
         let c = count_crossings(g, &mut fen);
         if c < best {
@@ -1374,6 +1377,7 @@ struct HierScratch {
     epoch: u32,
     present: Vec<u32>,
     bsum: Vec<f32>,
+    bpos: Vec<f32>,
     bcnt: Vec<u32>,
     entries: Vec<(u32, f32, u32, u32)>, // parent slot, key, tie, id
     glo: Vec<u32>,
@@ -1414,8 +1418,9 @@ fn cluster_pi(g: &G, cl: &[CInfo], pi: &mut [f32]) {
 }
 
 /// Re-sorts rank `r` by `key` keeping every cluster contiguous and sibling clusters in `pi` order.
-fn hier_sort(g: &mut G, r: usize, key: &[f32], pi: &[f32], cl: &[CInfo], sc: &mut HierScratch) {
+fn hier_sort(g: &mut G, r: usize, key: &[f32], pi: &[f32], cl: &[CInfo], cdepth: &[u32], active: i32, sc: &mut HierScratch) {
     let ncl = cl.len();
+    let depth = |c: u32| -> i32 { if c == NONE { -1 } else { cdepth[c as usize] as i32 } };
     let rg = g.rank_range(r);
     sc.epoch += 1;
     let epoch = sc.epoch;
@@ -1426,6 +1431,7 @@ fn hier_sort(g: &mut G, r: usize, key: &[f32], pi: &[f32], cl: &[CInfo], sc: &mu
             sc.stamp[c as usize] = epoch;
             sc.present.push(c);
             sc.bsum[c as usize] = 0.0;
+            sc.bpos[c as usize] = 0.0;
             sc.bcnt[c as usize] = 0;
             c = cl[c as usize].parent;
         }
@@ -1435,6 +1441,7 @@ fn hier_sort(g: &mut G, r: usize, key: &[f32], pi: &[f32], cl: &[CInfo], sc: &mu
         let mut c = g.par[v];
         while c != NONE {
             sc.bsum[c as usize] += key[v];
+            sc.bpos[c as usize] += g.pos[v] as f32;
             sc.bcnt[c as usize] += 1;
             c = cl[c as usize].parent;
         }
@@ -1443,11 +1450,13 @@ fn hier_sort(g: &mut G, r: usize, key: &[f32], pi: &[f32], cl: &[CInfo], sc: &mu
     for k in rg.clone() {
         let v = g.ord[k];
         let par = g.par[v as usize];
-        sc.entries.push((if par == NONE { ncl as u32 } else { par }, key[v as usize], k as u32, v));
+        let kv = if depth(par) == active { key[v as usize] } else { g.pos[v as usize] as f32 };
+        sc.entries.push((if par == NONE { ncl as u32 } else { par }, kv, k as u32, v));
     }
     for &c in &sc.present {
         let q = cl[c as usize].parent;
-        sc.entries.push((if q == NONE { ncl as u32 } else { q }, sc.bsum[c as usize] / sc.bcnt[c as usize] as f32, 0, c | CL_FLAG));
+        let sum = if depth(q) == active { sc.bsum[c as usize] } else { sc.bpos[c as usize] };
+        sc.entries.push((if q == NONE { ncl as u32 } else { q }, sum / sc.bcnt[c as usize] as f32, 0, c | CL_FLAG));
     }
     sc.entries.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
     // groups
@@ -1507,13 +1516,14 @@ fn hier_sort(g: &mut G, r: usize, key: &[f32], pi: &[f32], cl: &[CInfo], sc: &mu
     }
 }
 
-fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], _cdepth: &[u32]) {
+fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], cdepth: &[u32]) {
     let ncl = cl.len();
     let mut sc = HierScratch {
         stamp: vec![0; ncl],
         epoch: 0,
         present: Vec::new(),
         bsum: vec![0.0; ncl],
+        bpos: vec![0.0; ncl],
         bcnt: vec![0; ncl],
         entries: Vec::new(),
         glo: vec![0; ncl + 1],
@@ -1525,54 +1535,131 @@ fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], _cdepth: &[u32]) {
     };
     let mut pi = vec![0f32; ncl];
     let mut key = vec![0f32; g.n];
-    let iters = sweep_budget(g, p).min(if p.fast { 3 } else { 8 });
-    // start from the DFS order made hierarchical
+    let mut anc = vec![NONE; g.n];
+    let mut nk = vec![0f32; g.n];
+    let mut fen = Vec::new();
+    let maxd = cdepth.iter().copied().max().unwrap_or(0) as i32;
+    let iters = sweep_budget(g, p).min(if p.fast { 2 } else { 5 });
+    const ROOT: u32 = NONE - 1;
+    // 1. flat crossing minimisation ignores the clusters, 2. make its order hierarchical,
+    // 3. optimise level by level, innermost clusters first: a cluster's members are ordered by their
+    // edges inside it only, then (its interior frozen) clusters move as blocks among their siblings
+    order_plain(g, &Params { sweeps: if p.sweeps > 0 { p.sweeps } else { 4 }, ..p.clone() });
     cluster_pi(g, cl, &mut pi);
     for r in 0..g.nr {
         for k in g.rank_range(r) {
             let v = g.ord[k] as usize;
             key[v] = g.pos[v] as f32;
         }
-        hier_sort(g, r, &key, &pi, cl, &mut sc);
+        hier_sort(g, r, &key, &pi, cl, cdepth, i32::MIN, &mut sc);
     }
-    for _ in 0..iters {
-        if g.nr < 2 {
-            break;
+    if g.nr < 2 {
+        return;
+    }
+    let mut best = count_crossings(g, &mut fen);
+    let mut best_ord = g.ord.clone();
+    for active in (-1..=maxd).rev() {
+        // ancestor of every item at the active depth (ROOT for the top level)
+        for v in 0..g.n {
+            let mut c = g.par[v];
+            let mut d = if c == NONE { -1 } else { cdepth[c as usize] as i32 };
+            if d < active {
+                anc[v] = NONE;
+                continue;
+            }
+            while d > active {
+                c = cl[c as usize].parent;
+                d -= 1;
+            }
+            anc[v] = if active < 0 { ROOT } else { c };
         }
-        for dir in 0..2 {
+        g.ord.copy_from_slice(&best_ord);
+        g.set_pos();
+        let mut stall = 0;
+        for _ in 0..iters {
+            // sibling order of the clusters moving as blocks at this level: mean normalised
+            // barycentre of their members' neighbours (inside the active cluster)
             cluster_pi(g, cl, &mut pi);
-            let up = dir == 0;
-            let ranks: Vec<usize> = if up { (1..g.nr).collect() } else { (0..g.nr - 1).rev().collect() };
-            for r in ranks {
-                for k in g.rank_range(r) {
-                    let v = g.ord[k] as usize;
-                    let range = if up { g.up(v) } else { g.dn(v) };
-                    if range.is_empty() {
-                        key[v] = g.pos[v] as f32;
+            {
+                let mut sum = vec![0f64; ncl];
+                let mut cnt = vec![0u32; ncl];
+                for v in 0..g.n {
+                    if anc[v] == NONE {
                         continue;
                     }
-                    let (mut s, mut ws) = (0f32, 0f32);
-                    for e in range {
-                        let (nb, sg) = if up { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
-                        let w = g.seg_w[sg as usize] as f32;
-                        s += g.pos[nb as usize] as f32 * w;
-                        ws += w;
+                    let (mut s, mut w) = (0f64, 0f64);
+                    for side in 0..2 {
+                        let range = if side == 0 { g.up(v) } else { g.dn(v) };
+                        for e in range {
+                            let (nb, sg) = if side == 0 { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+                            if anc[nb as usize] != anc[v] {
+                                continue;
+                            }
+                            let len = g.rank_range(g.rank[nb as usize] as usize).len() as f64;
+                            let wt = g.seg_w[sg as usize] as f64;
+                            s += (g.pos[nb as usize] as f64 + 0.5) / len * wt;
+                            w += wt;
+                        }
                     }
-                    key[v] = s / ws;
+                    nk[v] = if w > 0.0 { (s / w) as f32 } else { (g.pos[v] as f32 + 0.5) / g.rank_range(g.rank[v] as usize).len() as f32 };
+                    let mut c = g.par[v];
+                    // members count toward every cluster up to (not including) the active one
+                    while c != NONE && cdepth[c as usize] as i32 > active {
+                        sum[c as usize] += nk[v] as f64;
+                        cnt[c as usize] += 1;
+                        c = cl[c as usize].parent;
+                    }
                 }
-                hier_sort(g, r, &key, &pi, cl, &mut sc);
+                for c in 0..ncl {
+                    // blocks that are children of an active cluster (depth == active + 1)
+                    if cdepth[c] as i32 == active + 1 && cnt[c] > 0 {
+                        pi[c] = (sum[c] / cnt[c] as f64) as f32;
+                    }
+                }
+            }
+            for dir in 0..2 {
+                let up = dir == 0;
+                let ranks: Vec<usize> = if up { (1..g.nr).collect() } else { (0..g.nr - 1).rev().collect() };
+                for r in ranks {
+                    for k in g.rank_range(r) {
+                        let v = g.ord[k] as usize;
+                        let range = if up { g.up(v) } else { g.dn(v) };
+                        let (mut s, mut ws) = (0f32, 0f32);
+                        if anc[v] != NONE {
+                            for e in range {
+                                let (nb, sg) = if up { (g.up_n[e], g.up_g[e]) } else { (g.dn_n[e], g.dn_g[e]) };
+                                if anc[nb as usize] != anc[v] {
+                                    continue;
+                                }
+                                let w = g.seg_w[sg as usize] as f32;
+                                s += g.pos[nb as usize] as f32 * w;
+                                ws += w;
+                            }
+                        }
+                        key[v] = if ws > 0.0 { s / ws } else { g.pos[v] as f32 };
+                    }
+                    hier_sort(g, r, &key, &pi, cl, cdepth, active, &mut sc);
+                }
+            }
+            // every rank was re-sorted with this iteration's pi, so sibling order is consistent
+            if !p.fast {
+                transpose(g, true);
+            }
+            let c = count_crossings(g, &mut fen);
+            if c < best {
+                best = c;
+                best_ord.copy_from_slice(&g.ord);
+                stall = 0;
+            } else {
+                stall += 1;
+                if stall >= 3 {
+                    break;
+                }
             }
         }
     }
-    // one consistent sibling order on every rank
-    cluster_pi(g, cl, &mut pi);
-    for r in 0..g.nr {
-        for k in g.rank_range(r) {
-            let v = g.ord[k] as usize;
-            key[v] = g.pos[v] as f32;
-        }
-        hier_sort(g, r, &key, &pi, cl, &mut sc);
-    }
+    g.ord.copy_from_slice(&best_ord);
+    g.set_pos();
 }
 
 // ======================================================================================
@@ -2164,6 +2251,8 @@ fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (V
     }
 
     let mut rev = vec![false; m];
+    let stacked = true;
+    let mut chh = vec![1i32; ncl];
     let mut lrank = vec![0i32; n];
     let mut eidx = vec![0u32; n + ncl];
     let mut ents: Vec<u32> = Vec::new();
@@ -2176,6 +2265,13 @@ fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (V
     for lvl in (0..ncl).rev().chain(std::iter::once(root)) {
         let (a0, a1) = (as_[lvl] as usize, as_[lvl + 1] as usize);
         if a0 == a1 {
+            if lvl < ncl {
+                let mut mx = 0;
+                for &v in &by_dfs[lo[lvl] as usize..hi[lvl] as usize] {
+                    mx = mx.max(lrank[v as usize]);
+                }
+                chh[lvl] = mx + 1;
+            }
             continue;
         }
         ents.clear();
@@ -2257,15 +2353,18 @@ fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (V
             let e = arc_e[k] as usize;
             let (u, v) = inp.edges[e];
             let (ia, ib) = (eidx[arc_ea[k] as usize], eidx[arc_eb[k] as usize]);
+            // a body is stacked whole above what it points to; a plain node is one rank
+            let hgt = |x: u32| -> i32 { if (x as usize) < n { 0 } else { chh[x as usize - n] - 1 } };
+            let (ua, ub) = (lrank[u as usize], lrank[v as usize]);
             if arev[j] {
                 rev[e] = true;
                 ca.push(ib);
                 cb.push(ia);
-                aw.push(lrank[v as usize] + minlen(e) - lrank[u as usize]);
+                aw.push(if stacked { hgt(arc_eb[k]) + minlen(e) } else { ub + minlen(e) - ua });
             } else {
                 ca.push(ia);
                 cb.push(ib);
-                aw.push(lrank[u as usize] + minlen(e) - lrank[v as usize]);
+                aw.push(if stacked { hgt(arc_ea[k]) + minlen(e) } else { ua + minlen(e) - ub });
             }
         }
         // CSR out and in of oriented arcs
@@ -2380,6 +2479,13 @@ fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (V
                     }
                 }
             }
+        }
+        if lvl < ncl {
+            let mut mx = 0;
+            for &v in &by_dfs[lo[lvl] as usize..hi[lvl] as usize] {
+                mx = mx.max(lrank[v as usize]);
+            }
+            chh[lvl] = mx + 1;
         }
     }
     let rank: Vec<u32> = lrank.iter().map(|&r| r.max(0) as u32).collect();
