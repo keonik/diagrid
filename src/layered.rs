@@ -44,11 +44,16 @@ pub struct Node {
 }
 
 /// `from -> to`. `label` is the label box (w, h) in final orientation, if the edge has one.
-#[derive(Clone, Debug)]
+/// `min_len` is the number of ranks the edge must span at least (Mermaid's extra dashes in
+/// `A ----> B`): 0 and 1 both mean the normal single rank. A reversed (feedback) edge keeps the
+/// constraint in its drawn direction. A label still takes the edge's middle rank, so a labelled
+/// edge spans at least 2.
+#[derive(Clone, Debug, Default)]
 pub struct Edge {
     pub from: usize,
     pub to: usize,
     pub label: Option<(f32, f32)>,
+    pub min_len: u32,
 }
 
 /// A subgraph. `nodes` are its direct members, `children` indices of nested clusters. A node or
@@ -125,6 +130,7 @@ struct CompIn<'a> {
     node_cl: Vec<u32>,
     edges: Vec<(u32, u32)>,
     elabel: Vec<Option<Pt>>,
+    emin: Vec<u32>,
     cl: Vec<CInfo>, // parents before children
     p: &'a Params,
 }
@@ -379,6 +385,7 @@ pub fn layout(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params) 
             node_cl: nodes_k.iter().map(|&v| if ncl[v as usize] == NONE { NONE } else { loc_cl[ncl[v as usize] as usize] }).collect(),
             edges: edges_k.iter().map(|&e| (loc_node[edges[e as usize].from], loc_node[edges[e as usize].to])).collect(),
             elabel: edges_k.iter().map(|&e| edges[e as usize].label.map(|l| sw((san(l.0), san(l.1))))).collect(),
+            emin: edges_k.iter().map(|&e| edges[e as usize].min_len).collect(),
             cl: cls_k
                 .iter()
                 .map(|&c| {
@@ -587,7 +594,41 @@ fn lca(cl: &[CInfo], depth: &[u32], mut x: u32, mut y: u32) -> u32 {
     x
 }
 
+/// Phase timing to stderr when `DIAGRID_LAYERED_PROF` is set (one `Instant` check otherwise).
+struct Prof(Option<std::time::Instant>, f64);
+impl Prof {
+    fn new() -> Prof {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let on = *ON.get_or_init(|| std::env::var_os("DIAGRID_LAYERED_PROF").is_some());
+        Prof(if on { Some(std::time::Instant::now()) } else { None }, 0.0)
+    }
+    /// ms since the last mark/lap (0 when profiling is off)
+    fn lap(&mut self) -> f64 {
+        match self.0 {
+            Some(t) => {
+                let now = t.elapsed().as_secs_f64() * 1000.0;
+                let d = now - self.1;
+                self.1 = now;
+                d
+            }
+            None => 0.0,
+        }
+    }
+    fn mark(&mut self, label: &str) {
+        if label.is_empty() {
+            self.lap();
+            return;
+        }
+        if let Some(t) = self.0 {
+            let now = t.elapsed().as_secs_f64() * 1000.0;
+            eprintln!("  layered {:>9.3} ms  {label}", now - self.1);
+            self.1 = now;
+        }
+    }
+}
+
 fn layout_comp(inp: &CompIn) -> CompOut {
+    let mut prof = Prof::new();
     let p = inp.p;
     let n = inp.sizes.len();
     let m = inp.edges.len();
@@ -635,6 +676,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
     let (rev, nrank) = rank_levels(inp, &is_loop, &cdepth, p);
 
+    prof.mark("rank");
     // ---------------------------------------------------------------- layout edges (merge unlabelled parallels)
     let oriented = |e: usize| -> (u32, u32) {
         let (a, b) = inp.edges[e];
@@ -696,6 +738,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let nl = le_a.len();
     let nr = nrank.iter().copied().max().unwrap_or(0) as usize + 1;
 
+    prof.mark("layout edges");
     // ---------------------------------------------------------------- items: nodes, dummies, placeholders
     let extra: usize = (0..nl).map(|le| (nrank[le_b[le] as usize] - nrank[le_a[le] as usize]) as usize - 1).sum();
     let cap = n + extra + 8;
@@ -850,6 +893,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let ni = g.w.len();
     g.n = ni;
 
+    prof.mark("items");
     // ---------------------------------------------------------------- segments, CSR both ways
     let mut seg_u: Vec<u32> = Vec::with_capacity(ni + nl);
     let mut seg_d: Vec<u32> = Vec::with_capacity(ni + nl);
@@ -898,6 +942,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
     drop((seg_u, seg_d));
 
+    prof.mark("segments+csr");
     // ---------------------------------------------------------------- initial order (DFS pre-order)
     g.rs = vec![0u32; nr + 1];
     for i in 0..ni {
@@ -945,6 +990,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
     g.set_pos();
 
+    prof.mark("initial order");
     // ---------------------------------------------------------------- crossing minimisation
     if ncl == 0 {
         order_plain(&mut g, p);
@@ -952,6 +998,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
         order_hier(&mut g, p, cl, &cdepth);
     }
 
+    prof.mark("ordering");
     // ---------------------------------------------------------------- x coordinates
     let mut sep_after = vec![0f32; ni];
     for r in 0..nr {
@@ -980,6 +1027,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
     let mut xc = brandes_koepf(&g, &sep_after, p);
 
+    prof.mark("sep+bk");
     // ---------------------------------------------------------------- y coordinates (+ cluster rects)
     let mut hmax = vec![0f32; nr];
     let mut has_real = vec![false; nr];
@@ -1067,6 +1115,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
         yc[i] = ytop[r] + hmax[r] * 0.5;
     }
 
+    prof.mark("y");
     // ---------------------------------------------------------------- cluster x extents
     let mut cl_lr: Vec<(f32, f32)> = vec![(0.0, 0.0); ncl];
     if ncl > 0 {
@@ -1090,6 +1139,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
     let (sx, sy) = (-minx, -miny);
 
+    prof.mark("bounds");
     // ---------------------------------------------------------------- output
     let mut out = CompOut { w: maxx - minx, h: maxy - miny, ..Default::default() };
     out.pos = (0..n).map(|v| (xc[v] - g.w[v] * 0.5 + sx, yc[v] - g.h[v] * 0.5 + sy)).collect();
@@ -1177,6 +1227,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
             out.labels[e] = Some((xc[i] - g.w[i] * 0.5 + sx, yc[i] - g.h[i] * 0.5 + sy));
         }
     }
+    prof.mark("routes");
     out
 }
 
@@ -1335,6 +1386,8 @@ fn order_plain(g: &mut G, p: &Params) {
         return;
     }
     let iters = sweep_budget(g, p);
+    let mut prof = Prof::new();
+    let (mut t_sweep, mut t_tr, mut t_cnt, mut done) = (0.0, 0.0, 0.0, 0);
     let (mut keys, mut slots, mut tmp, mut fen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut best = count_crossings(g, &mut fen);
     let mut best_ord = g.ord.clone();
@@ -1343,16 +1396,25 @@ fn order_plain(g: &mut G, p: &Params) {
         if best == 0 {
             break;
         }
+        done += 1;
+        prof.mark("");
         for r in 1..g.nr {
             reorder_rank(g, r, true, &mut keys, &mut slots, &mut tmp);
         }
         for r in (0..g.nr - 1).rev() {
             reorder_rank(g, r, false, &mut keys, &mut slots, &mut tmp);
         }
+        let t = prof.lap();
+        t_sweep += t;
         if !p.fast {
             transpose(g, false);
         }
+        t_tr += prof.lap();
         let c = count_crossings(g, &mut fen);
+        t_cnt += prof.lap();
+        if prof.0.is_some() {
+            eprintln!("    iter {done}: crossings {c}");
+        }
         if c < best {
             best = c;
             best_ord.copy_from_slice(&g.ord);
@@ -1363,6 +1425,9 @@ fn order_plain(g: &mut G, p: &Params) {
                 break;
             }
         }
+    }
+    if prof.0.is_some() {
+        eprintln!("  order: items {} segs {} ranks {} | {done}/{iters} iters, sweeps {t_sweep:.1} ms, transpose {t_tr:.1} ms, count {t_cnt:.1} ms, best {best}", g.n, g.up_n.len(), g.nr);
     }
     g.ord.copy_from_slice(&best_ord);
     g.set_pos();
@@ -2256,7 +2321,7 @@ fn rank_levels(inp: &CompIn, is_loop: &[bool], cdepth: &[u32], p: &Params) -> (V
     let mut lrank = vec![0i32; n];
     let mut eidx = vec![0u32; n + ncl];
     let mut ents: Vec<u32> = Vec::new();
-    let minlen = |e: usize| -> i32 { if inp.elabel[e].is_some() { 2 } else { 1 } };
+    let minlen = |e: usize| -> i32 { (inp.emin[e].min(1 << 20) as i32).max(if inp.elabel[e].is_some() { 2 } else { 1 }) };
     let rounds = if p.fast { 1 } else { 2 };
     // scratch reused across levels
     let (mut os, mut oa, mut color, mut it, mut stack) = (Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u8>::new(), Vec::<u32>::new(), Vec::<u32>::new());
