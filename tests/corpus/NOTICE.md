@@ -1,3 +1,14 @@
+# Third-party material in the test corpora
+
+`er.json` and `flowchart.json` hold test diagrams from Mermaid (https://github.com/mermaid-js/mermaid):
+its conformance corpus (`packages/conformance/corpus`), its end-to-end fixtures (`e2e/diagrams`),
+its development diagrams (`dev-diagrams`), the examples in its documentation (`docs`) and its
+error corpus, each next to the model that Mermaid 13's own parser builds for it. `src/er.rs` and
+`src/flowchart/` are ports of Mermaid's parsers (`packages/diagram-er`, `packages/diagram-flowchart`,
+`packages/shared/src/parser`, `packages/core/src/preprocess` and `packages/core/src/parser-kit`),
+and `scripts/mermaid_oracle*.mjs` run Mermaid to produce the expected side. Mermaid is distributed
+under the following licence.
+
 The MIT License (MIT)
 
 Copyright (c) 2014 - 2022 Knut Sveidqvist
