@@ -1,6 +1,6 @@
 # diagrid
 
-A small, fast diagram engine in a single 3 MB binary, for Mermaid flowcharts and entity-relationship diagrams. No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
+A small, fast diagram engine in a single 3 MB binary, for Mermaid flowcharts, class, state and entity-relationship diagrams. No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, default theme](docs/images/shop-default.png)
 
@@ -99,6 +99,30 @@ Cold process, SVG, one run per invocation (`python3 bench/flow_bench.py`, macOS 
 | 1,000 | 8 to 12 ms | 139 to 175 ms |
 
 Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where diagrid's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes diagrid takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
+
+## Class and state diagrams
+
+```sh
+diagrid classes.mmd -o classes.svg    # classDiagram; also .png
+diagrid states.mmd -o states.svg      # stateDiagram / stateDiagram-v2; also .png
+```
+
+Both parsers are ports of Mermaid 13's own and build the same model on every case of its corpus (830 class, 445 state; `tests/conformance_class.rs`, `tests/conformance_state.rs`), with differential fuzzing against Mermaid finding no differences. Both use the layered layout.
+
+- **Class:** boxes with annotation, generics, attribute and method compartments, visibility, static and abstract members; every relation with Mermaid's markers (inheritance, composition, aggregation, association, dependency, realization, links, lollipop), labels and cardinalities; notes; nested namespaces; `direction`; `classDef`, `style`, `cssClass`, `:::`.
+- **State:** states with descriptions, `[*]` start and end, nested composite states with title bars, concurrent regions, fork/join, choice, notes, labelled transitions (into and out of composites too), styles.
+- **Not yet:** Excalidraw, draw.io and tldraw export (SVG and PNG only); `direction` inside a composite state (it follows the diagram's); links, callbacks and tooltips are not drawn for classes.
+
+Cold process, SVG, generated diagrams, against Mermaid 13 in Node (`bench/class_bench.py`, `bench/state_bench.py`):
+
+| size | class: diagrid / Mermaid | state: diagrid / Mermaid |
+|---|---|---|
+| 20 | 3 / 91 ms | 2 / 79 ms |
+| 100 | 4 / 121 ms | 3 / 84 ms |
+| 500 | 17 / 202 ms | 6 / 119 ms |
+| 2,000 | about 50 / 384 ms | about 25 / 180 ms |
+
+The 2,000 rows are after a layout speed-up measured in process (state: about 22 ms against Mermaid's 32 ms warm; class: about 48 ms, of which 25 ms is layout); the smaller rows are from before it.
 
 ## Limits
 
