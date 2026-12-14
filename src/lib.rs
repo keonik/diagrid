@@ -3,6 +3,7 @@
 
 pub mod check;
 pub mod dmmf;
+pub mod drawio;
 pub mod er;
 pub mod excalidraw;
 pub mod generator;

@@ -5,7 +5,7 @@ A small, fast diagram engine in a single 3 MB binary. No Node, no Puppeteer, no 
 ![shop schema, default theme](docs/images/shop-default.png)
 
 ```sh
-diagrid schema.mmd -o ERD.svg          # also .png and .excalidraw
+diagrid schema.mmd -o ERD.svg          # also .png, .excalidraw and .drawio
 ```
 
 It exists because the usual path to a rendered Mermaid diagram is a headless browser: about 450 MB of packages plus about 600 MB of Chromium, 0.7 to 2.3 s per diagram and 650 MB to 1 GB of memory. This does the same job in 4 to 135 ms and 3 to 5 MB for SVG.
@@ -21,7 +21,7 @@ cargo install --git https://github.com/keonik/diagrid
 ## Use
 
 ```sh
-diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw> [options]
+diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio> [options]
 ```
 
 | option | |
@@ -40,7 +40,7 @@ diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw> [options]
 ```prisma
 generator diagrid {
   provider = "/path/to/diagrid"
-  output   = "../docs/ERD.svg"   // .svg, .png or .excalidraw
+  output   = "../docs/ERD.svg"   // .svg, .png, .excalidraw or .drawio
   theme    = "dark"
 }
 ```
@@ -50,6 +50,17 @@ Config names follow [prisma-erd-generator](https://github.com/keonik/prisma-erd-
 ### Layout as data
 
 Every SVG carries its own layout: `data-*` attributes on each table and relation, and a JSON block in `<metadata id="erd-layout">`. Edit the x/y of a table and feed it back with `--layout`; only positions are read, so a person, a script or a model can adjust a diagram and the routes are recomputed. `--check` tells you whether an edit made things worse. The same works through Excalidraw: write `ERD.excalidraw`, drag tables around, then `--layout ERD.excalidraw`.
+
+**Opening it in other tools.** Pick the format by the extension of `-o`:
+
+| format | opens in | notes |
+|---|---|---|
+| `.svg` | browsers, Figma, Inkscape, Illustrator, Canva, Miro and most others | text stays text; carries its own layout |
+| `.png` | anywhere | 2x by default (`--scale`) |
+| `.excalidraw` | [Excalidraw](https://excalidraw.com) | tables are groups and relations are arrows bound to them, so dragging a table drags its lines; round-trips with `--layout` |
+| `.drawio` | [draw.io / diagrams.net](https://app.diagrams.net), Confluence, VS Code, and tools that import its files | each table is one container with a cell per row and column; relations use draw.io's own ER arrow heads. Export only, no `--layout` round trip yet |
+
+The `.drawio` output was checked by rendering it with draw.io's own viewer, and every file in the test corpus is checked for unique ids and resolved references. It has not been opened in the draw.io desktop app, Confluence or Lucidchart.
 
 ### Not just tables
 

@@ -87,6 +87,8 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
     }
     if job.output.ends_with(".excalidraw") {
         std::fs::write(&job.output, crate::excalidraw::write(&scene, &metrics)).map_err(|e| format!("{}: {e}", job.output))?;
+    } else if job.output.ends_with(".drawio") {
+        std::fs::write(&job.output, crate::drawio::write(&scene)).map_err(|e| format!("{}: {e}", job.output))?;
     } else if job.output.ends_with(".png") {
         let mut opt = resvg::usvg::Options::default();
         opt.font_family = "Arimo".to_string();
