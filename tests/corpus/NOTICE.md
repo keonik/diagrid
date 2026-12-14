@@ -38,3 +38,5 @@ development diagrams and the examples in its documentation, each next to the mod
 (`packages/diagram-class`, with the shared `packages/shared/src/parser` and
 `packages/core/src/preprocess` pieces) and `scripts/mermaid_oracle_class.mjs` runs Mermaid to
 produce the expected side. The licence above applies.
+
+`state.json` holds the same kind of material for state diagrams: the cases of `packages/conformance/corpus/state-cases.json` and `state-v12-specs.json`, the e2e fixtures and development diagrams that Mermaid detects as state diagrams, the examples in its documentation and its state error corpus, each next to the model that Mermaid 13's parser builds for it (`scripts/mermaid_oracle_state.mjs`). `src/state/` is a port of `packages/diagram-state` (with the shared `packages/shared/src/parser`, `packages/core/src/preprocess` and `packages/core/src/parser-kit`), under the same licence as above.

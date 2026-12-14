@@ -60,6 +60,17 @@ fn main() {
                     }
                 };
             }
+            Ok(diagrid::flow::Kind::State) => {
+                let theme = job.theme.clone().unwrap_or_else(|| "default".into());
+                let r = diagrid::state::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
+                return match run::run_svg("state", r, &job) {
+                    Ok(done) => eprintln!("{}", done.summary),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(1);
+                    }
+                };
+            }
             Ok(diagrid::flow::Kind::Er) => {}
             Err(e) => {
                 eprintln!("{e}");

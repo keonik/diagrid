@@ -12,6 +12,7 @@ pub enum Kind {
     Er,
     Flowchart,
     Class,
+    State,
 }
 
 /// What the diagram is, from its header line (after front matter, blank lines, comments and
@@ -38,7 +39,9 @@ pub fn detect(src: &str) -> Result<Kind, String> {
         "erdiagram" => Ok(Kind::Er),
         "graph" | "flowchart" | "flowchart-elk" | "swimlane-beta" => Ok(Kind::Flowchart),
         "classdiagram" | "classdiagram-v2" => Ok(Kind::Class),
-        other => Err(format!("`{other}` diagrams are not supported yet (erDiagram, flowchart and classDiagram are)")),
+        // Mermaid's detector for state diagrams is case-sensitive
+        "statediagram" | "statediagram-v2" if first.starts_with("stateDiagram") => Ok(Kind::State),
+        other => Err(format!("`{other}` diagrams are not supported yet (erDiagram, flowchart, classDiagram and stateDiagram are)")),
     }
 }
 
@@ -336,6 +339,7 @@ mod tests {
         assert!(detect("sequenceDiagram\n A->>B: hi").unwrap_err().contains("sequencediagram"));
         assert!(detect("  \n").is_err());
         assert_eq!(detect("classDiagram-v2\n A <|-- B").unwrap(), Kind::Class);
+        assert_eq!(detect("stateDiagram-v2\n [*] --> A").unwrap(), Kind::State);
     }
 
     #[test]
