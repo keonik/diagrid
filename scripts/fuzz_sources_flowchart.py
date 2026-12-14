@@ -11,7 +11,7 @@ pool = list('{}[]():;,"\'#%-.|o~?`*<>=/\\ \n\t1x@&v') + [
     '[/x/]', '[\\x\\]', '[/x\\]', '(-x-)', '([x])', '[[x]]', '[(x)]', '(((x)))', '>x]', '[|a:b|x]', '@{ shape: rect }', '@{', '}', '@{ label: "a\nb" }',
     'subgraph X', 'subgraph', 'end', 'direction LR', 'direction', 'style A fill:#f00;', 'style A fill:#f00, stroke:#000', 'classDef c fill:#fff', 'class A c',
     'click A "u" "t"', 'click A call f()', 'click A href "u" _blank', 'linkStyle 0 stroke:red', 'linkStyle default interpolate basis', ':::k', 'e1@', 'e1@-->',
-    ' & ', 'accTitle: t', 'accDescr {x}', 'accDescr: y', '%% c', '%%{init: {"flowchart":{"inheritDir":true}}}%%', '#amp;', '#35;', '#foo;', '"x y"', '"`md`"',
+    ' & ', 'accTitle: t', 'accDescr {x}', 'accDescr: y', '%% c', '%%{init: {"flowchart":{"inheritDir":true}}}%%', "%%{init: {'flowchart': {'inheritDir': 1}}}%%", '%%{initialize: {"flowchart":{"inheritDir":false}}}%%', '%%{ init : { "flowchart" : { "inheritDir" : "x" } } }%%', '%%{init: {"flowchart":{"inheritDir":tru}}}%%', '%%{wrap}%%', '---\nconfig:\n  flowchart:\n    inheritDir: true\n---\n', '---\ntitle: T\n---\n', '---\ntitle: [\n---\n', '#amp;', '#35;', '#foo;', '"x y"', '"`md`"',
     'A@{ icon: x, w: 3 }', 'flowchart-elk', 'swimlane-beta', 'graph', 'flowchart TD', '\r\n', '\r', 'é', '日本', ' ', ' ', '😀',
     '<b>x</b>', '<a href="x">', 'default', 'interpolate', 'x', 'o', 'v', 'LR', 'TD', 'BR', '^', '<br/>', '_blank', 'href', 'call', 'class', 'style',
 ]
@@ -40,5 +40,11 @@ for src in srcs:
                 s = s[:i]
             else:
                 s = s[:i] + random.choice(pool) + s[i + 1:]
+        # Mermaid reads shape data from the source in place, and a directive between the `@` and
+        # the `{` (which it removes) leaves it reading the directive: a quirk diagrid does not copy
+        # (and Mermaid's scan for comment lines is order dependent where a directive follows one
+        # or two `%` at the start of a line below a blank line: `%%%{` and `%%%%{`)
+        if '@%%{' in s or '%%%{' in s:
+            continue
         out.append(s)
 json.dump(out, sys.stdout)

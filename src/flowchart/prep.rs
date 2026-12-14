@@ -14,6 +14,8 @@ pub(crate) struct Prepared {
     pub title: Option<String>,
     /// `flowchart.inheritDir` from the front matter's `config` or an `init` directive
     pub inherit_dir: bool,
+    /// the diagram starts with `swimlane-beta`
+    pub swimlane: bool,
 }
 
 fn char_at(s: &str, i: usize) -> Option<char> {
@@ -237,9 +239,31 @@ fn tag_quotes(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// `%%{name … }%%` directives. One needs a word after the `%%{`, and ends at the first `}%%`
-/// after it; with none, it takes the word after its name, or else the text up to a line or
-/// paragraph separator (U+2028, U+2029) or the end.
+/// The end of the directive that starts at `at` (`%%{`): one needs a word after the `%%{`, and
+/// ends at the first `}%%` after it; with none, it takes the word after its name, or else the
+/// text up to a line or paragraph separator (U+2028, U+2029) or the end. None without a name.
+fn directive_end(text: &str, at: usize) -> Option<usize> {
+    let name_start = spaces(text, at + 3);
+    let name_end = word_end(text, name_start);
+    if name_end == name_start {
+        return None;
+    }
+    let mut a = spaces(text, name_end);
+    if text.as_bytes().get(a) == Some(&b':') {
+        a = spaces(text, a + 1);
+    }
+    Some(match text[at + 3..].find("}%%") {
+        Some(c) => at + 3 + c + 3,
+        None => {
+            let mut b = word_end(text, a);
+            if b == a {
+                b = text[b..].find(['\u{2028}', '\u{2029}']).map_or(text.len(), |x| b + x);
+            }
+            spaces(text, b)
+        }
+    })
+}
+
 fn remove_directives(text: &str) -> Cow<'_, str> {
     if !text.contains("%%{") {
         return Cow::Borrowed(text);
@@ -249,31 +273,40 @@ fn remove_directives(text: &str) -> Cow<'_, str> {
     while let Some(p) = text[i..].find("%%{") {
         let at = i + p;
         out.push_str(&text[i..at]);
-        let name_start = spaces(text, at + 3);
-        let name_end = word_end(text, name_start);
-        if name_end == name_start {
-            out.push_str("%%{");
-            i = at + 3;
-            continue;
-        }
-        let mut a = spaces(text, name_end);
-        if text.as_bytes().get(a) == Some(&b':') {
-            a = spaces(text, a + 1);
-        }
-        let end = match text[at + 3..].find("}%%") {
-            Some(c) => at + 3 + c + 3,
+        match directive_end(text, at) {
             None => {
-                let mut b = word_end(text, a);
-                if b == a {
-                    b = text[b..].find(['\u{2028}', '\u{2029}']).map_or(text.len(), |x| b + x);
-                }
-                spaces(text, b)
+                out.push_str("%%{");
+                i = at + 3;
             }
-        };
-        i = end;
+            Some(end) => i = end,
+        }
     }
     out.push_str(&text[i.min(text.len())..]);
     Cow::Owned(out)
+}
+
+/// Whether Mermaid's detector sees `swimlane-beta` where the diagram starts in `src`: after the
+/// front matter, blanks, `%%` comment lines and directives (the text as written, so a directive
+/// inside the word hides it).
+fn swimlane_start(src: &str, body_start: usize) -> bool {
+    let mut i = body_start;
+    loop {
+        i = spaces(src, i);
+        if !src[i..].starts_with("%%") {
+            break;
+        }
+        if src[i..].starts_with("%%{") {
+            if let Some(end) = directive_end(src, i) {
+                i = end;
+                continue;
+            }
+        }
+        match src[i..].find('\n') {
+            Some(p) => i += p,
+            None => return false,
+        }
+    }
+    src[i..].starts_with("swimlane-beta") && !src.as_bytes().get(i + 13).copied().is_some_and(is_word_b)
 }
 
 /// `^\s*%%(?!{)[^\n]+\n?` on every line, removed
@@ -439,7 +472,7 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
     s.push_str(&text[lead..]);
     s.push('\n');
     let inherit_dir = src.contains("inheritDir") && inherit_dir(src, body_start, fence_start, fm.as_ref());
-    Ok(Prepared { text: collapse_braces(s), title, inherit_dir })
+    Ok(Prepared { text: collapse_braces(s), title, inherit_dir, swimlane: swimlane_start(src, body_start) })
 }
 
 fn truthy_inherit(config: &serde_json::Value) -> Option<bool> {
@@ -469,7 +502,7 @@ fn inherit_dir(src: &str, body_start: usize, fence_start: usize, fm: Option<&ser
             if close <= a {
                 continue;
             }
-            if let Ok(v) = yaml::parse(region[a..close].trim_matches(is_js_space), "") {
+            if let Some(v) = super::json::read(region[a..close].trim_matches(is_js_space)) {
                 if let Some(b) = truthy_inherit(&v) {
                     on = b;
                 }

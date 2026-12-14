@@ -39,7 +39,15 @@
 //!   only `flowchart.inheritDir` is applied (the others do not change the model). The front
 //!   matter's YAML is validated, and its `title` is read.
 //! * Links and callbacks carry no source `range`.
+//! * The body of an embedded `mermaid id { … }` block is another diagram's text: it is found (and
+//!   returned in [`Document::embeds`]) but not parsed, where Mermaid parses it with that
+//!   diagram's own parser, so a block with a broken body is accepted here.
+//! * Two quirks of Mermaid's own position mapping are not copied: a `%%{…}%%` directive between
+//!   the `@` and the `{` of shape data makes Mermaid read the directive as YAML (it rejects the
+//!   text), and its scan for `%%` comment lines is order dependent where `%%%{…}%%` or
+//!   `%%%%{…}%%` starts a line below a blank line.
 
+mod json;
 mod lex;
 mod model;
 mod parse;
@@ -70,7 +78,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
     builder.reserve(toks.len());
     let mut parser = parse::Parser::new(&prepared.text, &toks, builder, limits.max_depth);
     let keyword = parser.header()?;
-    let swimlane = keyword == "swimlane-beta";
+    let swimlane = keyword == "swimlane-beta" && prepared.swimlane;
     parser.document()?;
     Ok(parser.b.into_document(prepared.title, swimlane))
 }
