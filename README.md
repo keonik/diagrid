@@ -120,9 +120,9 @@ Cold process, SVG, generated diagrams, against Mermaid 13 in Node (`bench/class_
 | 20 | 3 / 91 ms | 2 / 79 ms |
 | 100 | 4 / 121 ms | 3 / 84 ms |
 | 500 | 17 / 202 ms | 6 / 119 ms |
-| 2,000 | about 50 / 384 ms | about 25 / 180 ms |
+| 2,000 | 53 / 384 ms | 19 / 180 ms |
 
-The 2,000 rows are after a layout speed-up measured in process (state: about 22 ms against Mermaid's 32 ms warm; class: about 48 ms, of which 25 ms is layout); the smaller rows are from before it.
+The 2,000 rows were measured after a layout speed-up, the smaller rows before it. In process and warm, Mermaid 13 takes about 32 ms for the 2,000-state machine; diagrid takes about 19 ms including process start.
 
 ## Limits
 
