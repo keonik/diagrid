@@ -46,7 +46,7 @@ mod parse;
 mod prep;
 mod yaml;
 
-pub use model::{Callback, Class, Document, Edge, LabelType, Limits, Link, Pin, Subgraph, Vertex, shape_names};
+pub use model::{Callback, Class, Document, Edge, Embed, LabelType, Limits, Link, Pin, Subgraph, Vertex, shape_names};
 
 /// Parse a Mermaid `flowchart` / `graph` (also `flowchart-elk` and `swimlane-beta`), with
 /// Mermaid's default [`Limits`] (50,000 characters, 5,000 edges, 10,000 nodes, 100 levels of
@@ -66,7 +66,8 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
     }
     let prepared = prep::prepare(src)?;
     let toks = lex::lex(&prepared.text)?;
-    let builder = model::Builder::new(*limits, prepared.inherit_dir);
+    let mut builder = model::Builder::new(*limits, prepared.inherit_dir);
+    builder.reserve(toks.len());
     let mut parser = parse::Parser::new(&prepared.text, &toks, builder, limits.max_depth);
     let keyword = parser.header()?;
     let swimlane = keyword == "swimlane-beta";
@@ -115,6 +116,17 @@ mod tests {
         assert!(parse("flowchart TD\n  subgraph x\n  A").is_err());
         assert!(parse("flowchart TD\n  A --> B\n  linkStyle 3 stroke:red").is_err());
         assert!(parse("flowchart TD\n  A@{ shape: blob }").is_err());
+    }
+
+    #[test]
+    fn embedded_blocks() {
+        let d = parse("flowchart LR\n  user --> blk\n  mermaid blk[\"Checkout\"] {\n    sequenceDiagram\n      A->>B: pay\n  }\n").unwrap();
+        assert_eq!(d.embeds.len(), 1);
+        assert_eq!(d.embeds[0].id, "blk");
+        assert_eq!(d.embeds[0].title.as_deref(), Some("Checkout"));
+        assert!(d.embeds[0].body.contains("sequenceDiagram"));
+        let v = d.vertices.iter().find(|v| v.id == "blk").unwrap();
+        assert_eq!((v.r#type, v.text.as_str()), (Some("embed"), "Checkout"));
     }
 
     #[test]

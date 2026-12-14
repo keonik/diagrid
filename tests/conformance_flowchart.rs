@@ -68,3 +68,20 @@ fn trunc(v: &Value) -> String {
     let s = v.to_string();
     if s.len() > 700 { format!("{}…", &s[..s.char_indices().nth(700).map_or(s.len(), |(i, _)| i)]) } else { s }
 }
+
+/// The parser never panics, whatever the text: every corpus source cut short at many places.
+#[test]
+fn never_panics_on_truncated_text() {
+    let mut n = 0;
+    for case in load() {
+        let src = case["source"].as_str().unwrap();
+        let bounds: Vec<usize> = src.char_indices().map(|(i, _)| i).collect();
+        let step = (bounds.len() / 120).max(1);
+        for &at in bounds.iter().step_by(step) {
+            let _ = flowchart::parse(&src[..at]);
+            let _ = flowchart::parse(&src[at..]);
+            n += 2;
+        }
+    }
+    eprintln!("{n} truncations parsed");
+}

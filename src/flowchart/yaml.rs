@@ -320,10 +320,33 @@ fn plain_number(s: &str) -> Option<f64> {
     None
 }
 
-/// a JS number as JSON would print it
+/// While a YAML value is being used, a non-finite number (`.inf`, `.nan`) is a string that starts
+/// with this character: `serde_json` has no such numbers, and JSON.stringify prints them as null.
+const NONFINITE: char = '\u{1}';
+
+pub(crate) fn nonfinite(v: &Value) -> Option<f64> {
+    match v.as_str()?.strip_prefix(NONFINITE)? {
+        "inf" => Some(f64::INFINITY),
+        "-inf" => Some(f64::NEG_INFINITY),
+        "nan" => Some(f64::NAN),
+        _ => None,
+    }
+}
+
+/// `value` as JSON prints it: non-finite numbers are null
+pub(crate) fn sanitize(v: Value) -> Value {
+    match v {
+        Value::String(ref s) if s.starts_with(NONFINITE) && nonfinite(&v).is_some() => Value::Null,
+        Value::Array(a) => Value::Array(a.into_iter().map(sanitize).collect()),
+        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, sanitize(v))).collect()),
+        other => other,
+    }
+}
+
+/// a JS number as a YAML value
 pub(crate) fn number_value(f: f64) -> Value {
     if !f.is_finite() {
-        return Value::Null;
+        return Value::String(format!("{NONFINITE}{}", if f.is_nan() { "nan" } else if f > 0.0 { "inf" } else { "-inf" }));
     }
     if f == f.trunc() && f.abs() < 9.0e18 {
         return Value::Number(Number::from(f as i64));
@@ -986,6 +1009,9 @@ fn is_block_header(s: &[char]) -> bool {
 }
 
 fn key_name(v: &Value) -> String {
+    if nonfinite(v).is_some() {
+        return js_string(v);
+    }
     match v {
         Value::String(s) => s.clone(),
         Value::Null => "null".into(),
@@ -1008,6 +1034,9 @@ pub(crate) fn parse(text: &str, indent: &str) -> R<Value> {
 
 /// JavaScript truthiness of a YAML value
 pub(crate) fn js_truthy(v: &Value) -> bool {
+    if let Some(f) = nonfinite(v) {
+        return !f.is_nan();
+    }
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -1019,6 +1048,9 @@ pub(crate) fn js_truthy(v: &Value) -> bool {
 
 /// JavaScript `String(value)` of a YAML value
 pub(crate) fn js_string(v: &Value) -> String {
+    if let Some(f) = nonfinite(v) {
+        return if f.is_nan() { "NaN".into() } else if f > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+    }
     match v {
         Value::Null => "null".into(),
         Value::Bool(b) => b.to_string(),
@@ -1031,6 +1063,9 @@ pub(crate) fn js_string(v: &Value) -> String {
 
 /// JavaScript `Number(value)`; NaN is None
 pub(crate) fn js_number(v: &Value) -> Option<f64> {
+    if let Some(f) = nonfinite(v) {
+        return Some(f);
+    }
     match v {
         Value::Null => Some(0.0),
         Value::Bool(b) => Some(*b as u8 as f64),

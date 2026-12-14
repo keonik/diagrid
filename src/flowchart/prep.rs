@@ -24,10 +24,6 @@ fn is_word_b(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn is_line_end(c: char) -> bool {
-    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
-}
-
 /// end of the JS whitespace run starting at `i`
 fn spaces(s: &str, mut i: usize) -> usize {
     let b = s.as_bytes();

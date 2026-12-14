@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 use super::lex::{K, Tok};
-use super::model::{Builder, DocItem, Label, LabelType, LinkInfo, Parts};
+use super::model::{Builder, DocItem, Label, LabelType, LinkInfo, Mention, Parts};
 use super::yaml::{self, YamlMap};
 
 type R<T> = Result<T, String>;
@@ -120,11 +120,15 @@ pub(crate) struct Parser<'a> {
     list: Vec<DocItem>,
     collect: bool,
     max_depth: usize,
+    /// whether the text has a `#`, so a token may hold an entity
+    has_hash: bool,
+    /// the nodes of the statement being read, reused
+    bufs: [Vec<Mention<'a>>; 2],
 }
 
 impl<'a> Parser<'a> {
     pub fn new(text: &'a str, toks: &'a [Tok], b: Builder, max_depth: usize) -> Parser<'a> {
-        Parser { text, toks, i: 0, b, frames: Vec::new(), list: Vec::new(), collect: false, max_depth }
+        Parser { text, toks, i: 0, b, frames: Vec::new(), list: Vec::new(), collect: false, max_depth, has_hash: text.contains('#'), bufs: [Vec::new(), Vec::new()] }
     }
 
     #[inline]
@@ -145,7 +149,7 @@ impl<'a> Parser<'a> {
 
     /// a token's text as Mermaid's parser saw it
     fn raw(&self, j: usize) -> Cow<'a, str> {
-        cook(self.slice(j))
+        if self.has_hash { cook(self.slice(j)) } else { Cow::Borrowed(self.slice(j)) }
     }
 
     /// the concatenated text of the tokens `[from, to)`, as v12 joined the token texts
@@ -156,7 +160,7 @@ impl<'a> Parser<'a> {
         let contiguous = (from + 1..to).all(|j| self.toks[j].s == self.toks[j - 1].e);
         if contiguous {
             let whole = &self.text[self.toks[from].s as usize..self.toks[to - 1].e as usize];
-            if !whole.contains('#') {
+            if !self.has_hash || !whole.contains('#') {
                 return Cow::Borrowed(whole);
             }
         }
@@ -274,11 +278,11 @@ impl<'a> Parser<'a> {
     // ---- vertices and chains --------------------------------------------------------------
 
     /// a node mention: an id, an optional shape with its label
-    fn vertex(&mut self) -> R<Cow<'a, str>> {
+    fn vertex(&mut self) -> R<Mention<'a>> {
         let name = self.id_string()?;
         let parts = self.shape()?;
-        self.b.add_vertex(&name, parts)?;
-        Ok(name)
+        let vi = self.b.add_vertex(&name, parts)?;
+        Ok(Mention { name, vi })
     }
 
     fn shape(&mut self) -> R<Parts<'a>> {
@@ -344,20 +348,20 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn styled_vertex(&mut self) -> R<Cow<'a, str>> {
-        let name = self.vertex()?;
+    fn styled_vertex(&mut self) -> R<Mention<'a>> {
+        let m = self.vertex()?;
         if self.k() == K::StyleSeparator {
             self.i += 1;
             let cls = self.id_string()?;
-            self.b.set_class(&name, &cls);
+            self.b.set_class(&m.name, &cls);
         }
-        Ok(name)
+        Ok(m)
     }
 
-    /// `A`, `A@{…}`, `A & B & …`: the names of the nodes
-    fn node(&mut self) -> R<Vec<Cow<'a, str>>> {
-        let mut last = self.styled_vertex()?;
-        let mut nodes = vec![last.clone()];
+    /// `A`, `A@{…}`, `A & B & …`: the nodes, pushed to `out`
+    fn node(&mut self, out: &mut Vec<Mention<'a>>) -> R<()> {
+        let first = self.styled_vertex()?;
+        out.push(first);
         loop {
             if self.k() == K::Space && self.kind(self.i + 1) == K::ShapeData {
                 self.i += 1;
@@ -365,14 +369,12 @@ impl<'a> Parser<'a> {
             let data = if self.k() == K::ShapeData { Some(self.shape_data()?) } else { None };
             let next = if self.k() == K::Space && self.ampersand()? { Some(self.styled_vertex()?) } else { None };
             if let Some(d) = data {
-                self.b.add_vertex(&last, Parts { data: d, ..Parts::default() })?;
+                let last = out.len() - 1;
+                self.b.add_vertex(&out[last].name, Parts { data: d, ..Parts::default() })?;
             }
             match next {
-                None => return Ok(nodes),
-                Some(n) => {
-                    nodes.push(n.clone());
-                    last = n;
-                }
+                None => return Ok(()),
+                Some(n) => out.push(n),
             }
         }
     }
@@ -406,7 +408,8 @@ impl<'a> Parser<'a> {
         let mut in_string = false;
         loop {
             while self.k() == K::ShapeData {
-                let piece = self.slice(self.i);
+                let raw = self.raw(self.i);
+                let piece: &str = &raw;
                 if piece == "\"" {
                     in_string = !in_string;
                     built.push('"');
@@ -487,31 +490,30 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// nodes joined by links; what Mermaid's grammar collects into an enclosing block
+    /// nodes joined by links; with `collect`, what Mermaid's grammar collects into an enclosing
+    /// block (else nothing)
     fn vertex_statement(&mut self, collect: bool) -> R<Vec<String>> {
-        let first = self.node()?;
-        let mut names = first.clone();
+        let [mut cur, mut next] = std::mem::take(&mut self.bufs);
+        cur.clear();
+        self.node(&mut cur)?;
+        let names = |v: &[Mention<'a>]| -> Vec<String> { v.iter().map(|m| m.name.to_string()).collect() };
+        let first = if collect { names(&cur) } else { Vec::new() };
+        // v12 collected `$3.concat($1)` per link, newest first: kept as parts, joined once
         let mut later: Vec<Vec<String>> = Vec::new();
         loop {
             let t = self.k();
             if t != K::Link && t != K::StartLink && t != K::LinkId {
-                return Ok(if later.is_empty() {
-                    first.iter().map(|c| c.to_string()).collect()
-                } else {
-                    later.iter().rev().flatten().cloned().chain(first.iter().map(|c| c.to_string())).collect()
-                });
+                self.bufs = [cur, next];
+                return Ok(if later.is_empty() { first } else { later.into_iter().rev().flatten().chain(first).collect() });
             }
             let info = self.link()?;
-            let next = self.node()?;
-            {
-                let starts: Vec<&str> = names.iter().map(|c| &**c).collect();
-                let ends: Vec<&str> = next.iter().map(|c| &**c).collect();
-                self.b.add_link(&starts, &ends, &info)?;
-            }
+            next.clear();
+            self.node(&mut next)?;
+            self.b.add_link(&cur, &next, &info)?;
             if collect {
-                later.push(next.iter().map(|c| c.to_string()).collect());
+                later.push(names(&next));
             }
-            names = next;
+            std::mem::swap(&mut cur, &mut next);
         }
     }
 
@@ -703,7 +705,7 @@ impl<'a> Parser<'a> {
             _ if is_id(t) => {
                 let names = self.vertex_statement(self.collect)?;
                 self.separator()?;
-                Ok(Some(DocItem::Many(names)))
+                Ok(if self.collect { Some(DocItem::Many(names)) } else { None })
             }
             _ => self.fail("a statement such as `style`, `classDef`, `class`, `click` or `subgraph`"),
         }
@@ -715,6 +717,7 @@ impl<'a> Parser<'a> {
         self.expect(K::Space, "a space")?;
         let name = self.id_string()?;
         let mut title: Option<Label> = None;
+        let had_title = self.k() == K::SQS;
         if self.k() == K::SQS {
             self.i += 1;
             title = Some(self.text()?);
@@ -724,14 +727,18 @@ impl<'a> Parser<'a> {
             self.i += 1;
         }
         self.expect(K::EmbedOpen, "`{` at the end of the line")?;
-        self.expect(K::EmbedBody, "a block body")?;
+        let body = self.expect(K::EmbedBody, "a block body")?;
         if self.k() != K::EmbedEnd {
             return Err(format!("Unclosed block: the `mermaid {name}` block has no closing `}}`."));
         }
         self.i += 1;
         let label = title.unwrap_or(Label { text: Cow::Borrowed(""), ty: LabelType::Text });
-        self.b.add_vertex(&name, Parts { label: Some(label), typ: Some("embed"), ..Parts::default() })?;
-        self.b.add_embed(&name)?;
+        let vi = self.b.add_vertex(&name, Parts { label: Some(label), typ: Some("embed"), ..Parts::default() })?;
+        let title_text = match (had_title, vi) {
+            (true, Some(vi)) => Some(self.b.vertices[vi].text.clone()).filter(|t| !t.is_empty()),
+            _ => None,
+        };
+        self.b.add_embed(&name, title_text, self.slice(body))?;
         self.separator()?;
         Ok(Some(DocItem::Many(vec![name.into_owned()])))
     }

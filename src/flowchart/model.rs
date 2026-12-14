@@ -188,6 +188,20 @@ pub struct Callback {
     pub args: Option<String>,
 }
 
+/// An embedded diagram block, `mermaid id["Title"] { … }` (a vertex of type `embed` in
+/// [`Document::vertices`] stands for it). The body is another diagram's text; it is not parsed.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Embed {
+    /// the block's id, which is also its vertex's id
+    pub id: String,
+    /// the title in `["…"]`, if any
+    pub title: Option<String>,
+    /// the lines between the opener and its closing `}`, as written (comment lines removed)
+    pub body: String,
+    /// `id@{ view: collapsed }`: drawn without its diagram
+    pub folded: bool,
+}
+
 /// A parsed flowchart: what Mermaid 13's parser builds, field for field (serialized as JSON it is
 /// the same object Mermaid's `prepare()` returns, minus AST ids, warnings and source ranges).
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -221,6 +235,9 @@ pub struct Document {
     pub swimlane: bool,
     pub acc_title: String,
     pub acc_descr: String,
+    /// embedded `mermaid id { … }` blocks, in source order (not part of the serialized model)
+    #[serde(skip)]
+    pub embeds: Vec<Embed>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -352,10 +369,92 @@ impl Hasher for Fx {
 
 type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
+/// vertex ids to their index, without keeping the ids a second time (open addressing; a slot is
+/// the index plus one, 0 is empty)
+struct IdMap {
+    slots: Vec<u32>,
+    mask: usize,
+}
+
+impl IdMap {
+    fn new() -> IdMap {
+        IdMap { slots: vec![0; 64], mask: 63 }
+    }
+
+    #[inline]
+    fn hash(s: &str) -> u64 {
+        let mut h = Fx::default();
+        h.write(s.as_bytes());
+        h.write_u8(0xff);
+        h.finish()
+    }
+
+    #[inline]
+    fn start(&self, h: u64) -> usize {
+        ((h >> 32) as usize) & self.mask
+    }
+
+    #[inline]
+    fn get(&self, vertices: &[Vertex], id: &str, h: u64) -> Option<usize> {
+        let mut i = self.start(h);
+        loop {
+            let s = self.slots[i];
+            if s == 0 {
+                return None;
+            }
+            if vertices[(s - 1) as usize].id == id {
+                return Some((s - 1) as usize);
+            }
+            i = (i + 1) & self.mask;
+        }
+    }
+
+    /// `vertices[vi]` was just pushed
+    fn insert(&mut self, vertices: &[Vertex], vi: usize, h: u64) {
+        if (vi + 1) * 2 > self.slots.len() {
+            let size = self.slots.len() * 2;
+            self.slots = vec![0; size];
+            self.mask = size - 1;
+            for (k, v) in vertices.iter().enumerate().take(vi) {
+                self.place(k, IdMap::hash(&v.id));
+            }
+        }
+        self.place(vi, h);
+    }
+
+    fn place(&mut self, vi: usize, h: u64) {
+        let mut i = self.start(h);
+        while self.slots[i] != 0 {
+            i = (i + 1) & self.mask;
+        }
+        self.slots[i] = vi as u32 + 1;
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // the builder
 
 type R<T> = Result<T, String>;
+
+fn push_u32(s: &mut String, mut n: u32) {
+    let mut buf = [0u8; 10];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    s.push_str(std::str::from_utf8(&buf[i..]).unwrap());
+}
+
+/// A node mention: its name, and its vertex when the mention made or found one.
+pub(crate) struct Mention<'a> {
+    pub name: Cow<'a, str>,
+    pub vi: Option<usize>,
+}
 
 /// A label as the parser read it.
 pub(crate) struct Label<'a> {
@@ -392,12 +491,13 @@ pub(crate) struct LinkInfo {
 pub(crate) struct Builder {
     pub direction: String,
     pub vertices: Vec<Vertex>,
-    vindex: FxMap<String, usize>,
+    vmap: IdMap,
     pub edges: Vec<Edge>,
     edge_by_id: FxMap<String, usize>,
     indexed: usize,
     user_ids: bool,
-    pair_count: FxMap<String, u32>,
+    pair_count: FxMap<(u32, u32), u32>,
+    other_keys: FxMap<String, u32>,
     classes: Vec<Class>,
     class_index: FxMap<String, usize>,
     tooltips: Vec<(String, String)>,
@@ -413,8 +513,9 @@ pub(crate) struct Builder {
     members: FxMap<String, String>,
     sub_count: usize,
     fold_ids: HashSet<String>,
-    block_ids: Vec<String>,
-    shaped: HashSet<String>,
+    embeds: Vec<Embed>,
+    /// per vertex: given a shape or label by a mention other than an embedded block's
+    shaped: Vec<bool>,
     limits: Limits,
     inherit_dir: bool,
 }
@@ -435,21 +536,43 @@ fn unquote(text: &str) -> &str {
     if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') { &text[1..text.len() - 1] } else { text }
 }
 
-fn trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
+/// JavaScript `trim()`
+pub(crate) fn trim(s: &str) -> &str {
+    let b = s.as_bytes();
+    let (mut a, mut e) = (0, b.len());
+    // blanks of ASCII, then the rest of `\s` the slow way
+    while a < e && (b[a] == b' ' || (9..=13).contains(&b[a])) {
+        a += 1;
+    }
+    while e > a && (b[e - 1] == b' ' || (9..=13).contains(&b[e - 1])) {
+        e -= 1;
+    }
+    let t = &s[a..e];
+    if t.is_ascii() || (!t.starts_with(|c: char| c as u32 >= 0x80) && !t.ends_with(|c: char| c as u32 >= 0x80)) {
+        return t;
+    }
+    t.trim_matches(is_js_space)
 }
 
 impl Builder {
+    /// make room for the vertices and edges `tokens` tokens are likely to hold
+    pub fn reserve(&mut self, tokens: usize) {
+        self.vertices.reserve(tokens / 8);
+        self.shaped.reserve(tokens / 8);
+        self.edges.reserve(tokens / 10);
+    }
+
     pub fn new(limits: Limits, inherit_dir: bool) -> Builder {
         Builder {
             direction: "TB".into(),
             vertices: Vec::new(),
-            vindex: FxMap::default(),
+            vmap: IdMap::new(),
             edges: Vec::new(),
             edge_by_id: FxMap::default(),
             indexed: 0,
             user_ids: false,
             pair_count: FxMap::default(),
+            other_keys: FxMap::default(),
             classes: Vec::new(),
             class_index: FxMap::default(),
             tooltips: Vec::new(),
@@ -465,23 +588,23 @@ impl Builder {
             members: FxMap::default(),
             sub_count: 0,
             fold_ids: HashSet::new(),
-            block_ids: Vec::new(),
-            shaped: HashSet::new(),
+            embeds: Vec::new(),
+            shaped: Vec::new(),
             limits,
             inherit_dir,
         }
     }
 
-    pub fn has_vertex(&self, id: &str) -> bool {
-        self.vindex.contains_key(id)
-    }
-
     // ---- vertices -------------------------------------------------------------------------
 
+    fn vertex_index(&self, id: &str) -> Option<usize> {
+        self.vmap.get(&self.vertices, id, IdMap::hash(id))
+    }
+
     /// v12 `addVertex`: create the vertex `id` if it is new, then apply `parts` to it.
-    pub fn add_vertex(&mut self, id: &str, parts: Parts) -> R<()> {
+    pub fn add_vertex(&mut self, id: &str, parts: Parts) -> R<Option<usize>> {
         if trim(id).is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let mut doc = parts.data;
         if let Some(d) = doc.as_mut() {
@@ -489,34 +612,43 @@ impl Builder {
                 d.remove(k);
             }
         }
-        if let (Some(&si), Some(d)) = (self.sg_index.get(id), doc.as_ref()) {
+        let in_subgraph = if doc.is_some() && !self.sg_index.is_empty() { self.sg_index.get(id) } else { None };
+        if let (Some(&si), Some(d)) = (in_subgraph, doc.as_ref()) {
             if !d.is_empty() {
                 let sg = &mut self.subgraphs[si];
                 let m = sg.metadata.get_or_insert_with(YamlMap::new);
                 for (k, v) in d {
-                    m.insert(k.clone(), v.clone());
+                    m.insert(k.clone(), yaml::sanitize(v.clone()));
                 }
             }
-            return Ok(());
+            return Ok(None);
         }
         if let Some(ei) = self.edge_named(id) {
             self.edge_target(ei, doc.as_ref());
-            return Ok(());
+            return Ok(None);
         }
         if doc.as_ref().and_then(|d| d.get("view")).is_some_and(|v| v == "collapsed") {
             self.fold_ids.insert(id.to_string());
         }
-        let vi = match self.vindex.get(id) {
-            Some(&vi) => vi,
+        let h = IdMap::hash(id);
+        let mut fresh = false;
+        let vi = match self.vmap.get(&self.vertices, id, h) {
+            Some(vi) => vi,
             None => {
+                fresh = true;
                 if self.vertices.len() >= self.limits.max_nodes {
                     return Err(format!("Node limit exceeded: the diagram has more than {} nodes.", self.limits.max_nodes));
                 }
                 let vi = self.vertices.len();
+                // a label goes straight in (v12's applyParts, below, would set the same)
+                let (text, label_type) = match &parts.label {
+                    Some(l) => (unquote(trim(&l.text)).to_string(), l.ty),
+                    None => (id.to_string(), LabelType::Text),
+                };
                 self.vertices.push(Vertex {
                     id: id.to_string(),
-                    text: id.to_string(),
-                    label_type: LabelType::Text,
+                    text,
+                    label_type,
                     r#type: None,
                     styles: Vec::new(),
                     classes: Vec::new(),
@@ -534,20 +666,21 @@ impl Builder {
                     asset_height: None,
                     folded: None,
                 });
-                self.vindex.insert(id.to_string(), vi);
+                self.shaped.push(false);
+                self.vmap.insert(&self.vertices, vi, h);
                 vi
             }
         };
         // v12's applyParts
-        if parts.label.is_some() || parts.typ.is_some() {
-            if parts.typ != Some("embed") && !self.shaped.contains(id) {
-                self.shaped.insert(id.to_string());
-            }
+        if (parts.label.is_some() || parts.typ.is_some()) && parts.typ != Some("embed") {
+            self.shaped[vi] = true;
         }
         let v = &mut self.vertices[vi];
         if let Some(label) = parts.label {
-            v.label_type = label.ty;
-            v.text = unquote(trim(&label.text)).to_string();
+            if !fresh {
+                v.label_type = label.ty;
+                v.text = unquote(trim(&label.text)).to_string();
+            }
         }
         if let Some(t) = parts.typ {
             v.r#type = Some(t);
@@ -558,15 +691,15 @@ impl Builder {
         if let Some((k, val)) = parts.props {
             v.props.insert(k, val);
         }
-        let Some(doc) = doc else { return Ok(()) };
+        let Some(doc) = doc else { return Ok(Some(vi)) };
         let m = v.metadata.get_or_insert_with(YamlMap::new);
         for (k, val) in &doc {
-            m.insert(k.clone(), val.clone());
+            m.insert(k.clone(), yaml::sanitize(val.clone()));
         }
         // the metadata `shape`
         if js_truthy(doc.get("shape").unwrap_or(&Value::Null)) {
             match doc.get("shape") {
-                Some(Value::String(shape)) => {
+                Some(Value::String(shape)) if yaml::nonfinite(&Value::String(shape.clone())).is_none() => {
                     if *shape != shape.to_lowercase() || shape.contains('_') {
                         return Err(format!("No such shape: {shape}. Shape names should be lowercase."));
                     }
@@ -624,7 +757,7 @@ impl Builder {
         if let (Some(x), Some(y)) = (integer(doc.get("x")), integer(doc.get("y"))) {
             v.pin = Some(Pin { x, y });
         }
-        Ok(())
+        Ok(Some(vi))
     }
 
     // ---- edges ----------------------------------------------------------------------------
@@ -668,30 +801,49 @@ impl Builder {
         }
     }
 
+    /// the key of an edge end for the count of edges between a pair: its vertex, else its name
+    fn end_key(&mut self, m: &Mention) -> u32 {
+        let vi = m.vi.or_else(|| self.vertex_index(&m.name));
+        match vi {
+            Some(vi) => vi as u32,
+            None => {
+                let next = 0x8000_0000 | self.other_keys.len() as u32;
+                *self.other_keys.entry(m.name.to_string()).or_insert(next)
+            }
+        }
+    }
+
     /// v12 `addLink`: every start to every end; the user id goes to the last-start/first-end pair
-    pub fn add_link(&mut self, starts: &[&str], ends: &[&str], info: &LinkInfo) -> R<()> {
+    pub fn add_link(&mut self, starts: &[Mention], ends: &[Mention], info: &LinkInfo) -> R<()> {
         let wanted = self.edges.len().saturating_add(starts.len().saturating_mul(ends.len()));
         if wanted > self.limits.max_edges {
             return Err(format!("Edge limit exceeded: the diagram asks for {wanted} edges, but the limit is {}.", self.limits.max_edges));
         }
-        let id = info.id.as_ref().map(|i| i.replacen('@', "", 1));
-        let last_start = starts.last().copied();
-        let first_end = ends.first().copied();
+        let id = info.id.as_ref().map(|i| i.replacen('@', "", 1)).filter(|i| !i.is_empty());
         self.edges.reserve(starts.len() * ends.len());
-        let mut key = String::new();
-        for &start in starts {
-            for &end in ends {
-                let own = if Some(start) == last_start && Some(end) == first_end { id.as_deref() } else { None };
-                key.clear();
-                key.push_str(start);
-                key.push('\0');
-                key.push_str(end);
-                let count = self.pair_count.get(&key).copied().unwrap_or(0);
+        let mut key_buf = [0u32; 8];
+        let key_vec: Vec<u32>;
+        let end_keys: &[u32] = if ends.len() <= key_buf.len() {
+            for (k, m) in key_buf.iter_mut().zip(ends) {
+                *k = self.end_key(m);
+            }
+            &key_buf[..ends.len()]
+        } else {
+            key_vec = ends.iter().map(|m| self.end_key(m)).collect();
+            &key_vec
+        };
+        let text = info.text.as_ref().map(|(t, ty)| (unquote(trim(t)).to_string(), *ty));
+        for start in starts {
+            let sk = self.end_key(start);
+            for (ei, end) in ends.iter().enumerate() {
+                let own = if start.name == starts[starts.len() - 1].name && end.name == ends[0].name { id.as_deref() } else { None };
+                let pair = (sk, end_keys[ei]);
+                let count = self.pair_count.get(&pair).copied().unwrap_or(0);
                 let mut edge = Edge {
                     id: String::new(),
                     is_user_defined_id: false,
-                    start: start.to_string(),
-                    end: end.to_string(),
+                    start: start.name.to_string(),
+                    end: end.name.to_string(),
                     r#type: info.r#type,
                     stroke: info.stroke,
                     text: String::new(),
@@ -704,8 +856,8 @@ impl Builder {
                     animation: None,
                     step: None,
                 };
-                if let Some((text, ty)) = &info.text {
-                    edge.text = unquote(trim(text)).to_string();
+                if let Some((t, ty)) = &text {
+                    edge.text = t.clone();
                     edge.label_type = *ty;
                 }
                 match own.filter(|i| self.edge_named(i).is_none()) {
@@ -715,11 +867,19 @@ impl Builder {
                         self.user_ids = true;
                     }
                     None => {
-                        edge.id = format!("L_{start}_{end}_{}", if count == 0 { 0 } else { count + 1 });
+                        let n = if count == 0 { 0 } else { count + 1 };
+                        let mut id = String::with_capacity(start.name.len() + end.name.len() + 8);
+                        id.push_str("L_");
+                        id.push_str(&start.name);
+                        id.push('_');
+                        id.push_str(&end.name);
+                        id.push('_');
+                        push_u32(&mut id, n);
+                        edge.id = id;
                     }
                 }
                 self.edges.push(edge);
-                self.pair_count.insert(key.clone(), count + 1);
+                self.pair_count.insert(pair, count + 1);
             }
         }
         Ok(())
@@ -819,14 +979,16 @@ impl Builder {
 
     pub fn set_class(&mut self, ids: &str, class: &str) {
         for id in ids.split(',') {
-            if let Some(&vi) = self.vindex.get(id) {
+            if let Some(vi) = self.vertex_index(id) {
                 self.vertices[vi].classes.push(class.to_string());
             }
             if let Some(ei) = self.edge_named(id) {
                 self.edges[ei].classes.push(class.to_string());
             }
-            if let Some(&si) = self.sg_index.get(id) {
-                self.subgraphs[si].classes.push(class.to_string());
+            if !self.sg_index.is_empty() {
+                if let Some(&si) = self.sg_index.get(id) {
+                    self.subgraphs[si].classes.push(class.to_string());
+                }
             }
         }
     }
@@ -847,7 +1009,7 @@ impl Builder {
         let trimmed = trim(url);
         for id in ids.split(',') {
             self.links.push(Link { id: id.to_string(), url: trimmed.to_string(), target: target.map(String::from) });
-            if let Some(&vi) = self.vindex.get(id) {
+            if let Some(vi) = self.vertex_index(id) {
                 let v = &mut self.vertices[vi];
                 v.link = Some(trimmed.to_string());
                 v.link_target = target.map(String::from);
@@ -945,28 +1107,31 @@ impl Builder {
 
     // ---- embedded blocks ------------------------------------------------------------------
 
-    pub fn add_embed(&mut self, id: &str) -> R<()> {
-        if self.block_ids.iter().any(|b| b == id) {
+    pub fn add_embed(&mut self, id: &str, title: Option<String>, body: &str) -> R<()> {
+        if self.embeds.iter().any(|b| b.id == id) {
             return Err(format!("Duplicate block id `{id}`: another `mermaid {id}` block has it."));
         }
-        self.block_ids.push(id.to_string());
+        self.embeds.push(Embed { id: id.to_string(), title, body: body.to_string(), folded: false });
         Ok(())
     }
 
     /// after the document: the fold of embedded blocks, and the ids a block shares
     pub fn finish(&mut self) -> R<()> {
-        for id in &self.block_ids {
-            if self.fold_ids.contains(id) {
-                if let Some(&vi) = self.vindex.get(id.as_str()) {
+        for i in 0..self.embeds.len() {
+            let id = self.embeds[i].id.clone();
+            if self.fold_ids.contains(&id) {
+                self.embeds[i].folded = true;
+                if let Some(vi) = self.vertex_index(&id) {
                     self.vertices[vi].folded = Some(true);
                 }
             }
         }
-        for id in &self.block_ids {
+        for b in &self.embeds {
+            let id = &b.id;
             if self.sg_index.contains_key(id.as_str()) {
                 return Err(format!("Duplicate id `{id}`: a subgraph has the id of the `mermaid {id}` block."));
             }
-            if self.shaped.contains(id.as_str()) {
+            if self.vertex_index(id).is_some_and(|vi| self.shaped[vi]) {
                 return Err(format!("Duplicate id `{id}`: it names the `mermaid {id}` block, so it cannot also be a node with its own shape or label."));
             }
         }
@@ -989,6 +1154,7 @@ impl Builder {
             swimlane,
             acc_title: self.acc_title,
             acc_descr: self.acc_descr,
+            embeds: self.embeds,
         }
     }
 }

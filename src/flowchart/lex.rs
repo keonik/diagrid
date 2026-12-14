@@ -13,7 +13,6 @@ use super::yaml::is_js_space;
 pub(crate) enum K {
     /// the end of the token stream
     Eos,
-    Error,
     Newline,
     Str,
     MdStr,
@@ -124,9 +123,43 @@ const SDSTR: u8 = 17;
 
 const NONE: usize = usize::MAX;
 
-#[inline]
-fn is_node(b: u8) -> bool {
+const fn node_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'!' | b'"' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'.' | b'`' | b'?' | b'\\' | b'_' | b'/')
+}
+
+const KEYWORD_START: u8 = 1;
+const PUNCT_START: u8 = 2;
+const BLANKISH: u8 = 4;
+const NODE: u8 = 8;
+
+/// what each byte can start (or is): the dispatch of `initial`, and the characters of an id
+static CLASS: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        let b = i as u8;
+        let mut c = 0;
+        if keyword_start(b) {
+            c |= KEYWORD_START;
+        }
+        if punct_start(b) {
+            c |= PUNCT_START;
+        }
+        if b >= 0x80 || b == b' ' || (b >= 9 && b <= 13) {
+            c |= BLANKISH;
+        }
+        if node_char(b) {
+            c |= NODE;
+        }
+        t[i] = c;
+        i += 1;
+    }
+    t
+};
+
+#[inline(always)]
+fn is_node(b: u8) -> bool {
+    CLASS[b as usize] & NODE != 0
 }
 #[inline]
 fn is_word(b: u8) -> bool {
@@ -156,12 +189,10 @@ fn is_ellipse_stop(b: u8) -> bool {
 fn is_link_id_stop(b: u8) -> bool {
     matches!(b, b'[' | b']' | b'(' | b')' | b'{' | b'}' | b'|')
 }
-#[inline]
-fn keyword_start(b: u8) -> bool {
+const fn keyword_start(b: u8) -> bool {
     matches!(b, b'a' | b'@' | b'c' | b'"' | b'h' | b'_' | b's' | b'd' | b'l' | b'i' | b'f' | b'g' | b'e')
 }
-#[inline]
-fn punct_start(b: u8) -> bool {
+const fn punct_start(b: u8) -> bool {
     b.is_ascii_digit() || matches!(b, b'#' | b':' | b'&' | b';' | b',' | b'*' | b'^' | b'x' | b'o' | b'.' | b'<' | b'-' | b'=' | b'~' | b'[' | b'(' | b'|' | b'{' | b'>' | b'\\' | b'v')
 }
 
@@ -233,15 +264,20 @@ impl<'a> Lexer<'a> {
     }
 
     /// byte length of the JS whitespace character at `i`, or 0
-    #[inline]
+    #[inline(always)]
     fn sp(&self, i: usize) -> usize {
         match self.t.get(i) {
             Some(&b) if b < 0x80 => (b == b' ' || (9..=13).contains(&b)) as usize,
-            Some(_) => match self.s.get(i..).and_then(|r| r.chars().next()) {
-                Some(c) if is_js_space(c) => c.len_utf8(),
-                _ => 0,
-            },
+            Some(_) => self.sp_wide(i),
             None => 0,
+        }
+    }
+
+    #[cold]
+    fn sp_wide(&self, i: usize) -> usize {
+        match self.s.get(i..).and_then(|r| r.chars().next()) {
+            Some(c) if is_js_space(c) => c.len_utf8(),
+            _ => 0,
         }
     }
 
@@ -527,19 +563,20 @@ impl<'a> Lexer<'a> {
             }
             self.embed_brace = NONE;
         }
+        let class = CLASS[c as usize];
         if c == b'm' && self.embed_opener() {
             return true;
         }
-        if keyword_start(c) && self.keyword(c) {
+        if class & KEYWORD_START != 0 && self.keyword(c) {
             return true;
         }
-        if self.direction() || self.link_id(c) {
+        if (self.dir_next != NONE && self.direction()) || (self.at_next != NONE && self.link_id(c)) {
             return true;
         }
-        if punct_start(c) && self.punctuation(c) {
+        if class & PUNCT_START != 0 && self.punctuation(c) {
             return true;
         }
-        ((c >= 0x80 || c == b' ' || (9..=13).contains(&c)) && self.blank_rule(c)) || self.word(c)
+        (class & BLANKISH != 0 && self.blank_rule(c)) || self.word(c)
     }
 
     fn keyword(&mut self, c: u8) -> bool {
@@ -1448,6 +1485,9 @@ impl<'a> Lexer<'a> {
     /// ends in `{`
     fn embed_opener(&mut self) -> bool {
         let p = self.p;
+        if !self.s[p..].starts_with("mermaid") {
+            return false;
+        }
         let mut b = p as isize - 1;
         while b >= 0 && is_blank(self.t[b as usize]) {
             b -= 1;
