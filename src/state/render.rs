@@ -172,6 +172,8 @@ struct DEdge {
     note: bool,
     from_cluster: u32,
     to_cluster: u32,
+    /// a link between a composite state and a state inside it: drawn by hand, not laid out
+    owner: bool,
 }
 
 struct DCluster {
@@ -326,34 +328,60 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
         }
     }
 
-    // the node a link to a cluster is drawn from: its first member, then the first of the children
-    let anchor = |d: &Drawing, c: u32| -> u32 {
-        let mut cur = c as usize;
-        for _ in 0..=d.clusters.len() {
-            let cl = &d.clusters[cur];
-            if let Some(&n) = cl.nodes.first() {
-                return n as u32;
-            }
-            match cl.children.first() {
-                Some(&k) => cur = k,
-                None => break,
-            }
+    // who is in what
+    let mut node_parent: Vec<u32> = vec![NONE; d.nodes.len()];
+    let mut cl_parent: Vec<u32> = vec![NONE; d.clusters.len()];
+    for (c, cl) in d.clusters.iter().enumerate() {
+        for &n in &cl.nodes {
+            node_parent[n] = c as u32;
         }
-        NONE
-    };
+        for &k in &cl.children {
+            cl_parent[k] = c as u32;
+        }
+    }
+    // the transitions, as their ends
+    let ends: Vec<(Target, Target, usize)> = doc
+        .transitions
+        .iter()
+        .enumerate()
+        .filter_map(|(k, t)| Some((*ids.get(t.from.as_str())?, *ids.get(t.to.as_str())?, k)))
+        .collect();
+    let (first_a, last_a) = cluster_anchors(&d, &ends, &node_parent);
 
-    // edges
-    let endpoint = |d: &Drawing, id: &str| -> Option<(u32, u32)> {
-        match ids.get(id)? {
-            Target::Node(n) => Some((*n, NONE)),
-            Target::Cluster(c) => {
-                let a = anchor(d, *c);
-                (a != NONE).then_some((a, *c))
-            }
+    // transitions
+    for &(from, to, k) in &ends {
+        let t = &doc.transitions[k];
+        let (a, fc, b, tc) = match (from, to) {
+            (Target::Node(a), Target::Node(b)) => (a, NONE, b, NONE),
+            (Target::Node(a), Target::Cluster(c)) => (a, NONE, first_a[c as usize], c),
+            (Target::Cluster(c), Target::Node(b)) => (last_a[c as usize], c, b, NONE),
+            // a loop on a composite state, or a link between two
+            (Target::Cluster(c), Target::Cluster(e)) if c == e => (first_a[c as usize], c, first_a[c as usize], c),
+            (Target::Cluster(c), Target::Cluster(e)) => (last_a[c as usize], c, first_a[e as usize], e),
+        };
+        if a == NONE || b == NONE {
+            continue;
         }
-    };
-    for t in &doc.transitions {
-        let (Some((a, fc)), Some((b, tc))) = (endpoint(&d, &t.from), endpoint(&d, &t.to)) else { continue };
+        // a link between a composite state and something inside it
+        let inside = |mut x: u32, of: u32, node: bool| -> bool {
+            if node {
+                x = node_parent[x as usize];
+            }
+            let mut steps = 0;
+            while x != NONE && steps <= cl_parent.len() {
+                if x == of {
+                    return true;
+                }
+                x = cl_parent[x as usize];
+                steps += 1;
+            }
+            false
+        };
+        let owner = match (from, to) {
+            (Target::Cluster(c), Target::Node(n)) | (Target::Node(n), Target::Cluster(c)) => inside(n, c, true),
+            (Target::Cluster(c), Target::Cluster(e)) if c != e => inside(c, e, false) || inside(e, c, false),
+            _ => false,
+        };
         let t0 = d.texts.len() as u32;
         let mut nt = 0;
         if !t.label.is_empty() {
@@ -364,12 +392,16 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
                 }
             }
         }
-        d.edges.push(DEdge { from: a, to: b, t0, nt, note: false, from_cluster: fc, to_cluster: tc });
+        d.edges.push(DEdge { from: a, to: b, t0, nt, note: false, from_cluster: fc, to_cluster: tc, owner });
     }
 
-    // notes: a box and a dotted line to the state
+    // notes: a box in the state's composite, and a dotted line to the state
     for n in &doc.notes {
-        let Some((a, ac)) = endpoint(&d, &n.target) else { continue };
+        let (a, ac, home) = match ids.get(n.target.as_str()) {
+            Some(Target::Node(a)) => (*a, NONE, node_parent[*a as usize]),
+            Some(Target::Cluster(c)) if first_a[*c as usize] != NONE => (first_a[*c as usize], *c, cl_parent[*c as usize]),
+            _ => continue,
+        };
         let t0 = d.texts.len() as u32;
         let mut wmax: f32 = 0.0;
         let mut nt = 0;
@@ -380,8 +412,11 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
         }
         let nn = d.nodes.len() as u32;
         d.nodes.push(DNode { sh: Sh::Note, state: NONE, w: wmax + 30.0, h: nt as f32 * LH + 30.0, t0, nt, nd: 0, style: NONE });
+        if home != NONE {
+            d.clusters[home as usize].nodes.push(nn as usize);
+        }
         let (from, to, fc, tc) = if n.side == "left" { (nn, a, NONE, ac) } else { (a, nn, ac, NONE) };
-        d.edges.push(DEdge { from, to, t0: 0, nt: 0, note: true, from_cluster: fc, to_cluster: tc });
+        d.edges.push(DEdge { from, to, t0: 0, nt: 0, note: true, from_cluster: fc, to_cluster: tc, owner: false });
     }
 
     if !doc.links.is_empty() {
@@ -391,6 +426,125 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
         notes.push(format!("{} style propert{} not understood (only fill, stroke, stroke-width, color and stroke-dasharray are drawn)", d.skipped, if d.skipped == 1 { "y was" } else { "ies were" }));
     }
     d
+}
+
+/// The state a link to a composite state is drawn at: for a link into it, a state with no link
+/// into it from its siblings (where its flow starts); for a link out of it, the state its flow
+/// reaches last. A composite of regions takes the one in the middle. NONE for a composite with
+/// nothing in it.
+fn cluster_anchors(d: &Drawing, ends: &[(Target, Target, usize)], node_parent: &[u32]) -> (Vec<u32>, Vec<u32>) {
+    let nn = d.nodes.len();
+    // the links between states of one composite state, as lists of successors
+    let mut deg = vec![0u32; nn + 1];
+    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    for &(f, t, _) in ends {
+        if let (Target::Node(a), Target::Node(b)) = (f, t) {
+            if a != b && node_parent[a as usize] != NONE && node_parent[a as usize] == node_parent[b as usize] {
+                pairs.push((a, b));
+                deg[a as usize + 1] += 1;
+            }
+        }
+    }
+    for i in 0..nn {
+        deg[i + 1] += deg[i];
+    }
+    let mut succ = vec![0u32; pairs.len()];
+    let mut fill = deg.clone();
+    for &(a, b) in &pairs {
+        succ[fill[a as usize] as usize] = b;
+        fill[a as usize] += 1;
+    }
+    let mut indeg = vec![0u32; nn];
+    for &(_, b) in &pairs {
+        indeg[b as usize] += 1;
+    }
+    // depth along the links (back edges left out), by a walk from each state in order
+    let mut depth = vec![0u32; nn];
+    let mut mark = vec![0u8; nn]; // 0 new, 1 on the stack, 2 done
+    let mut pos = vec![0u32; nn];
+    let mut order: Vec<u32> = Vec::new();
+    let mut stack: Vec<(u32, u32)> = Vec::new();
+    let nc = d.clusters.len();
+    let mut first = vec![NONE; nc];
+    let mut last = vec![NONE; nc];
+    for c in 0..nc {
+        let members = &d.clusters[c].nodes;
+        if members.is_empty() {
+            continue;
+        }
+        order.clear();
+        for &m in members {
+            if mark[m] != 0 {
+                continue;
+            }
+            stack.push((m as u32, deg[m]));
+            mark[m] = 1;
+            while let Some(&mut (v, ref mut at)) = stack.last_mut() {
+                if *at < deg[v as usize + 1] {
+                    let w = succ[*at as usize];
+                    *at += 1;
+                    if mark[w as usize] == 0 {
+                        mark[w as usize] = 1;
+                        stack.push((w, deg[w as usize]));
+                    }
+                } else {
+                    mark[v as usize] = 2;
+                    order.push(v);
+                    stack.pop();
+                }
+            }
+        }
+        // reverse postorder is a topological order of what is left once the back edges go
+        for (i, &v) in order.iter().rev().enumerate() {
+            pos[v as usize] = i as u32;
+        }
+        for &v in order.iter().rev() {
+            for k in deg[v as usize]..deg[v as usize + 1] {
+                let w = succ[k as usize] as usize;
+                if pos[w] > pos[v as usize] {
+                    depth[w] = depth[w].max(depth[v as usize] + 1);
+                }
+            }
+        }
+        // where it starts: nothing links into it (a back edge does not count)
+        let mut best_first = members[0];
+        for &m in members {
+            if indeg[m] == 0 {
+                best_first = m;
+                break;
+            }
+        }
+        let mut best_last = members[0];
+        for &m in members {
+            let better = depth[m] > depth[best_last] || (depth[m] == depth[best_last] && deg[m + 1] == deg[m] && deg[best_last + 1] != deg[best_last]);
+            if better {
+                best_last = m;
+            }
+        }
+        first[c] = best_first as u32;
+        last[c] = best_last as u32;
+    }
+    // composites with only regions or composites in them
+    let mut done = vec![false; nc];
+    for c in 0..nc {
+        resolve_anchor(d, c, &mut first, &mut last, &mut done, 0);
+    }
+    (first, last)
+}
+
+fn resolve_anchor(d: &Drawing, c: usize, first: &mut [u32], last: &mut [u32], done: &mut [bool], depth: usize) {
+    if done[c] || first[c] != NONE {
+        return;
+    }
+    done[c] = true;
+    let kids = &d.clusters[c].children;
+    if kids.is_empty() || depth > 1000 {
+        return;
+    }
+    let k = kids[kids.len() / 2];
+    resolve_anchor(d, k, first, last, done, depth + 1);
+    first[c] = first[k];
+    last[c] = last[k];
 }
 
 fn wrap_line(me: &Meas, l: &str) -> Vec<String> {
@@ -484,7 +638,7 @@ type P = (f32, f32);
 
 /// The edge routes as drawn. Everything here is in flow space: `(a, b)` with `a` along the flow
 /// (down for TB, right for LR) and `b` across it.
-fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
+fn final_routes(d: &Drawing, g: &Geo, me: &Meas) -> (Vec<Vec<(f32, f32)>>, Vec<Option<(f32, f32)>>) {
     let vertical = matches!(d.direction, layered::Direction::TB | layered::Direction::BT);
     let fs = |p: P| -> P { if vertical { (p.1, p.0) } else { p } };
     let un = |p: P| -> P { if vertical { (p.1, p.0) } else { p } };
@@ -532,17 +686,20 @@ fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
         if r.len() < 2 || e.from == e.to {
             continue;
         }
-        for (end, node, nb) in [(false, e.from as usize, r[1]), (true, e.to as usize, r[r.len() - 2])] {
+        for (end, node, other, nb) in [(false, e.from as usize, e.to as usize, r[1]), (true, e.to as usize, e.from as usize, r[r.len() - 2])] {
             let n = &d.nodes[node];
             let (px, py) = g.pos[node];
             let c = fs((px + n.w / 2.0, py + n.h / 2.0));
             let q = fs(nb);
-            ports.push((node as u32, q.0 >= c.0, q.1, k as u32, end));
+            // a direct link points at the other box; a longer one at its next track
+            let across = if r.len() == 2 { fs((g.pos[other].0 + d.nodes[other].w / 2.0, g.pos[other].1 + d.nodes[other].h / 2.0)).1 } else { q.1 };
+            ports.push((node as u32, q.0 >= c.0, across, k as u32, end));
         }
     }
     ports.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)).then(a.3.cmp(&b.3)));
     let mut cross = vec![[0.0f32; 2]; ne];
     let mut far = vec![[false; 2]; ne];
+    let mut xs: Vec<f32> = Vec::new();
     let mut i = 0;
     while i < ports.len() {
         let mut j = i;
@@ -553,9 +710,22 @@ fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
         let (px, py) = g.pos[ports[i].0 as usize];
         let (c, half) = if vertical { (px + n.w / 2.0, n.w / 2.0) } else { (py + n.h / 2.0, n.h / 2.0) };
         let cnt = j - i;
-        let spacing = if cnt > 1 { 16.0f32.min((half * 2.0 - 12.0).max(0.0) / (cnt - 1) as f32) } else { 0.0 };
+        // each end goes where the other end is, when the box is wide enough to be met there
+        let (lo, hi) = if half > 8.0 { (c - half + 8.0, c + half - 8.0) } else { (c, c) };
+        let spacing = if cnt > 1 { 16.0f32.min((hi - lo) / (cnt - 1) as f32) } else { 0.0 };
+        xs.clear();
+        xs.extend(ports[i..j].iter().map(|p| p.2.clamp(lo, hi)));
+        for m in 1..cnt {
+            xs[m] = xs[m].max(xs[m - 1] + spacing);
+        }
+        if xs[cnt - 1] > hi {
+            xs[cnt - 1] = hi;
+            for m in (0..cnt - 1).rev() {
+                xs[m] = xs[m].min(xs[m + 1] - spacing);
+            }
+        }
         for (m, p) in ports[i..j].iter().enumerate() {
-            cross[p.3 as usize][p.4 as usize] = c + (m as f32 - (cnt as f32 - 1.0) / 2.0) * spacing;
+            cross[p.3 as usize][p.4 as usize] = xs[m];
             far[p.3 as usize][p.4 as usize] = p.1;
         }
         i = j;
@@ -581,15 +751,55 @@ fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
     };
 
     let rect_has = |r: (f32, f32, f32, f32), p: P| p.0 >= r.0 && p.0 <= r.0 + r.2 && p.1 >= r.1 && p.1 <= r.1 + r.3;
+    let mut labels = g.labels.clone();
     let mut out = Vec::with_capacity(ne);
     for (k, e) in d.edges.iter().enumerate() {
         let r = &g.routes[k];
+        if e.owner {
+            // straight along the flow between a composite state's border and the state inside it
+            let rect_of = |n: u32, c: u32| -> (f32, f32, f32, f32) {
+                if c != NONE {
+                    g.cl_rect[c as usize]
+                } else {
+                    (g.pos[n as usize].0, g.pos[n as usize].1, d.nodes[n as usize].w, d.nodes[n as usize].h)
+                }
+            };
+            let flow = |rc: (f32, f32, f32, f32)| -> (f32, f32, f32, f32) { if vertical { (rc.1, rc.1 + rc.3, rc.0, rc.0 + rc.2) } else { (rc.0, rc.0 + rc.2, rc.1, rc.1 + rc.3) } };
+            let (ra, rb) = (flow(rect_of(e.from, e.from_cluster)), flow(rect_of(e.to, e.to_cluster)));
+            // the outer end is the one that is a composite state holding the other
+            let from_outer = e.from_cluster != NONE && (rb.0 >= ra.0 && rb.1 <= ra.1);
+            let (outer, inner) = if from_outer { (ra, rb) } else { (rb, ra) };
+            // beside the middle, so it clears the title and what comes down the middle
+            let off = if from_outer { -((inner.3 - inner.2) / 4.0).min(24.0) } else { ((inner.3 - inner.2) / 4.0).min(24.0) };
+            let c = ((inner.2 + inner.3) / 2.0 + off).clamp(outer.2 + 8.0, (outer.3 - 8.0).max(outer.2 + 8.0));
+            let pts: Vec<P> = if from_outer { vec![(outer.0, c), (inner.0, c)] } else { vec![(inner.1, c), (outer.1, c)] };
+            let pts: Vec<P> = pts.into_iter().map(un).collect();
+            place_label(d, me, k, &pts, &mut labels);
+            out.push(pts);
+            continue;
+        }
         if r.len() < 2 {
             out.push(Vec::new());
             continue;
         }
         if e.from == e.to {
-            out.push(r.clone());
+            // a loop on a composite state goes round the state, not round the box inside it
+            let mut pts = r.clone();
+            if e.from_cluster != NONE && e.from_cluster == e.to_cluster {
+                let rc = g.cl_rect[e.from_cluster as usize];
+                let n = e.from as usize;
+                let (right, bottom) = (g.pos[n].0 + d.nodes[n].w, g.pos[n].1 + d.nodes[n].h);
+                let beyond_x = pts.iter().fold(f32::NEG_INFINITY, |m, p| m.max(p.0)) > right + 0.1;
+                let (dx, dy) = if beyond_x { (rc.0 + rc.2 - right, 0.0) } else { (0.0, rc.1 + rc.3 - bottom) };
+                for p in pts.iter_mut() {
+                    p.0 += dx;
+                    p.1 += dy;
+                }
+                if let Some((lx, ly)) = labels[k] {
+                    labels[k] = Some((lx + dx, ly + dy));
+                }
+            }
+            out.push(pts);
             continue;
         }
         let (a, b) = (e.from as usize, e.to as usize);
@@ -604,8 +814,7 @@ fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
             let oa = fs(centre(b)).0;
             while let Some((f, rest)) = inner.split_first() {
                 let fa = fs(*f).0;
-                // a labelled edge keeps its track: the label is on it
-                let gone = if e.nt > 0 { rect_has(rc, *f) } else { (oa > a1 && fa <= a1 + 0.5) || (oa < a0 && fa >= a0 - 0.5) };
+                let gone = (oa > a1 && fa <= a1 + 0.5) || (oa < a0 && fa >= a0 - 0.5) || rect_has(rc, *f);
                 if !gone {
                     break;
                 }
@@ -618,7 +827,7 @@ fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
             let oa = fs(centre(a)).0;
             while let Some((l, rest)) = inner.split_last() {
                 let la = fs(*l).0;
-                let gone = if e.nt > 0 { rect_has(rc, *l) } else { (oa > a1 && la <= a1 + 0.5) || (oa < a0 && la >= a0 - 0.5) };
+                let gone = (oa > a1 && la <= a1 + 0.5) || (oa < a0 && la >= a0 - 0.5) || rect_has(rc, *l);
                 if !gone {
                     break;
                 }
@@ -657,9 +866,48 @@ fn final_routes(d: &Drawing, g: &Geo) -> Vec<Vec<(f32, f32)>> {
             pts.push(q);
             prev = q;
         }
-        out.push(pts.into_iter().map(un).collect());
+        let pts: Vec<P> = pts.into_iter().map(un).collect();
+        // the label stays where the layout made room for it, if the line still goes by it
+        place_label(d, me, k, &pts, &mut labels);
+        out.push(pts);
     }
-    out
+    (out, labels)
+}
+
+/// the label of edge `k` stays where the layout made room for it if the line still goes by it;
+/// else it goes to the middle of the longest straight run
+fn place_label(d: &Drawing, me: &Meas, k: usize, pts: &[P], labels: &mut [Option<P>]) {
+    let e = &d.edges[k];
+    if e.nt == 0 || pts.len() < 2 {
+        return;
+    }
+    let mut lw: f32 = 0.0;
+    for j in 0..e.nt {
+        lw = lw.max(me.w(&d.texts[(e.t0 + j) as usize]));
+    }
+    let (lw, lh) = (lw + 8.0, e.nt as f32 * LH + 8.0);
+    if let Some((lx, ly)) = labels[k] {
+        let c = (lx + lw / 2.0, ly + lh / 2.0);
+        if pts.windows(2).any(|w| seg_dist(c, w[0], w[1]) <= 6.0) {
+            return;
+        }
+    }
+    if let Some(w) = pts.windows(2).max_by(|x, y| seg_len(x[0], x[1]).total_cmp(&seg_len(y[0], y[1]))) {
+        let m = ((w[0].0 + w[1].0) / 2.0, (w[0].1 + w[1].1) / 2.0);
+        labels[k] = Some((m.0 - lw / 2.0, m.1 - lh / 2.0));
+    }
+}
+
+fn seg_len(a: P, b: P) -> f32 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// the distance from `p` to the segment `a`-`b`
+fn seg_dist(p: P, a: P, b: P) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 < 1e-9 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0) };
+    (p.0 - (a.0 + t * dx)).hypot(p.1 - (a.1 + t * dy))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -687,15 +935,33 @@ struct Geo {
 }
 
 fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Meas) -> String {
+    let (finals, labels) = final_routes(d, g, me);
+    // the routes and labels may reach past what the layout measured (a loop on a composite state)
+    let mut size = g.size;
+    for r in &finals {
+        for p in r {
+            size.0 = size.0.max(p.0);
+            size.1 = size.1.max(p.1);
+        }
+    }
+    for (k, e) in d.edges.iter().enumerate() {
+        if let (Some(Some((lx, ly))), true) = (labels.get(k), e.nt > 0) {
+            let mut lw: f32 = 0.0;
+            for j in 0..e.nt {
+                lw = lw.max(me.w(&d.texts[(e.t0 + j) as usize]));
+            }
+            size.0 = size.0.max(lx + lw + 8.0);
+            size.1 = size.1.max(ly + e.nt as f32 * LH + 8.0);
+        }
+    }
     let title_h = if doc.title.is_some() { 34.0 } else { 0.0 };
-    let (mut w, h) = (g.size.0 + 20.0, g.size.1 + 20.0 + title_h);
+    let (mut w, h) = (size.0 + 20.0, size.1 + 20.0 + title_h);
     let mut x0 = -10.0f32;
     let title_w = doc.title.as_ref().map_or(0.0, |t| me.w(t) * 18.0 / FONT + 20.0);
     if title_w > w {
         x0 -= (title_w - w) / 2.0;
         w = title_w;
     }
-    let finals = final_routes(d, g);
     let mut o = String::with_capacity(1536 + d.nodes.len() * 300 + d.edges.len() * 260 + d.texts.len() * 60);
     o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"");
     num(&mut o, x0);
@@ -742,7 +1008,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
     o.push_str("\"/></marker></defs>");
     if let Some(t) = &doc.title {
         o.push_str("<text x=\"");
-        num(&mut o, g.size.0 / 2.0);
+        num(&mut o, size.0 / 2.0);
         o.push_str("\" y=\"");
         num(&mut o, -10.0);
         o.push_str("\" text-anchor=\"middle\" font-size=\"18\" font-weight=\"700\" fill=\"");
@@ -1067,7 +1333,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
     o.push_str(p.text);
     o.push_str("\">");
     for (k, e) in d.edges.iter().enumerate() {
-        let (Some(Some((lx, ly))), true) = (g.labels.get(k), e.nt > 0) else { continue };
+        let (Some(Some((lx, ly))), true) = (labels.get(k), e.nt > 0) else { continue };
         let mut lw: f32 = 0.0;
         for j in 0..e.nt {
             lw = lw.max(me.w(&d.texts[(e.t0 + j) as usize]));
@@ -1170,9 +1436,10 @@ fn render_doc(doc: &Document, palette: &Palette, theme: &str, fast: bool, t0: st
     let t1 = t0.elapsed();
 
     let nodes: Vec<layered::Node> = d.nodes.iter().map(|n| layered::Node { w: n.w, h: n.h }).collect();
-    let edges: Vec<layered::Edge> = d
-        .edges
+    let lay_of: Vec<usize> = (0..d.edges.len()).filter(|&k| !d.edges[k].owner).collect();
+    let edges: Vec<layered::Edge> = lay_of
         .iter()
+        .map(|&k| &d.edges[k])
         .map(|e| layered::Edge {
             from: e.from as usize,
             to: e.to as usize,
@@ -1217,7 +1484,14 @@ fn render_doc(doc: &Document, palette: &Palette, theme: &str, fast: bool, t0: st
             *r = x;
         }
     }
-    let geo = Geo { pos: lay.pos, routes: lay.routes, labels: lay.labels, cl_rect, size: lay.size };
+    // routes and label places by edge (a link to a composite state's own content has none)
+    let mut routes: Vec<Vec<(f32, f32)>> = vec![Vec::new(); d.edges.len()];
+    let mut labels: Vec<Option<(f32, f32)>> = vec![None; d.edges.len()];
+    for (i, (r, l)) in lay.routes.into_iter().zip(lay.labels).enumerate() {
+        routes[lay_of[i]] = r;
+        labels[lay_of[i]] = l;
+    }
+    let geo = Geo { pos: lay.pos, routes, labels, cl_rect, size: lay.size };
     let svg = draw(doc, &d, &geo, palette, theme, &me);
     let t3 = t0.elapsed();
     let ms = |x: std::time::Duration| x.as_secs_f64() * 1000.0;
