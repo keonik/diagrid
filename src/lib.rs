@@ -2,6 +2,7 @@
 //! Excalidraw, with no browser. The binary (`src/main.rs`) is a thin command line over this.
 
 pub mod check;
+pub mod class;
 pub mod dmmf;
 pub mod drawio;
 pub mod er;
