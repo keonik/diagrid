@@ -160,13 +160,13 @@ pub fn write(s: &Scene, metrics: &Metrics) -> String {
     }
     for (i, e) in s.model.entities.iter().enumerate() {
         let (b, (x, y)) = (&s.boxes[i], s.pos[i]);
-        let tone = t.tone(&e.name);
+        let tone = t.tone_for(e);
         let (stroke, head) = (tone.stroke.clone(), tone.head.clone());
         let group = json!([format!("erd-group-{i}")]);
 
         let mut body = base(&format!("erd-box-{i}"), "rectangle", x, y, b.size.w, b.size.h);
         body.insert("strokeColor".into(), json!(stroke));
-        body.insert("backgroundColor".into(), json!(t.body));
+        body.insert("backgroundColor".into(), json!(tone.body));
         body.insert("groupIds".into(), group.clone());
         body.insert("boundElements".into(), Value::Array(bound.remove(&i).unwrap_or_default()));
         body.insert("customData".into(), json!({"erd": {"role": "box", "entity": e.name, "rows": e.attrs.len()}}));
@@ -179,16 +179,17 @@ pub fn write(s: &Scene, metrics: &Metrics) -> String {
         els.push(Value::Object(header));
 
         let tw = metrics.width(&e.name, FONT);
-        let mut title = text(&format!("erd-title-{i}"), x + (b.size.w - tw) / 2.0, y + (HEAD_H - ROW_H) / 2.0, tw, ROW_H, &e.name, FONT, "center", t.ink, None);
+        let mut title = text(&format!("erd-title-{i}"), x + (b.size.w - tw) / 2.0, y + (HEAD_H - ROW_H) / 2.0, tw, ROW_H, &e.name, FONT, "center", &tone.ink, None);
         title.insert("groupIds".into(), group.clone());
         els.push(Value::Object(title));
 
         // one text per column keeps the columns aligned without a monospace font
         type Get = Box<dyn Fn(&crate::parse::Attr) -> String>;
-        let cols: [(&str, f32, Get, &str); 3] = [
-            ("type", x + PAD, Box::new(|a| a.ty.clone()), t.ink),
-            ("name", x + b.col_type + PAD, Box::new(|a| a.name.clone()), t.ink),
+        let cols: [(&str, f32, Get, &str); 4] = [
+            ("type", x + PAD, Box::new(|a| a.ty.clone()), &tone.ink),
+            ("name", x + b.col_type + PAD, Box::new(|a| a.name.clone()), &tone.ink),
             ("mark", x + b.col_type + b.col_name + PAD, Box::new(|a| a.marks.clone()), &tone.mark),
+            ("comment", x + b.col_type + b.col_name + b.col_mark + PAD, Box::new(|a| a.comment.clone()), &tone.ink),
         ];
         for (label, cx, get, color) in cols {
             let lines: Vec<String> = e.attrs.iter().map(|a| get(a)).collect();

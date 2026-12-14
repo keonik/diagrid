@@ -17,6 +17,7 @@ pub struct BoxGeom {
     pub col_type: f32,
     pub col_name: f32,
     pub col_mark: f32,
+    pub col_comment: f32,
 }
 
 pub fn size_boxes(model: &Model, m: &Metrics) -> Vec<BoxGeom> {
@@ -28,19 +29,22 @@ pub fn size_boxes(model: &Model, m: &Metrics) -> Vec<BoxGeom> {
             let t = max(&|a| m.width(&a.ty, FONT));
             let n = max(&|a| m.width(&a.name, FONT));
             let k = max(&|a| m.width(&a.marks, FONT - 2.0));
+            let c = max(&|a| m.width(&a.comment, FONT));
             let col_type = if t > 0.0 { t + 2.0 * PAD } else { 0.0 };
             let col_name = if n > 0.0 { n + 2.0 * PAD } else { 0.0 };
             let col_mark = if k > 0.0 { k + 2.0 * PAD } else { 0.0 };
+            let col_comment = if c > 0.0 { c + 2.0 * PAD } else { 0.0 };
             let title = m.width(&e.name, FONT) * 1.07 + 4.0 * PAD;
-            let body = col_type + col_name + col_mark;
+            let body = col_type + col_name + col_mark + col_comment;
             let w = body.max(title).max(80.0);
             // spare width goes to the name column
-            let col_name = w - col_type - col_mark;
+            let col_name = w - col_type - col_mark - col_comment;
             BoxGeom {
                 size: Size { w, h: HEAD_H + ROW_H * e.attrs.len() as f32 },
                 col_type,
                 col_name,
                 col_mark,
+                col_comment,
             }
         })
         .collect()
@@ -397,32 +401,38 @@ pub fn svg(s: &Scene, m: &Metrics, meta: &str) -> String {
     // entity boxes
     for (i, e) in s.model.entities.iter().enumerate() {
         let (b, (x, y)) = (&s.boxes[i], s.pos[i]);
-        let tone = t.tone(&e.name);
-        let (stroke, head, stripe, mark) = (&tone.stroke, &tone.head, &tone.stripe, &tone.mark);
-        let _ = write!(o, "<g class=\"entity\" data-id=\"{}\" data-x=\"{x:.1}\" data-y=\"{y:.1}\" data-w=\"{:.1}\" data-h=\"{:.1}\"><rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{stroke}\" stroke-width=\"1.5\"/>", esc(&e.name), b.size.w, b.size.h, b.size.w, b.size.h, t.body);
-        let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{HEAD_H}\" fill=\"{head}\" stroke=\"{stroke}\" stroke-width=\"1.5\"/>", b.size.w);
-        let _ = write!(o, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-weight=\"700\" fill=\"{}\">{}</text>", x + b.size.w / 2.0, y + HEAD_H / 2.0 + 5.0, t.ink, esc(&e.name));
+        let tone = t.tone_for(e);
+        let (stroke, head, stripe, mark, ink, body, sw) = (&tone.stroke, &tone.head, &tone.stripe, &tone.mark, &tone.ink, &tone.body, &tone.width);
+        let _ = write!(o, "<g class=\"entity\" data-id=\"{}\" data-x=\"{x:.1}\" data-y=\"{y:.1}\" data-w=\"{:.1}\" data-h=\"{:.1}\"><rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{stroke}\" stroke-width=\"{sw}\"/>", esc(&e.name), b.size.w, b.size.h, b.size.w, b.size.h, body);
+        let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{HEAD_H}\" fill=\"{head}\" stroke=\"{stroke}\" stroke-width=\"{sw}\"/>", b.size.w);
+        let _ = write!(o, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-weight=\"700\" fill=\"{}\">{}</text>", x + b.size.w / 2.0, y + HEAD_H / 2.0 + 5.0, ink, esc(&e.name));
         for (k, a) in e.attrs.iter().enumerate() {
             let ry = y + HEAD_H + ROW_H * k as f32;
             if k % 2 == 1 {
                 let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{ry:.1}\" width=\"{:.1}\" height=\"{ROW_H}\" fill=\"{stripe}\"/>", b.size.w);
             }
             let base = ry + ROW_H / 2.0 + 5.0;
-            let _ = write!(o, "<text x=\"{:.1}\" y=\"{base:.1}\" fill=\"{}\">{}</text>", x + PAD, t.ink, esc(&a.ty));
-            let _ = write!(o, "<text x=\"{:.1}\" y=\"{base:.1}\" fill=\"{}\">{}</text>", x + b.col_type + PAD, t.ink, esc(&a.name));
+            let _ = write!(o, "<text x=\"{:.1}\" y=\"{base:.1}\" fill=\"{}\">{}</text>", x + PAD, ink, esc(&a.ty));
+            let _ = write!(o, "<text x=\"{:.1}\" y=\"{base:.1}\" fill=\"{}\">{}</text>", x + b.col_type + PAD, ink, esc(&a.name));
             if !a.marks.is_empty() {
                 let _ = write!(o, "<text x=\"{:.1}\" y=\"{base:.1}\" font-size=\"{}\" fill=\"{mark}\" font-weight=\"700\">{}</text>", x + b.col_type + b.col_name + PAD, FONT - 2.0, esc(&a.marks));
+            }
+            if !a.comment.is_empty() {
+                let _ = write!(o, "<text x=\"{:.1}\" y=\"{base:.1}\" fill=\"{}\" fill-opacity=\"0.7\">{}</text>", x + b.col_type + b.col_name + b.col_mark + PAD, ink, esc(&a.comment));
             }
         }
         // column dividers and outline on top of the stripes
         if b.col_type > 0.0 && !e.attrs.is_empty() {
             let _ = write!(o, "<path d=\"M{:.1},{:.1}V{:.1}", x + b.col_type, y + HEAD_H, y + b.size.h);
-            if b.col_mark > 0.0 {
+            if b.col_mark > 0.0 || b.col_comment > 0.0 {
                 let _ = write!(o, "M{:.1},{:.1}V{:.1}", x + b.col_type + b.col_name, y + HEAD_H, y + b.size.h);
+            }
+            if b.col_mark > 0.0 && b.col_comment > 0.0 {
+                let _ = write!(o, "M{:.1},{:.1}V{:.1}", x + b.col_type + b.col_name + b.col_mark, y + HEAD_H, y + b.size.h);
             }
             let _ = write!(o, "\" stroke=\"{stroke}\" stroke-width=\"0.75\" fill=\"none\"/>");
         }
-        let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"1.5\"/></g>", b.size.w, b.size.h);
+        let _ = write!(o, "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{sw}\"/></g>", b.size.w, b.size.h);
     }
     // labels last, so no table hides one
     let spots = label_spots(s, m);

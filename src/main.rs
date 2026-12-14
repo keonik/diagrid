@@ -1,15 +1,4 @@
-mod check;
-mod dmmf;
-mod excalidraw;
-mod generator;
-mod graph;
-mod layout;
-mod layout_io;
-mod parse;
-mod render;
-mod run;
-mod text;
-mod theme;
+use diagrid::{generator, graph, parse, run};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -34,7 +23,7 @@ fn main() {
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        eprintln!("usage: diagrid <in.mmd> -o <out.svg|out.png> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme default|forest|dark|neutral]\n       erd            (no arguments: Prisma generator over JSON-RPC)");
+        eprintln!("usage: diagrid <in.mmd> -o <out.svg|out.png> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme default|forest|dark|neutral]\n       diagrid        (no arguments: Prisma generator over JSON-RPC)");
         std::process::exit(2);
     };
     job.output = output;

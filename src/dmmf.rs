@@ -102,7 +102,7 @@ pub fn model_from_dmmf(datamodel: &Value, schema_text: &str, o: &Opts) -> Model 
         if let Some(&i) = index.get(name) {
             return i;
         }
-        model.entities.push(Entity { name: name.to_string(), attrs: vec![] });
+        model.entities.push(Entity { name: name.to_string(), attrs: vec![], style: Default::default() });
         index.insert(name.to_string(), model.entities.len() - 1);
         model.entities.len() - 1
     };
@@ -113,7 +113,7 @@ pub fn model_from_dmmf(datamodel: &Value, schema_text: &str, o: &Opts) -> Model 
             for v in arr(e, "values") {
                 let name = if s(v, "name").is_empty() { s(v, "dbName") } else { s(v, "name") };
                 let db = db_name(v).unwrap_or(s(v, "name"));
-                model.entities[i].attrs.push(Attr { ty: name.to_string(), name: db.to_string(), marks: String::new() });
+                model.entities[i].attrs.push(Attr { ty: name.to_string(), name: db.to_string(), marks: String::new(), comment: String::new() });
             }
         }
     }
@@ -148,7 +148,7 @@ pub fn model_from_dmmf(datamodel: &Value, schema_text: &str, o: &Opts) -> Model 
             if o.show_unique && b(f, "isUnique") {
                 marks.push("UK");
             }
-            model.entities[i].attrs.push(Attr { ty: s(f, "type").trim_start().to_string(), name: mapped_field_name(f, o), marks: marks.join(" ") });
+            model.entities[i].attrs.push(Attr { ty: s(f, "type").trim_start().to_string(), name: mapped_field_name(f, o), marks: marks.join(" "), comment: String::new() });
         }
     }
 

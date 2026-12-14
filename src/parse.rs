@@ -1,5 +1,7 @@
-//! Parser for the Mermaid `erDiagram` subset that prisma-erd-generator emits
-//! (plus the plain forms in Mermaid's own fixtures). Not a full Mermaid parser.
+//! Mermaid `erDiagram` text -> the model that layout and rendering use. The grammar itself is
+//! in `er.rs` (a port of Mermaid's); this keeps what the drawing needs and says what it cannot draw.
+
+use crate::er;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Card {
@@ -19,12 +21,24 @@ pub struct Attr {
     pub name: String,
     /// "PK", "FK", "UK" and "?" drawn in the marks column
     pub marks: String,
+    /// the attribute's comment, drawn in the last column
+    pub comment: String,
+}
+
+/// what `classDef` and `style` can change about a table (Mermaid's own set for ER diagrams)
+#[derive(Debug, Clone, Default)]
+pub struct Style {
+    pub fill: Option<String>,
+    pub stroke: Option<String>,
+    pub stroke_width: Option<String>,
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Entity {
     pub name: String,
     pub attrs: Vec<Attr>,
+    pub style: Style,
 }
 
 #[derive(Debug, Clone)]
@@ -41,97 +55,17 @@ pub struct Rel {
 pub struct Model {
     pub entities: Vec<Entity>,
     pub rels: Vec<Rel>,
+    /// parts of the diagram that are read but not drawn, for the user
+    pub notes: Vec<String>,
 }
 
-/// Splits on whitespace, keeping "quoted strings" whole (quotes stripped).
-fn tokens(line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quoted = false;
-    let mut had_quote = false;
-    for ch in line.chars() {
-        match ch {
-            '"' => {
-                quoted = !quoted;
-                had_quote = true;
-            }
-            c if c.is_whitespace() && !quoted => {
-                if !cur.is_empty() || had_quote {
-                    out.push(std::mem::take(&mut cur));
-                    had_quote = false;
-                }
-            }
-            c => cur.push(c),
-        }
-    }
-    if !cur.is_empty() || had_quote {
-        out.push(cur);
-    }
-    out
-}
-
-/// the word forms Mermaid accepts for a cardinality ("zero or more", "only one", ...)
-fn card_words(words: &str) -> Option<Card> {
-    match words.trim().to_lowercase().as_str() {
-        "only one" | "1" | "one" => Some(Card::One),
-        "zero or one" | "one or zero" | "0..1" => Some(Card::ZeroOne),
-        "one or more" | "one or many" | "many(1)" | "1+" => Some(Card::OneMany),
-        "zero or more" | "zero or many" | "many(0)" | "0+" | "many" => Some(Card::ZeroMany),
-        _ => None,
-    }
-}
-
-fn card(token: &str) -> Option<Card> {
-    if let Some(c) = card_words(token) {
-        return Some(c);
-    }
-    // Left tokens read `|o` `||` `}o` `}|`; right tokens are their mirror
-    // (`o|` `||` `o{` `|{`). The generator also emits `o{` on the left.
-    let many = token.contains('{') || token.contains('}');
-    let zero = token.contains('o');
-    let one = token.contains('|');
-    match (many, zero, one) {
-        (true, true, _) => Some(Card::ZeroMany),
-        (true, false, true) => Some(Card::OneMany),
-        (false, true, true) => Some(Card::ZeroOne),
-        (false, false, true) => Some(Card::One),
-        _ => None,
-    }
-}
-
-fn mark_for(keys: &str, comment: &str) -> String {
-    let mut m = Vec::new();
-    for k in keys.split(',') {
-        let k = k.trim();
-        if matches!(k, "PK" | "FK" | "UK") {
-            m.push(k.to_string());
-        }
-    }
-    // The generator marks keys and nullables with emoji in the comment.
-    if comment.contains('\u{1F5DD}') {
-        m.push("PK".into());
-    }
-    if comment.contains('\u{1F512}') {
-        m.push("UK".into());
-    }
-    if comment.contains('\u{2753}') {
-        m.push("?".into());
-    }
-    if m.is_empty() && !comment.is_empty() && !comment.chars().any(|c| c as u32 > 0x2000) {
-        m.push(comment.to_string());
-    }
-    m.join(" ")
-}
-
-/// `id`, `id[alias]` or `id["alias"]` -> (id, display name)
-fn entity_ref(tok: &str) -> (String, String) {
-    let tok = tok.split(":::").next().unwrap_or(tok); // `p[PERSON]:::blue`: style classes are not drawn
-    match tok.find('[') {
-        Some(i) if tok.ends_with(']') => {
-            let alias = tok[i + 1..tok.len() - 1].trim().trim_matches('"').to_string();
-            (tok[..i].to_string(), if alias.is_empty() { tok[..i].to_string() } else { alias })
-        }
-        _ => (tok.to_string(), tok.to_string()),
+fn card(c: er::Cardinality) -> Card {
+    match c {
+        er::Cardinality::ZeroOrOne => Card::ZeroOne,
+        er::Cardinality::ZeroOrMore => Card::ZeroMany,
+        er::Cardinality::OneOrMore => Card::OneMany,
+        // the parent end of a parent-child relationship is drawn as a single line
+        er::Cardinality::OnlyOne | er::Cardinality::MdParent => Card::One,
     }
 }
 
@@ -147,138 +81,110 @@ fn plain(s: &str) -> String {
             _ => {}
         }
     }
-    out.replace("**", "").replace('*', "")
+    out.replace("**", "").replace('*', "").replace('`', "")
 }
 
-/// `A <words> to <words> B : label`, or `optionally to`; None if the line is not that form
-fn word_relation(line: &str) -> Option<(String, String, Card, Card, bool, String)> {
-    let (body, label) = match line.split_once(':') {
-        Some((b, l)) => (b.trim(), l.trim().trim_matches('"').to_string()),
-        None => (line, String::new()),
+/// The marks column: the keys (`PK, FK`), and the generator's emoji in the comment (a key, a
+/// unique constraint, a nullable column) as the same marks. What is left of the comment is text.
+fn marks_and_comment(keys: &[String], comment: &str) -> (String, String) {
+    let mut marks: Vec<String> = keys.iter().map(|k| k.to_uppercase()).collect();
+    let mut add = |m: &str| {
+        if !marks.iter().any(|x| x == m) {
+            marks.push(m.to_string());
+        }
     };
-    let (sep, dashed) = if let Some(i) = body.find(" optionally to ") { (i, true) } else { (body.find(" to ")?, false) };
-    let sep_len = if dashed { " optionally to ".len() } else { " to ".len() };
-    let (left, right) = (&body[..sep], &body[sep + sep_len..]);
-    // left = `A <cardinality words>`, right = `<cardinality words> B`; try every split of the words
-    let lw: Vec<&str> = left.split_whitespace().collect();
-    let rw: Vec<&str> = right.split_whitespace().collect();
-    for i in 1..lw.len() {
-        let Some(ca) = card_words(&lw[i..].join(" ")) else { continue };
-        for j in (1..rw.len()).rev() {
-            let Some(cb) = card_words(&rw[..j].join(" ")) else { continue };
-            return Some((lw[..i].join(" "), rw[j..].join(" "), ca, cb, dashed, label));
+    if comment.contains('\u{1F5DD}') {
+        add("PK");
+    }
+    if comment.contains('\u{1F512}') {
+        add("UK");
+    }
+    if comment.contains('\u{2753}') {
+        add("?");
+    }
+    // the emoji (and their variation selectors) are marks, not comment text
+    let text: String = comment.chars().filter(|c| !matches!(*c, '\u{1F5DD}' | '\u{1F512}' | '\u{2753}' | '\u{FE0F}' | '\u{1F50D}')).collect();
+    (marks.join(", "), plain(text.trim()))
+}
+
+/// a colour or length that is safe to put in an SVG attribute: `#f9f`, `red`, `rgb(1, 2, 3)`, `4px`
+fn safe_value(v: &str) -> Option<String> {
+    let v = v.trim();
+    (!v.is_empty() && v.len() <= 40 && v.chars().all(|c| c.is_ascii_alphanumeric() || "#(),.% -".contains(c))).then(|| v.to_string())
+}
+
+/// the properties of `classDef` and `style` lines that change how a table is drawn; the count
+/// of the others, which are not drawn
+fn apply_styles(style: &mut Style, lines: &[String]) -> usize {
+    let mut skipped = 0;
+    for line in lines {
+        let Some((k, v)) = line.split_once(':') else { continue };
+        let value = safe_value(v);
+        match (k.trim(), value) {
+            ("fill", Some(v)) => style.fill = Some(v),
+            ("stroke", Some(v)) => style.stroke = Some(v),
+            ("stroke-width", Some(v)) => style.stroke_width = Some(v.trim_end_matches("px").to_string()),
+            ("color", Some(v)) => style.color = Some(v),
+            _ => skipped += 1,
         }
     }
-    None
+    skipped
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 pub fn parse(src: &str) -> Result<Model, String> {
+    let doc = er::parse(src)?;
     let mut model = Model::default();
-    let mut index = std::collections::HashMap::<String, usize>::new();
-    let mut current: Option<usize> = None;
-    let mut in_front = false;
-
-    fn ent(model: &mut Model, index: &mut std::collections::HashMap<String, usize>, tok: &str) -> usize {
-        let (id, shown) = entity_ref(tok);
-        let shown = plain(&shown);
-        if let Some(&i) = index.get(&id) {
-            // an alias given later (or on a definition line) names the table
-            if shown != id {
-                model.entities[i].name = shown.clone();
-                index.insert(shown, i);
+    let mut index = std::collections::HashMap::<&str, usize>::new();
+    let mut skipped = 0;
+    for e in &doc.entities {
+        // classes in the order they were given, then the entity's own `style` lines
+        let mut style = Style::default();
+        for class in &e.classes {
+            if let Some(c) = doc.classes.iter().find(|c| &c.name == class) {
+                skipped += apply_styles(&mut style, &c.styles);
             }
-            return i;
         }
-        model.entities.push(Entity { name: shown.clone(), attrs: vec![] });
-        let i = model.entities.len() - 1;
-        index.insert(id, i);
-        index.insert(shown, i);
-        i
+        skipped += apply_styles(&mut style, &e.styles);
+        let shown = if e.alias.is_empty() { e.name.clone() } else { plain(&e.alias) };
+        index.insert(&e.name, model.entities.len());
+        model.entities.push(Entity {
+            name: shown,
+            attrs: e
+                .attributes
+                .iter()
+                .map(|a| {
+                    let (marks, comment) = marks_and_comment(&a.keys, &a.comment);
+                    Attr { ty: a.r#type.clone(), name: a.name.clone(), marks, comment }
+                })
+                .collect(),
+            style,
+        });
     }
-
-    for (n, raw) in src.lines().enumerate() {
-        let line = raw.trim();
-        if line == "---" {
-            in_front = !in_front;
-            continue;
+    let mut dropped = 0;
+    for r in &doc.relationships {
+        match (index.get(r.from.name.as_str()), index.get(r.to.name.as_str())) {
+            (Some(&a), Some(&b)) => model.rels.push(Rel { a, b, ca: card(r.from.cardinality), cb: card(r.to.cardinality), dashed: !r.identifying, label: plain(&r.label) }),
+            _ => dropped += 1,
         }
-        if in_front || line.is_empty() || line.starts_with("%%") || line == "erDiagram" {
-            continue;
-        }
-        // subgraphs group entities in Mermaid 13; here the entities are drawn ungrouped
-        if line.starts_with("subgraph") || (line == "end" && current.is_none()) {
-            continue;
-        }
-        if line.starts_with("direction ") || line.starts_with("accTitle") || line.starts_with("accDescr") || line.starts_with("title ") || line.starts_with("style ") || line.starts_with("classDef ") || line.starts_with("class ") {
-            continue;
-        }
-        if let Some(i) = current {
-            if line == "}" {
-                current = None;
-            } else {
-                let t = tokens(line);
-                if t.len() >= 2 {
-                    let keys = t.get(2).map(String::as_str).unwrap_or("");
-                    // `Type name "comment"` or `Type name PK "comment"`
-                    let (keys, comment) = if keys.chars().all(|c| c.is_ascii_uppercase() || c == ',') && !keys.is_empty() {
-                        (keys, t.get(3).map(String::as_str).unwrap_or(""))
-                    } else {
-                        ("", keys)
-                    };
-                    model.entities[i].attrs.push(Attr { ty: t[0].clone(), name: t[1].clone(), marks: mark_for(keys, comment) });
-                }
-            }
-            continue;
-        }
-        if let (Some(open), true) = (line.find('{'), line.ends_with('}')) {
-            // `BOOK { string title }`: a block on one line (not a relation such as `A ||--o{ B`)
-            let head = line[..open].trim();
-            if !head.is_empty() && !head.contains(' ') && !head.contains("--") && !head.contains("..") {
-                let i = ent(&mut model, &mut index, head);
-                let body = tokens(line[open + 1..line.len() - 1].trim());
-                if body.len() >= 2 {
-                    let keys = body.get(2).map(String::as_str).unwrap_or("");
-                    model.entities[i].attrs.push(Attr { ty: body[0].clone(), name: body[1].clone(), marks: mark_for(keys, "") });
-                }
-                continue;
-            }
-        }
-        if let Some(head) = line.strip_suffix('{') {
-            let t = tokens(head.trim());
-            if let Some(name) = t.first() {
-                current = Some(ent(&mut model, &mut index, name));
-                continue;
-            }
-        }
-        // word form: `A one or zero to one or more B : label` (`optionally to` is a dashed line)
-        if let Some(r) = word_relation(line) {
-            let a = ent(&mut model, &mut index, &r.0);
-            let b = ent(&mut model, &mut index, &r.1);
-            model.rels.push(Rel { a, b, ca: r.2, cb: r.3, dashed: r.4, label: r.5 });
-            continue;
-        }
-        // relation: A <card>--<card> B : label
-        let t = tokens(line);
-        // a lone name declares an entity with no attributes
-        if t.len() == 1 && !t[0].split(":::").next().unwrap_or("").contains(':') && !line.contains('{') {
-            ent(&mut model, &mut index, &t[0]);
-            continue;
-        }
-        if t.len() >= 3 {
-            let rel = &t[1];
-            let (dashed, pos) = if let Some(p) = rel.find("--") { (false, p) } else if let Some(p) = rel.find("..").or_else(|| rel.find(".-")).or_else(|| rel.find("-.")) { (true, p) } else { (false, usize::MAX) };
-            if pos != usize::MAX {
-                let (l, r) = (&rel[..pos], &rel[pos + 2..]);
-                if let (Some(ca), Some(cb)) = (card(l), card(r)) {
-                    let a = ent(&mut model, &mut index, &t[0]);
-                    let b = ent(&mut model, &mut index, &t[2]);
-                    let label = if t.len() > 4 { t[4..].join(" ") } else { String::new() };
-                    model.rels.push(Rel { a, b, ca, cb, dashed, label });
-                    continue;
-                }
-            }
-        }
-        return Err(format!("line {}: cannot parse `{}`", n + 1, line));
+    }
+    if dropped > 0 {
+        model.notes.push(format!("{} to a subgraph are not drawn", plural(dropped, "relation", "relations")));
+    }
+    if doc.direction != "TB" {
+        model.notes.push(format!("direction {} is not applied (the layout has no direction)", doc.direction));
+    }
+    if !doc.subgraphs.is_empty() {
+        model.notes.push(format!("{} drawn ungrouped", plural(doc.subgraphs.len(), "subgraph is", "subgraphs are")));
+    }
+    if skipped > 0 {
+        model.notes.push(format!("{} in classDef/style lines are not drawn (fill, stroke, stroke-width and color are)", plural(skipped, "property", "properties")));
+    }
+    if let Some(t) = &doc.title {
+        model.notes.push(format!("title \"{t}\" is not drawn"));
     }
     Ok(model)
 }
@@ -289,7 +195,7 @@ mod tests {
 
     #[test]
     fn word_cardinalities_and_optional_lines() {
-        let m = parse("erDiagram\n  A only one to zero or more B : owns\n  B many optionally to one or more C\n").unwrap();
+        let m = parse("erDiagram\n  A only one to zero or more B : owns\n  B many optionally to one or more C : uses\n").unwrap();
         assert_eq!((m.rels[0].ca, m.rels[0].cb, m.rels[0].dashed), (Card::One, Card::ZeroMany, false));
         assert_eq!(m.rels[0].label, "owns");
         assert_eq!((m.rels[1].ca, m.rels[1].cb, m.rels[1].dashed), (Card::ZeroMany, Card::OneMany, true));
@@ -303,13 +209,29 @@ mod tests {
         assert_eq!(names, ["CUSTOMER", "BOOK", "LONELY"]);
         assert_eq!(m.entities[1].attrs.len(), 1);
         assert_eq!((m.rels[0].a, m.rels[0].b), (0, 1)); // `c` still resolves to CUSTOMER
+        assert!(m.notes.iter().any(|n| n.contains("subgraph")));
     }
 
     #[test]
     fn numeric_cardinality_and_class_suffix() {
-        let m = parse("erDiagram\n  A 1--1 B\n  C 1.-1 D\n  p[PERSON]:::blue\n").unwrap();
+        let m = parse("erDiagram\n  A 1--1 B : x\n  C 1.-1 D : y\n  p[PERSON]:::blue\n").unwrap();
         assert_eq!((m.rels[0].ca, m.rels[0].cb), (Card::One, Card::One));
         assert!(m.rels[1].dashed);
         assert_eq!(m.entities.last().unwrap().name, "PERSON");
+    }
+
+    #[test]
+    fn keys_comments_and_the_generators_emoji() {
+        let m = parse("erDiagram\n  T {\n    int id PK, FK \"the key\"\n    string name \"\u{2753}\"\n    int n PK \"\u{1F5DD}\u{FE0F}\"\n  }\n").unwrap();
+        let a = &m.entities[0].attrs;
+        assert_eq!((a[0].marks.as_str(), a[0].comment.as_str()), ("PK, FK", "the key"));
+        assert_eq!((a[1].marks.as_str(), a[1].comment.as_str()), ("?", ""));
+        assert_eq!((a[2].marks.as_str(), a[2].comment.as_str()), ("PK", ""));
+    }
+
+    #[test]
+    fn errors_say_where() {
+        let e = parse("erDiagram\n  A ||--o{ B\n").unwrap_err();
+        assert!(e.contains("A ||--o{ B"), "{e}");
     }
 }

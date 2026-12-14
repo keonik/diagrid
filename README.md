@@ -72,7 +72,8 @@ The layout is usually less tangled as well. On 8 real schemas it has fewer edge 
 
 ## Limits
 
-- The Mermaid parser handles what `prisma-erd-generator` emits plus aliases, word cardinalities (`zero or more`, `optionally to`), inline blocks and subgraphs (drawn ungrouped): 235 of Mermaid's 239 ER test fixtures parse. Not supported: the `u` cardinality, operators with no spaces around them, and one fixture of exotic punctuation. Styles and `classDef` are ignored.
+- The Mermaid parser is a port of Mermaid's own ER grammar. It builds the same model as Mermaid 13's parser on all 861 cases of Mermaid's test corpus (accepting and rejecting the same text), and on about 33,000 mutated inputs, except that front matter is not validated as YAML: it reads only `title`. It draws everything Mermaid's ER diagrams contain except what is listed here.
+- Drawn: entities, aliases, attributes with `PK`, `FK`, `UK` keys and comments, every cardinality and line form, relationship labels, and the `fill`, `stroke`, `stroke-width` and `color` of `classDef`, `class`, `style` and `:::`. Read but not drawn (the command says so): `direction` (the layout has no direction), subgraph grouping (tables are drawn ungrouped; relations to a subgraph are skipped), the front matter `title`, `accTitle`/`accDescr`, other style properties, and `config`.
 - No PDF, `themeVariables` or `mermaidConfig`.
 - The layout ignores edge direction, so it is not a layered top-down layout. On diagrams up to 60 relations the layout leaves room for each relation's label; bigger ones do not, so labels there can sit on a table's edge.
 - Tested on macOS locally; CI builds and smoke-tests Linux and Windows.
@@ -80,10 +81,12 @@ The layout is usually less tangled as well. On 8 real schemas it has fewer edge 
 ## Development
 
 ```sh
-cargo test --release
+cargo test --release                  # unit tests, and the conformance tests below
 cargo build --release
 python3 scripts/fetch_schemas.py   # real schemas for benchmarking, into schemas/ (needs gh, and a prisma-erd-generator checkout to make .mmd)
 ```
+
+**Conformance.** `tests/conformance.rs` parses every case in `tests/corpus/er.json` and compares the result with what Mermaid 13's own parser built for it; `tests/render_corpus.rs` draws every accepted case and fails on an overlap or an edge through a table. For more than the corpus, `scripts/fuzz_parity.sh` mutates the corpus and compares against a live Mermaid install (see `tests/corpus/NOTICE.md`).
 
 The Mermaid 13 comparison lives in the [prisma-erd-generator](https://github.com/keonik/prisma-erd-generator) `mermaid-v13` renderer ([#349](https://github.com/keonik/prisma-erd-generator/pull/349), tracked in [#348](https://github.com/keonik/prisma-erd-generator/issues/348)).
 

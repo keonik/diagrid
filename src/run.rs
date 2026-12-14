@@ -36,6 +36,9 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
     let sizes: Vec<_> = boxes.iter().map(|b| b.size).collect();
     let edges: Vec<_> = model.rels.iter().map(|r| (r.a, r.b)).collect();
     let mut warnings = String::new();
+    for n in &model.notes {
+        warnings += &format!("note: {n}\n");
+    }
     let pinned = match &job.layout_in {
         Some(path) => {
             let (pinned, unknown) = layout_io::read(path, model).map_err(|e| format!("layout error: {e}"))?;

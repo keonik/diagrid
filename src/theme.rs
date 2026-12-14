@@ -18,6 +18,12 @@ pub struct Tone {
     pub stripe: String,
     /// colour of the small PK / ? / UK marks, which must read on `body` and `stripe`
     pub mark: String,
+    /// fill of the body rows (stripes still alternate against it unless a class sets `fill`)
+    pub body: String,
+    /// colour of the text
+    pub ink: String,
+    /// width of the outline
+    pub width: String,
 }
 
 enum Kind {
@@ -49,12 +55,34 @@ impl Theme {
         })
     }
 
+    /// the tone of one entity: the theme's, with the `fill`, `stroke`, `stroke-width` and `color`
+    /// its classes and `style` lines set
+    pub fn tone_for(&self, e: &crate::parse::Entity) -> Tone {
+        let mut t = self.tone(&e.name);
+        if let Some(f) = &e.style.fill {
+            t.head = f.clone();
+            t.body = f.clone();
+            t.stripe = f.clone();
+        }
+        if let Some(c) = &e.style.stroke {
+            t.stroke = c.clone();
+        }
+        if let Some(w) = &e.style.stroke_width {
+            t.width = w.clone();
+        }
+        if let Some(c) = &e.style.color {
+            t.ink = c.clone();
+            t.mark = c.clone();
+        }
+        t
+    }
+
     pub fn tone(&self, entity: &str) -> Tone {
         let h = hue(entity);
         match &self.kind {
-            Kind::Hue => Tone { stroke: hsl(h, 60.0, 48.0), head: hsl(h, 62.0, 90.0), stripe: hsl(h, 60.0, 97.0), mark: hsl(h, 70.0, 26.0) },
-            Kind::DarkHue => Tone { stroke: hsl(h, 70.0, 65.0), head: hsl(h, 32.0, 22.0), stripe: "#2c2f5c".into(), mark: hsl(h, 80.0, 76.0) },
-            Kind::Fixed { stroke, head, stripe, mark } => Tone { stroke: (*stroke).into(), head: (*head).into(), stripe: (*stripe).into(), mark: (*mark).into() },
+            Kind::Hue => Tone { stroke: hsl(h, 60.0, 48.0), head: hsl(h, 62.0, 90.0), stripe: hsl(h, 60.0, 97.0), mark: hsl(h, 70.0, 26.0), body: self.body.into(), ink: self.ink.into(), width: "1.5".into() },
+            Kind::DarkHue => Tone { stroke: hsl(h, 70.0, 65.0), head: hsl(h, 32.0, 22.0), stripe: "#2c2f5c".into(), mark: hsl(h, 80.0, 76.0), body: self.body.into(), ink: self.ink.into(), width: "1.5".into() },
+            Kind::Fixed { stroke, head, stripe, mark } => Tone { stroke: (*stroke).into(), head: (*head).into(), stripe: (*stripe).into(), mark: (*mark).into(), body: self.body.into(), ink: self.ink.into(), width: "1.5".into() },
         }
     }
 }

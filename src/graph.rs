@@ -43,7 +43,7 @@ pub fn parse(src: &str) -> Result<Model, String> {
     let mut index = HashMap::<String, usize>::new();
     let mut ent = |model: &mut Model, id: &str| -> usize {
         *index.entry(id.to_string()).or_insert_with(|| {
-            model.entities.push(Entity { name: id.to_string(), attrs: vec![] });
+            model.entities.push(Entity { name: id.to_string(), attrs: vec![], style: Default::default() });
             model.entities.len() - 1
         })
     };
@@ -56,8 +56,8 @@ pub fn parse(src: &str) -> Result<Model, String> {
         let i = ent(&mut model, &id);
         for row in node.get("rows").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
             model.entities[i].attrs.push(match row {
-                Value::String(s) => Attr { ty: String::new(), name: s.clone(), marks: String::new() },
-                v => Attr { ty: text(v, "type"), name: text(v, "name"), marks: text(v, "marks") },
+                Value::String(s) => Attr { ty: String::new(), name: s.clone(), marks: String::new(), comment: String::new() },
+                v => Attr { ty: text(v, "type"), name: text(v, "name"), marks: text(v, "marks"), comment: text(v, "comment") },
             });
         }
     }
