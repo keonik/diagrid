@@ -168,6 +168,8 @@ pub struct Edge {
     /// the link names a subgraph at this end: the line stops at the subgraph's border
     pub from_cluster: Option<usize>,
     pub to_cluster: Option<usize>,
+    /// ranks the link spans at least (Mermaid's link length: `-->` is 1, `--->` is 2)
+    pub min_len: u32,
 }
 
 pub struct Cluster {
@@ -746,7 +748,7 @@ mod tests {
         for i in 0..shapes.len() - 1 {
             let stroke = [Stroke::Normal, Stroke::Thick, Stroke::Dotted][i % 3];
             let end = [Head::Arrow, Head::Circle, Head::Cross, Head::None][i % 4];
-            edges.push(Edge { from: i, to: i + 1, stroke, start: if i % 5 == 0 { Head::Arrow } else { Head::None }, end, label: if i % 2 == 0 { format!("link {i}") } else { String::new() }, style: Style::default(), from_cluster: None, to_cluster: None });
+            edges.push(Edge { from: i, to: i + 1, stroke, start: if i % 5 == 0 { Head::Arrow } else { Head::None }, end, label: if i % 2 == 0 { format!("link {i}") } else { String::new() }, style: Style::default(), from_cluster: None, to_cluster: None, min_len: 1 });
         }
         let flow = Flow { nodes, edges, clusters: vec![Cluster { title: "A group".into(), style: Style::default() }] };
         let sized = size_nodes(&flow, &m);

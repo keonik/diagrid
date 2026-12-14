@@ -256,7 +256,7 @@ pub fn build(doc: &Document, m: &Metrics) -> Built {
         if let Some(lines) = &e.style {
             skipped += style.apply(lines);
         }
-        edges.push(Edge { from: a, to: b, stroke, start, end, label: plain_label(&e.text, e.label_type), style, from_cluster: cluster_of(&e.start), to_cluster: cluster_of(&e.end) });
+        edges.push(Edge { from: a, to: b, stroke, start, end, label: plain_label(&e.text, e.label_type), style, from_cluster: cluster_of(&e.start), to_cluster: cluster_of(&e.end), min_len: e.length.unwrap_or(1) });
     }
     Built { flow: Flow { nodes, edges, clusters: drawn_clusters }, direction: direction(&doc.direction), clusters, skipped }
 }
@@ -305,7 +305,7 @@ pub fn render(built: &Built, theme: &str, fast: bool, m: &Metrics, format: Forma
     let palette = Palette::by_name(theme)?;
     let sized = flowdraw::size_nodes(&built.flow, m);
     let nodes: Vec<layered::Node> = sized.iter().map(|s| layered::Node { w: s.w, h: s.h }).collect();
-    let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)) }).collect();
+    let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)), min_len: e.min_len }).collect();
     let t1 = t.elapsed();
     let params = layered::Params { direction: built.direction, fast, ..Default::default() };
     let lay = layered::layout(&nodes, &edges, &built.clusters, &params);

@@ -96,9 +96,9 @@ Cold process, SVG, one run per invocation (`python3 bench/flow_bench.py`, macOS 
 |---|---|---|
 | 50 | 2 ms | 85 ms |
 | 200 | 3 ms | 95 ms |
-| 1,000 | 8 to 13 ms | 139 to 173 ms |
+| 1,000 | 8 to 12 ms | 139 to 175 ms |
 
-Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where diagrid's parse, layout and drawing take about 17 ms (3.5 ms layout in `--fast`). Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
+Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where diagrid's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes diagrid takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
 
 ## Limits
 
