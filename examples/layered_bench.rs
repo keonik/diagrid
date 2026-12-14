@@ -39,7 +39,7 @@ fn make_graph(shape: &str, n: usize) -> Graph {
     let target = n + n / 2;
     let mut edges: Vec<Edge> = vec![];
     let mut clusters: Vec<Cluster> = vec![];
-    let e = |a: usize, b: usize, label: Option<(f32, f32)>| Edge { from: a, to: b, label };
+    let e = |a: usize, b: usize, label: Option<(f32, f32)>| Edge { from: a, to: b, label, min_len: 0 };
     match shape {
         "random" | "labels" | "clusters" => {
             let span = ((n as f64).sqrt() as usize).max(6);
@@ -162,6 +162,21 @@ fn make_graph(shape: &str, n: usize) -> Graph {
             }
             clusters.push(Cluster { nodes: (free..free).collect(), children: ch, pad: 12.0, title: (90.0, 18.0) });
         }
+        "dag" => {
+            // mimics scripts/gen_flowcharts.py dag: each node links to a random earlier node within 30 back,
+            // half of them also to a random earlier node anywhere (many long edges), 15% labelled
+            for i in 1..n {
+                let lab = |r: &mut Rng| if r.below(100) < 15 { Some((30.0 + r.below(20) as f32, 16.0)) } else { None };
+                let a = i - 1 - r.below(i.min(30));
+                let l = lab(&mut r);
+                edges.push(e(a, i, l));
+                if r.below(2) == 0 && i > 3 {
+                    let a = r.below(i);
+                    let l = lab(&mut r);
+                    edges.push(e(a, i, l));
+                }
+            }
+        }
         "layered" => {
             let width = ((n as f64).sqrt() as usize).max(3);
             let layers = n.div_ceil(width);
@@ -264,7 +279,7 @@ fn median(v: &mut [f64]) -> f64 {
 
 fn time_cmd(args: &[String]) {
     let sizes: Vec<usize> = if args.is_empty() { vec![100, 1000, 10000, 100000] } else { args.iter().map(|s| s.parse().unwrap()).collect() };
-    let shapes = ["random", "layered", "tree", "clusters", "subgraphs", "big", "nested", "labels"];
+    let shapes = ["random", "layered", "tree", "clusters", "subgraphs", "big", "nested", "labels", "dag"];
     println!("{:<9} {:>7} {:>8} | {:>10} {:>10} | {:>9} {:>11}", "shape", "nodes", "edges", "full ms", "fast ms", "crossings", "edge length");
     for shape in shapes {
         for &n in &sizes {
@@ -307,7 +322,7 @@ fn from_json(v: &Value) -> Graph {
             .as_array()
             .unwrap()
             .iter()
-            .map(|e| Edge { from: e[0].as_u64().unwrap() as usize, to: e[1].as_u64().unwrap() as usize, label: e[2].as_array().map(|l| (f(&l[0]), f(&l[1]))) })
+            .map(|e| Edge { from: e[0].as_u64().unwrap() as usize, to: e[1].as_u64().unwrap() as usize, label: e[2].as_array().map(|l| (f(&l[0]), f(&l[1]))), min_len: 0 })
             .collect(),
         clusters: v["clusters"]
             .as_array()

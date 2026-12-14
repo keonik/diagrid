@@ -39,7 +39,7 @@ fn random_dag(n: usize, per: f32, labels: usize, r: &mut Rng) -> Graph {
         let b = (a + 1 + r.below((n - a - 1).clamp(1, 12))).min(n - 1);
         if a != b {
             let label = if r.chance(labels) { Some((20.0 + r.below(40) as f32, 14.0)) } else { None };
-            edges.push(Edge { from: a, to: b, label });
+            edges.push(Edge { from: a, to: b, label, min_len: 0 });
         }
     }
     Graph { nodes: sizes(n, r), edges, clusters: vec![], dag: true }
@@ -50,19 +50,19 @@ fn with_cycles(mut g: Graph, extra: usize, loops: usize, r: &mut Rng) -> Graph {
     for _ in 0..extra {
         let a = r.below(n);
         let b = r.below(n);
-        g.edges.push(Edge { from: a, to: b, label: None });
+        g.edges.push(Edge { from: a, to: b, label: None, min_len: 0 });
     }
     for _ in 0..loops {
         let a = r.below(n);
         let label = if r.chance(50) { Some((24.0, 14.0)) } else { None };
-        g.edges.push(Edge { from: a, to: a, label });
+        g.edges.push(Edge { from: a, to: a, label, min_len: 0 });
     }
     g.dag = false;
     g
 }
 
 fn tree(n: usize, r: &mut Rng) -> Graph {
-    let edges = (1..n).map(|i| Edge { from: r.below(i), to: i, label: None }).collect();
+    let edges = (1..n).map(|i| Edge { from: r.below(i), to: i, label: None, min_len: 0 }).collect();
     Graph { nodes: sizes(n, r), edges, clusters: vec![], dag: true }
 }
 
@@ -71,10 +71,10 @@ fn grid(w: usize, h: usize, r: &mut Rng) -> Graph {
     for y in 0..h {
         for x in 0..w {
             if x + 1 < w {
-                edges.push(Edge { from: y * w + x, to: y * w + x + 1, label: None });
+                edges.push(Edge { from: y * w + x, to: y * w + x + 1, label: None, min_len: 0 });
             }
             if y + 1 < h {
-                edges.push(Edge { from: y * w + x, to: (y + 1) * w + x, label: None });
+                edges.push(Edge { from: y * w + x, to: (y + 1) * w + x, label: None, min_len: 0 });
             }
         }
     }
@@ -85,7 +85,7 @@ fn bipartite(a: usize, b: usize, per: usize, r: &mut Rng) -> Graph {
     let mut edges = vec![];
     for i in 0..a {
         for _ in 0..per {
-            edges.push(Edge { from: i, to: a + r.below(b), label: None });
+            edges.push(Edge { from: i, to: a + r.below(b), label: None, min_len: 0 });
         }
     }
     Graph { nodes: sizes(a + b, r), edges, clusters: vec![], dag: true }
@@ -123,14 +123,14 @@ fn big_subgraphs(n: usize, r: &mut Rng) -> Graph {
     for g in 0..ng {
         let (lo, hi) = (g * per, ((g + 1) * per).min(n));
         for i in lo + 1..hi {
-            edges.push(Edge { from: lo + r.below(i - lo), to: i, label: None });
+            edges.push(Edge { from: lo + r.below(i - lo), to: i, label: None, min_len: 0 });
         }
         clusters.push(Cluster { nodes: (lo..hi).collect(), children: vec![], pad: 10.0, title: (80.0, 18.0) });
     }
     for _ in 0..edges.len() / 8 {
         let (a, b) = (r.below(n), r.below(n));
         if a / per != b / per {
-            edges.push(Edge { from: a.min(b), to: a.max(b), label: None });
+            edges.push(Edge { from: a.min(b), to: a.max(b), label: None, min_len: 0 });
         }
     }
     Graph { nodes: sizes(n, r), edges, clusters, dag: false }
@@ -146,7 +146,7 @@ fn nested_system(n: usize, r: &mut Rng) -> Graph {
         let lo = if i < free { 0 } else { free + (i - free) / gsz * gsz };
         let a = if i > lo { lo + r.below(i - lo) } else { r.below(i) };
         let label = if r.chance(15) { Some((30.0, 14.0)) } else { None };
-        edges.push(Edge { from: a, to: i, label });
+        edges.push(Edge { from: a, to: i, label, min_len: 0 });
     }
     let mut cl = vec![];
     for k in 0..groups {
@@ -406,7 +406,7 @@ fn empty_and_tiny() {
     assert_eq!(l.pos, vec![(0.0, 0.0)]);
     assert_eq!(l.size, (10.0, 10.0));
     // invalid indices are ignored, not panics
-    let l = layout(&[Node { w: 10.0, h: 10.0 }], &[Edge { from: 0, to: 5, label: None }], &[Cluster { nodes: vec![7], children: vec![9, 0], ..Default::default() }], &p);
+    let l = layout(&[Node { w: 10.0, h: 10.0 }], &[Edge { from: 0, to: 5, label: None, min_len: 0 }], &[Cluster { nodes: vec![7], children: vec![9, 0], ..Default::default() }], &p);
     assert_eq!(l.pos.len(), 1);
     assert_eq!(l.routes.len(), 1);
 }
@@ -445,9 +445,9 @@ fn cycles_loops_multi_edges() {
                 let a = r.below(n);
                 let b = r.below(n);
                 if a != b {
-                    g.edges.push(Edge { from: a, to: b, label: None });
-                    g.edges.push(Edge { from: a, to: b, label: None });
-                    g.edges.push(Edge { from: b, to: a, label: None });
+                    g.edges.push(Edge { from: a, to: b, label: None, min_len: 0 });
+                    g.edges.push(Edge { from: a, to: b, label: None, min_len: 0 });
+                    g.edges.push(Edge { from: b, to: a, label: None, min_len: 0 });
                 }
             }
             check(&g, &p, &format!("cyclic n={n} {name}"));
@@ -516,7 +516,7 @@ fn fast_and_full_agree_on_validity_big() {
 fn long_chain_does_not_overflow_the_stack() {
     let n = 100_000;
     let nodes = vec![Node { w: 20.0, h: 10.0 }; n];
-    let edges: Vec<Edge> = (1..n).map(|i| Edge { from: i - 1, to: i, label: None }).collect();
+    let edges: Vec<Edge> = (1..n).map(|i| Edge { from: i - 1, to: i, label: None, min_len: 0 }).collect();
     let l = layout(&nodes, &edges, &[], &Params { fast: true, ..Params::default() });
     assert_eq!(l.pos.len(), n);
     assert!(l.pos[n - 1].1 > l.pos[0].1);
@@ -540,10 +540,10 @@ fn star_and_hub_graphs() {
     let mut r = Rng(1);
     let n = 3000;
     let nodes = sizes(n, &mut r);
-    let edges: Vec<Edge> = (1..n).map(|i| Edge { from: 0, to: i, label: None }).collect();
+    let edges: Vec<Edge> = (1..n).map(|i| Edge { from: 0, to: i, label: None, min_len: 0 }).collect();
     let g = Graph { nodes, edges, clusters: vec![], dag: true };
     check(&g, &Params::default(), "star");
-    let edges: Vec<Edge> = (1..n).map(|i| Edge { from: i, to: 0, label: None }).collect();
+    let edges: Vec<Edge> = (1..n).map(|i| Edge { from: i, to: 0, label: None, min_len: 0 }).collect();
     let g = Graph { nodes: sizes(n, &mut r), edges, clusters: vec![], dag: true };
     check(&g, &Params { direction: Direction::LR, ..Params::default() }, "in-star");
 }
@@ -557,4 +557,63 @@ fn realistic_cluster_shapes() {
             check(&nested_system(n, &mut r), &p, &format!("nested n={n} {name}"));
         }
     }
+}
+
+#[test]
+fn min_len_stretches_edges() {
+    let n = Node { w: 40.0, h: 20.0 };
+    for (name, p) in all_params() {
+        let nodes = vec![n; 3];
+        let e = |from, to, label, min_len| Edge { from, to, label, min_len };
+        let edges = vec![e(0, 1, None, 0), e(1, 2, None, 1), e(0, 2, None, 3)];
+        let l = layout(&nodes, &edges, &[], &p);
+        let rank_axis = |v: usize| match p.direction {
+            Direction::TB => l.pos[v].1,
+            Direction::BT => -l.pos[v].1,
+            Direction::LR => l.pos[v].0,
+            Direction::RL => -l.pos[v].0,
+        };
+        // C is at least 3 ranks below A: two ranks of A..B..C chain would put it only 2 down
+        let (a, c) = (rank_axis(0), rank_axis(2));
+        assert!(c - a >= 3.0 * 20.0 + 2.0 * 25.0 - 0.5, "{name}: A->C min_len 3 gave {}", c - a);
+        let dummy_free = layout(&nodes, &[e(0, 1, None, 1), e(1, 2, None, 0), e(0, 2, None, 0)], &[], &p);
+        let ra = |v: usize| if matches!(p.direction, Direction::TB | Direction::BT) { dummy_free.pos[v].1 } else { dummy_free.pos[v].0 };
+        assert!((ra(2) - ra(0)).abs() < (c - a).abs() + 1.0, "{name}");
+        // a labelled edge still spans two ranks, a longer min_len wins over it
+        let l2 = layout(&nodes[..2], &[e(0, 1, Some((30.0, 14.0)), 4)], &[], &p);
+        let d = |v: usize| match p.direction { Direction::TB | Direction::BT => l2.pos[v].1, _ => l2.pos[v].0 };
+        assert!((d(1) - d(0)).abs() >= 130.0, "{name}: labelled min_len 4");
+    }
+}
+
+/// each node links to a random earlier node, half of them to a second one anywhere: lots of long
+/// edges, so hundreds of thousands of dummies (exercises the big-graph paths: relabelling,
+/// identity initial order, fewer sweeps, parallel routes)
+fn long_edge_dag(n: usize, r: &mut Rng) -> Graph {
+    let mut edges = vec![];
+    for i in 1..n {
+        let a = i - 1 - r.below(i.min(30));
+        let label = if r.chance(15) { Some((30.0, 16.0)) } else { None };
+        edges.push(Edge { from: a, to: i, label, min_len: 0 });
+        if r.chance(50) && i > 3 {
+            edges.push(Edge { from: r.below(i), to: i, label: None, min_len: 0 });
+        }
+    }
+    Graph { nodes: sizes(n, r), edges, clusters: vec![], dag: true }
+}
+
+#[test]
+fn long_edge_dags_take_the_big_graph_paths() {
+    let mut r = Rng(77);
+    let g = long_edge_dag(3600, &mut r);
+    check(&g, &Params::default(), "long-edge dag full");
+    check(&g, &Params { direction: Direction::LR, fast: true, ..Params::default() }, "long-edge dag fast LR");
+    // same graph, single-threaded, must give the same layout as the threaded run
+    let a = layout(&g.nodes, &g.edges, &g.clusters, &Params::default());
+    let b = layout(&g.nodes, &g.edges, &g.clusters, &Params { threads: 1, ..Params::default() });
+    assert_eq!(a.pos, b.pos);
+    assert_eq!(a.routes, b.routes);
+    // with clusters on top of enough items to relabel
+    let g = with_clusters(long_edge_dag(1500, &mut r), 25, &mut r);
+    check(&g, &Params::default(), "long-edge dag with clusters");
 }
