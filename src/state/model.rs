@@ -13,12 +13,28 @@
 //! Mermaid's parser builds (minus AST ids, warnings and source ranges).
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use serde::Serialize;
 
 use super::yaml::is_js_space;
 
 type R<T> = Result<T, String>;
+
+/// a small fast hasher (FxHash) for the id maps
+#[derive(Default)]
+pub(crate) struct Fx(u64);
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+    }
+}
+pub(crate) type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 /// Limits on the diagram, as Mermaid's `Limits`
 #[derive(Clone, Copy, Debug)]
@@ -277,12 +293,12 @@ struct GraphNode {
 
 pub(crate) struct Builder {
     limits: Limits,
-    table: HashMap<String, TableEntry>,
-    class_index: HashMap<String, usize>,
+    table: FxMap<String, TableEntry>,
+    class_index: FxMap<String, usize>,
     classes: Vec<Class>,
     links: Vec<Link>,
     nodes: Vec<GraphNode>,
-    records: HashMap<String, usize>,
+    records: FxMap<String, usize>,
     regions: Vec<Region>,
     transitions: Vec<Transition>,
     notes: Vec<Note>,
@@ -315,12 +331,12 @@ impl Builder {
     pub fn new(limits: Limits) -> Builder {
         Builder {
             limits,
-            table: HashMap::new(),
-            class_index: HashMap::new(),
+            table: FxMap::default(),
+            class_index: FxMap::default(),
             classes: Vec::new(),
             links: Vec::new(),
             nodes: Vec::new(),
-            records: HashMap::new(),
+            records: FxMap::default(),
             regions: Vec::new(),
             transitions: Vec::new(),
             notes: Vec::new(),

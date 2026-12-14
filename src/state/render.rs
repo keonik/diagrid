@@ -7,12 +7,9 @@
 //! box joined to its state by a dotted line. The drawing and proportions follow what Mermaid 13
 //! draws. The SVG is written straight into one pre-sized buffer.
 
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
-
-use super::model::{Document, Limits};
+use super::model::{Document, FxMap, Limits};
 use crate::flowchart::LabelType;
-use crate::flowdraw::{Palette, Style, wrap};
+use crate::flowdraw::{Palette, Style};
 use crate::layered;
 use crate::text::Metrics;
 
@@ -28,6 +25,10 @@ pub struct Rendered {
 const FONT: f32 = 14.0;
 const LH: f32 = 16.1;
 const MIN_W: f32 = 136.0;
+/// where a state's title, a note and a transition label wrap
+const WRAP_STATE: f32 = 98.0;
+const WRAP_NOTE: f32 = 172.0;
+const WRAP_LABEL: f32 = 202.0;
 const PAD_X: f32 = 12.0;
 const TITLE_H: f32 = 28.1;
 const CL_PAD: f32 = 20.0;
@@ -36,20 +37,6 @@ const SW: &str = "2";
 
 // ---------------------------------------------------------------------------------------------
 // small helpers
-
-#[derive(Default)]
-struct Fx(u64);
-impl Hasher for Fx {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
-        }
-    }
-}
-type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 /// text widths at the state font, with a table for ASCII
 struct Meas<'a> {
@@ -260,21 +247,24 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
                 let mut nt = 0;
                 let mut nd = 0;
                 let mut wmax: f32 = 0.0;
+                // a box with a title alone wraps it (Mermaid wraps it at the width of the smallest
+                // box); one with lines below the divider does not
+                let wraps = s.descriptions.len() <= 1;
                 if s.descriptions.is_empty() {
-                    d.texts.push(s.id.clone());
-                    wmax = me.w(&s.id);
-                    nt = 1;
+                    nt = push_wrapped(&mut d.texts, me, &s.id, WRAP_STATE, &mut wmax);
                 } else {
                     for (k, desc) in s.descriptions.iter().enumerate() {
-                        let ls = lines_of(desc, md.contains(&k));
-                        for l in ls {
-                            wmax = wmax.max(me.w(&l));
+                        for l in lines_of(desc, md.contains(&k)) {
+                            let added = if wraps { push_wrapped(&mut d.texts, me, &l, WRAP_STATE, &mut wmax) } else {
+                                wmax = wmax.max(me.w(&l));
+                                d.texts.push(l);
+                                1
+                            };
                             if k == 0 {
-                                nt += 1;
+                                nt += added;
                             } else {
-                                nd += 1;
+                                nd += added;
                             }
-                            d.texts.push(l);
                         }
                     }
                 }
@@ -386,10 +376,8 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
         let mut nt = 0;
         if !t.label.is_empty() {
             for l in lines_of(&t.label, false) {
-                for w in wrap_line(me, &l) {
-                    d.texts.push(w);
-                    nt += 1;
-                }
+                let mut unused: f32 = 0.0;
+                nt += push_wrapped(&mut d.texts, me, &l, WRAP_LABEL, &mut unused);
             }
         }
         d.edges.push(DEdge { from: a, to: b, t0, nt, note: false, from_cluster: fc, to_cluster: tc, owner });
@@ -406,9 +394,7 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
         let mut wmax: f32 = 0.0;
         let mut nt = 0;
         for l in lines_of(&n.text, false) {
-            wmax = wmax.max(me.w(&l));
-            d.texts.push(l);
-            nt += 1;
+            nt += push_wrapped(&mut d.texts, me, &l, WRAP_NOTE, &mut wmax);
         }
         let nn = d.nodes.len() as u32;
         d.nodes.push(DNode { sh: Sh::Note, state: NONE, w: wmax + 30.0, h: nt as f32 * LH + 30.0, t0, nt, nd: 0, style: NONE });
@@ -419,6 +405,9 @@ fn build(doc: &Document, me: &Meas, notes: &mut Vec<String>) -> Drawing {
         d.edges.push(DEdge { from, to, t0: 0, nt: 0, note: true, from_cluster: fc, to_cluster: tc, owner: false });
     }
 
+    if doc.direction != "TB" && !doc.regions.is_empty() || (doc.direction != "TB" && doc.states.iter().any(|s| s.kind == "composite")) {
+        notes.push(format!("composite states follow the diagram's direction ({}); Mermaid lays them out top to bottom unless they set their own `direction`", doc.direction));
+    }
     if !doc.links.is_empty() {
         notes.push(format!("{} click link(s) are drawn as links on the state, with no tooltip", doc.links.len()));
     }
@@ -547,11 +536,36 @@ fn resolve_anchor(d: &Drawing, c: usize, first: &mut [u32], last: &mut [u32], do
     last[c] = last[k];
 }
 
-fn wrap_line(me: &Meas, l: &str) -> Vec<String> {
-    if me.w(l) <= 200.0 {
-        return vec![l.to_string()];
+/// `l` onto `out` as lines no wider than `limit` where it has spaces to break at (a word wider than
+/// that stays whole); returns the number of lines added and widens `wmax` to the widest
+fn push_wrapped(out: &mut Vec<String>, me: &Meas, l: &str, limit: f32, wmax: &mut f32) -> u32 {
+    let w = me.w(l);
+    if w <= limit || !l.contains(' ') {
+        *wmax = wmax.max(w);
+        out.push(l.to_string());
+        return 1;
     }
-    wrap(me.m, l, FONT)
+    let space = me.w(" ");
+    let mut n = 0;
+    let (mut line, mut lw) = (String::new(), 0.0f32);
+    for word in l.split(' ').filter(|x| !x.is_empty()) {
+        let ww = me.w(word);
+        if !line.is_empty() && lw + space + ww > limit {
+            *wmax = wmax.max(lw);
+            out.push(std::mem::take(&mut line));
+            n += 1;
+            lw = 0.0;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+            lw += space;
+        }
+        line.push_str(word);
+        lw += ww;
+    }
+    *wmax = wmax.max(lw);
+    out.push(line);
+    n + 1
 }
 
 /// the style a state's classes and `style` lines make, as an index (NONE for the default)
@@ -1011,7 +1025,7 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, theme: &str, me: &Mea
         num(&mut o, size.0 / 2.0);
         o.push_str("\" y=\"");
         num(&mut o, -10.0);
-        o.push_str("\" text-anchor=\"middle\" font-size=\"18\" font-weight=\"700\" fill=\"");
+        o.push_str("\" text-anchor=\"middle\" font-size=\"18\" fill=\"");
         o.push_str(p.text);
         o.push_str("\">");
         esc(&mut o, t);

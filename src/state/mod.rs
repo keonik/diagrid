@@ -48,3 +48,61 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
     doc.embeds = embeds;
     Ok(doc)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_chain() {
+        let d = parse("stateDiagram-v2\n  [*] --> Still\n  Still --> Moving : go\n  Moving --> [*]\n").unwrap();
+        let ids: Vec<_> = d.states.iter().map(|s| (s.id.as_str(), s.kind)).collect();
+        assert_eq!(ids, [("root_start", "start"), ("Still", "plain"), ("Moving", "plain"), ("root_end", "end")]);
+        assert_eq!(d.transitions[1].label, "go");
+        assert_eq!(d.transitions[2].id, "edge2");
+        assert_eq!(d.direction, "TB");
+    }
+
+    #[test]
+    fn composites_and_regions() {
+        let d = parse("stateDiagram-v2\n  state A {\n    [*] --> B\n    --\n    C --> D\n  }\n  state \"Long name\" as L\n  L : more\n").unwrap();
+        let a = d.states.iter().find(|s| s.id == "A").unwrap();
+        assert_eq!(a.kind, "composite");
+        assert_eq!(d.regions.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["A:region1", "A:region2"]);
+        let b = d.states.iter().find(|s| s.id == "B").unwrap();
+        assert_eq!(b.parent.as_deref(), Some("A:region1"));
+        let l = d.states.iter().find(|s| s.id == "L").unwrap();
+        assert_eq!(l.descriptions, ["Long name", "more"]);
+    }
+
+    #[test]
+    fn styles_notes_pseudo_states() {
+        let d = parse("stateDiagram\n  classDef hot fill:#f96,color:#000\n  class A hot\n  style B fill:#fff\n  note left of A : hi\n  state f <<fork>>\n  A --> f\n").unwrap();
+        assert_eq!(d.classes[0].text_styles, ["fill:#000"]);
+        assert_eq!(d.states.iter().find(|s| s.id == "A").unwrap().classes, ["hot"]);
+        assert_eq!(d.states.iter().find(|s| s.id == "f").unwrap().kind, "fork");
+        assert_eq!((d.notes[0].side, d.notes[0].text.as_str()), ("left", "hi"));
+    }
+
+    #[test]
+    fn rejects_what_mermaid_rejects() {
+        assert!(parse("A --> B").is_err());
+        assert!(parse("stateDiagram-v2\n  A -> B").is_err());
+        assert!(parse("stateDiagram-v2\n  state Big State {\n  }").is_err());
+        assert!(parse("stateDiagram-v2\n  state X {\n  A").is_err());
+        assert!(parse("stateDiagram-v2\n  classDef default fill:#f00").is_err());
+        assert!(parse("STATEDIAGRAM-V2\n  A --> B").is_err());
+        // Mermaid reads the side of `Left Of` as the right one
+        assert_eq!(parse("stateDiagram-v2\n  note Left Of A : x").unwrap().notes[0].side, "right");
+    }
+
+    #[test]
+    fn json_is_mermaid_json() {
+        let d = parse("stateDiagram-v2\n  A --> B\n").unwrap();
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(v["transitions"][0]["id"], "edge0");
+        assert_eq!(v["states"][0]["kind"], "plain");
+        assert_eq!(v["accTitle"], "");
+        assert!(v.get("embeds").is_none());
+    }
+}

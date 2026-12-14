@@ -4,10 +4,9 @@
 //! unlike Mermaid it stops at the first error.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 use super::lex::{K, Tok};
-use super::model::{BlockRec, Builder, Desc, Embed, Item, StateItem, Ty, js_trim};
+use super::model::{BlockRec, Builder, Desc, Embed, FxMap, Item, StateItem, Ty, js_trim};
 use super::yaml;
 
 type R<T> = Result<T, String>;
@@ -124,11 +123,11 @@ pub(crate) struct Parser<'a> {
     i: usize,
     has_hash: bool,
     pub b: Builder,
-    region_count: HashMap<String, usize>,
+    region_count: FxMap<String, usize>,
     dividers: usize,
     max_depth: usize,
     pub blocks: Vec<BlockRec>,
-    block_map: HashMap<String, usize>,
+    block_map: FxMap<String, usize>,
     pub embeds: Vec<Embed>,
     folds: Vec<String>,
 }
@@ -144,7 +143,7 @@ fn dir_name(k: K) -> &'static str {
 
 impl<'a> Parser<'a> {
     pub fn new(text: &'a str, toks: &'a [Tok], b: Builder, max_depth: usize) -> Parser<'a> {
-        Parser { text, toks, i: 0, has_hash: text.contains('#'), b, region_count: HashMap::new(), dividers: 0, max_depth, blocks: Vec::new(), block_map: HashMap::new(), embeds: Vec::new(), folds: Vec::new() }
+        Parser { text, toks, i: 0, has_hash: text.contains('#'), b, region_count: FxMap::default(), dividers: 0, max_depth, blocks: Vec::new(), block_map: FxMap::default(), embeds: Vec::new(), folds: Vec::new() }
     }
 
     fn k(&self) -> Option<K> {
