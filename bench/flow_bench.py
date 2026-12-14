@@ -10,9 +10,10 @@ sizes = [int(x) for x in (sys.argv[1] if len(sys.argv) > 1 else '50,200,1000').s
 kinds = (sys.argv[2] if len(sys.argv) > 2 else 'dag,layers,clusters').split(',')
 REPS = int(os.environ.get('REPS', '5'))
 tmp = tempfile.mkdtemp(prefix='flowbench-')
-MJS = f'{tmp}/m.mjs'
+MJS = f'{NODE_DIR}/flowbench-run.mjs' if NODE_DIR else f'{tmp}/m.mjs'
 open(MJS, 'w').write("""
 import m from 'mermaid13'; import fs from 'node:fs';
+m.initialize({ maxTextSize: 1e9, maxEdges: 1e6, securityLevel: 'loose' });
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const r = await m.render('x', src); fs.writeFileSync(process.argv[3], r.svg);
 """)

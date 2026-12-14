@@ -149,6 +149,8 @@ pub fn build(doc: &Document, m: &Metrics) -> Built {
     // a vertex named like a subgraph (from a link to it) is the subgraph, not a node
     let sg_ids: std::collections::HashSet<&str> = doc.subgraphs.iter().map(|s| s.id.as_str()).collect();
     let verts: Vec<&flowchart::Vertex> = doc.vertices.iter().filter(|v| !sg_ids.contains(v.id.as_str())).collect();
+    // `style S fill:...` and `class S name` on a subgraph are recorded on that vertex
+    let sg_vertex: HashMap<&str, &flowchart::Vertex> = doc.vertices.iter().filter(|v| sg_ids.contains(v.id.as_str())).map(|v| (v.id.as_str(), v)).collect();
     let index: HashMap<&str, usize> = verts.iter().enumerate().map(|(i, v)| (v.id.as_str(), i)).collect();
     let classes: HashMap<&str, &flowchart::Class> = doc.classes.iter().map(|c| (c.id.as_str(), c)).collect();
     let default_class = classes.get("default");
@@ -204,10 +206,14 @@ pub fn build(doc: &Document, m: &Metrics) -> Built {
         let s = &doc.subgraphs[old];
         let title = plain_label(&s.title, s.label_type);
         let mut style = Style::default();
-        for c in &s.classes {
+        let from_vertex = sg_vertex.get(s.id.as_str());
+        for c in s.classes.iter().chain(from_vertex.iter().flat_map(|v| v.classes.iter())) {
             if let Some(c) = classes.get(c.as_str()) {
                 skipped += style.apply(&c.styles);
             }
+        }
+        if let Some(v) = from_vertex {
+            skipped += style.apply(&v.styles);
         }
         let tw = title.lines().map(|l| m.width(l, flowdraw::FONT)).fold(0.0, f32::max);
         let mut members = vec![];
@@ -238,6 +244,7 @@ pub fn build(doc: &Document, m: &Metrics) -> Built {
     let mut edges = Vec::with_capacity(doc.edges.len());
     for e in &doc.edges {
         let (Some(a), Some(b)) = (index.get(e.start.as_str()).copied().or_else(|| first_node(&e.start)), index.get(e.end.as_str()).copied().or_else(|| first_node(&e.end))) else { continue };
+        let cluster_of = |id: &str| if index.contains_key(id) { None } else { sg_index.get(id).map(|&c| new_of[c]) };
         let stroke = match e.stroke {
             "thick" => Stroke::Thick,
             "dotted" => Stroke::Dotted,
@@ -249,21 +256,38 @@ pub fn build(doc: &Document, m: &Metrics) -> Built {
         if let Some(lines) = &e.style {
             skipped += style.apply(lines);
         }
-        edges.push(Edge { from: a, to: b, stroke, start, end, label: plain_label(&e.text, e.label_type), style });
+        edges.push(Edge { from: a, to: b, stroke, start, end, label: plain_label(&e.text, e.label_type), style, from_cluster: cluster_of(&e.start), to_cluster: cluster_of(&e.end) });
     }
     Built { flow: Flow { nodes, edges, clusters: drawn_clusters }, direction: direction(&doc.direction), clusters, skipped }
 }
 
 /// lay out and draw; the SVG text
 pub fn draw(built: &Built, theme: &str, fast: bool, m: &Metrics) -> Result<String, String> {
+    draw_timed(built, theme, fast, m).map(|(svg, _)| svg)
+}
+
+/// milliseconds spent measuring text, laying out, and writing the SVG
+pub struct Phases {
+    pub size: f64,
+    pub layout: f64,
+    pub svg: f64,
+}
+
+pub fn draw_timed(built: &Built, theme: &str, fast: bool, m: &Metrics) -> Result<(String, Phases), String> {
+    let t = std::time::Instant::now();
     let palette = Palette::by_name(theme)?;
     let sized = flowdraw::size_nodes(&built.flow, m);
     let nodes: Vec<layered::Node> = sized.iter().map(|s| layered::Node { w: s.w, h: s.h }).collect();
     let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)) }).collect();
+    let t1 = t.elapsed();
     let params = layered::Params { direction: built.direction, fast, ..Default::default() };
     let lay = layered::layout(&nodes, &edges, &built.clusters, &params);
+    let t2 = t.elapsed();
     let placed = flowdraw::Placed { pos: &lay.pos, routes: &lay.routes, labels: &lay.labels, clusters: &lay.clusters, size: lay.size };
-    Ok(flowdraw::draw(&built.flow, &sized, &placed, &palette, m))
+    let svg = flowdraw::draw(&built.flow, &sized, &placed, &palette, m);
+    let t3 = t.elapsed();
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    Ok((svg, Phases { size: ms(t1), layout: ms(t2 - t1), svg: ms(t3 - t2) }))
 }
 
 #[cfg(test)]

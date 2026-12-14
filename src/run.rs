@@ -133,8 +133,7 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
     let doc = crate::flowchart::parse_with(src, &crate::flowchart::Limits::NONE)?;
     let built = crate::flow::build(&doc, &metrics);
     let t_parse = t.elapsed();
-    let svg = crate::flow::draw(&built, job.theme.as_deref().unwrap_or("default"), job.fast, &metrics)?;
-    let t_layout = t.elapsed();
+    let (svg, phases) = crate::flow::draw_timed(&built, job.theme.as_deref().unwrap_or("default"), job.fast, &metrics)?;
     if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -149,6 +148,6 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
     if built.skipped > 0 {
         summary += &format!("note: {} in style lines are not drawn (fill, stroke, stroke-width, color and stroke-dasharray are)\n", built.skipped);
     }
-    summary += &format!("{} nodes, {} edges | parse {:.1} ms, layout+draw {:.1} ms", built.flow.nodes.len(), built.flow.edges.len(), t_parse.as_secs_f64() * 1000.0, (t_layout - t_parse).as_secs_f64() * 1000.0);
+    summary += &format!("{} nodes, {} edges | parse+build {:.1} ms, measure {:.1}, layout {:.1}, svg {:.1} ms", built.flow.nodes.len(), built.flow.edges.len(), t_parse.as_secs_f64() * 1000.0, phases.size, phases.layout, phases.svg);
     Ok(Done { summary, report: None })
 }

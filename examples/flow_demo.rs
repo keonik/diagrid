@@ -11,7 +11,7 @@ fn main() {
         n("A", "Start", Shape::Stadium), n("B", "Is it valid?", Shape::Diamond), n("C", "Parse input", Shape::Rect), n("D", "Reject", Shape::Round),
         n("E", "Store", Shape::Cylinder), n("F", "Notify the team about the long running job", Shape::Rect), n("G", "Done", Shape::DoubleCircle), n("H", "Retry", Shape::Hexagon),
     ];
-    let e = |a, b, label: &str, stroke, end| Edge { from: a, to: b, stroke, start: Head::None, end, label: label.into(), style: Style::default() };
+    let e = |a, b, label: &str, stroke, end| Edge { from: a, to: b, stroke, start: Head::None, end, label: label.into(), style: Style::default(), from_cluster: None, to_cluster: None };
     let edges = vec![
         e(0, 1, "", Stroke::Normal, Head::Arrow), e(1, 2, "yes", Stroke::Normal, Head::Arrow), e(1, 3, "no", Stroke::Dotted, Head::Arrow), e(2, 4, "", Stroke::Thick, Head::Arrow),
         e(2, 5, "", Stroke::Normal, Head::Arrow), e(4, 6, "", Stroke::Normal, Head::Arrow), e(5, 6, "", Stroke::Normal, Head::Circle), e(3, 7, "again", Stroke::Normal, Head::Arrow), e(7, 1, "", Stroke::Dotted, Head::Cross),
