@@ -51,7 +51,6 @@ pub struct AreaStats {
 
 /// the circles of a solved diagram by set id, in JS key order, and each area's label point
 pub struct Solved {
-    pub ids: Vec<String>,
     pub circles: Vec<Circle>,
     pub index: HashMap<String, usize>,
     /// by the sets of the area (ids joined with `\u{0}`)
@@ -549,6 +548,13 @@ fn distance_from_intersect_area(r1: f64, r2: f64, overlap: f64) -> Result<f64, S
     bisect(|d| circle_overlap(r1, r2, d) - overlap, 0.0, r1 + r2)
 }
 
+/// one pair's term of the loss
+fn pair_term(circles: &[Circle], area: &IArea) -> f64 {
+    let (l, r) = (&circles[area.sets[0]], &circles[area.sets[1]]);
+    let overlap = circle_overlap(l.radius, r.radius, distance(pt(l), pt(r)));
+    (overlap - area.size) * (overlap - area.size)
+}
+
 fn loss_function(circles: &[Circle], overlaps: &[IArea]) -> f64 {
     let mut output = 0.0;
     for area in overlaps {
@@ -629,9 +635,21 @@ fn greedy_layout(p: &Prob, areas: &[IArea]) -> Result<Vec<Circle>, String> {
     }
     sort_by_diff(&mut most, |a, b| b.1 - a.1);
     let mut positioned = vec![false; n];
+    // the loss over `pairs`, term by term (`terms`), and the pairs each set is in
+    let mut involving: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (k, a) in pairs.iter().enumerate() {
+        involving[a.sets[0]].push(k);
+        if a.sets[1] != a.sets[0] {
+            involving[a.sets[1]].push(k);
+        }
+    }
+    let mut terms: Vec<f64> = pairs.iter().map(|a| pair_term(&circles, a)).collect();
     let first = most[0].0;
     circles[first].x = 0.0;
     circles[first].y = 0.0;
+    for &k in &involving[first] {
+        terms[k] = pair_term(&circles, &pairs[k]);
+    }
     positioned[first] = true;
     for &(set_index, _) in most.iter().skip(1) {
         let mut overlap: Vec<(usize, f64)> = set_overlaps[set_index].iter().filter(|o| positioned[o.set]).map(|o| (o.set, o.size)).collect();
@@ -659,7 +677,14 @@ fn greedy_layout(p: &Prob, areas: &[IArea]) -> Result<Vec<Circle>, String> {
         for point in &points {
             circles[set_index].x = point.x;
             circles[set_index].y = point.y;
-            let local = loss_function(&circles, &pairs);
+            // only the pairs this set is in change; the loss is still summed in pair order
+            for &k in &involving[set_index] {
+                terms[k] = pair_term(&circles, &pairs[k]);
+            }
+            let mut local = 0.0;
+            for t in &terms {
+                local += *t;
+            }
             if local < best_loss {
                 best_loss = local;
                 best_point = *point;
@@ -667,6 +692,9 @@ fn greedy_layout(p: &Prob, areas: &[IArea]) -> Result<Vec<Circle>, String> {
         }
         circles[set_index].x = best_point.x;
         circles[set_index].y = best_point.y;
+        for &k in &involving[set_index] {
+            terms[k] = pair_term(&circles, &pairs[k]);
+        }
         positioned[set_index] = true;
     }
     Ok(circles)
@@ -1103,7 +1131,7 @@ pub fn solve_venn(areas: &[Area], bx: &SolveBox) -> Result<Solved, String> {
         }
     }
     if areas.is_empty() || ids.is_empty() {
-        return Ok(Solved { ids: Vec::new(), circles: Vec::new(), index: HashMap::new(), centres: HashMap::new() });
+        return Ok(Solved { circles: Vec::new(), index: HashMap::new(), centres: HashMap::new() });
     }
     let order = js_key_order(&ids);
     let prob = Prob { ids, order };
@@ -1154,7 +1182,7 @@ pub fn solve_venn(areas: &[Area], bx: &SolveBox) -> Result<Solved, String> {
         }
         centres.insert(key, compute_text_centre(&interior, &exterior));
     }
-    Ok(Solved { ids: out_ids, circles: out_circles, index: out_index, centres })
+    Ok(Solved { circles: out_circles, index: out_index, centres })
 }
 
 /// the outline of the area inside every circle of `circles`; `None` when they share no area

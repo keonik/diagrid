@@ -144,8 +144,6 @@ pub(crate) struct TextAreaL {
 }
 
 pub(crate) struct Layout {
-    pub width: f64,
-    pub height: f64,
     pub scale: f64,
     pub offset_y: f64,
     pub areas: Vec<AreaL>,
@@ -692,8 +690,6 @@ pub(crate) fn layout(doc: &Document, cfg: &Cfg, ms_metrics: &Metrics) -> Result<
         }
     }
     Ok(Layout {
-        width: cfg.width,
-        height: cfg.height,
         scale,
         offset_y: title_height,
         areas,
