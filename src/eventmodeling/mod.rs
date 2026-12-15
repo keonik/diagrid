@@ -9,17 +9,24 @@
 //! assert_eq!(doc.frames[1].sources, ["01"]);
 //! ```
 //!
+//! [`render`] draws a diagram as SVG with the layout Mermaid 13 uses (lanes, staggered boxes,
+//! detoured relations).
+//!
 //! [`parse`] returns the same accept/reject decision and the same model as Mermaid's `prepare()`
 //! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus AST ids, warnings
 //! and source ranges). The error is a message, not Mermaid's wording; Mermaid's warnings (a
 //! `->>` source that names no frame, a `[[ref]]` with no `data` block, ...) are not reported.
 
+mod draw;
+mod layout;
 mod lex;
 mod model;
 mod parse;
 mod prep;
+mod structure;
 mod yaml;
 
+pub use draw::{Rendered, render};
 pub use model::{Data, DataBlock, Document, Entity, Frame, Gwt, GwtStep, Note};
 
 /// The limits Mermaid puts on a diagram: the text's length in UTF-16 units, frames and relations.
