@@ -14,13 +14,19 @@
 //! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus AST ids and
 //! warnings). The error is a message, not Mermaid's wording.
 
+mod compass;
+mod draw;
 mod entities;
+mod grid;
+mod icons;
 mod lex;
 mod model;
 mod parse;
 mod prep;
+mod route;
 mod yaml;
 
+pub use draw::{Rendered, render};
 pub use model::{Alignment, Document, Edge, Group, Junction, Service};
 
 /// The limits Mermaid puts on a diagram: the text's length in UTF-16 units, edges, groups plus
