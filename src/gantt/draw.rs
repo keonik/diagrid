@@ -22,7 +22,7 @@ use super::sched::{self, Schedule, Steps, is_vert};
 use super::{Limits, parse_with};
 use crate::flow::plain_label;
 use crate::flowchart::LabelType;
-use crate::look::{Look, contrast, mix, parse_color, readable};
+use crate::look::{Look, contrast, mix, readable};
 use crate::text::Metrics;
 
 /// What [`render`] gives back.
@@ -40,7 +40,6 @@ pub struct Rendered {
 const TICK_FONT: f64 = 10.0;
 const TITLE_FONT: f64 = 18.0;
 const VERT_FONT: f64 = 15.0;
-const BAR_RADIUS: f64 = 3.0;
 const BAND_OFFSET: f64 = 2.0;
 const BAND_RIGHT_TRIM: f64 = 0.5;
 const MILESTONE_SCALE: f64 = 0.8;
@@ -649,7 +648,6 @@ struct Band {
 }
 
 struct SectionTitle {
-    name: String,
     slot: usize,
     y: f64,
     label: Label,
@@ -668,8 +666,6 @@ struct Axis {
 }
 
 struct Chart {
-    w: f64,
-    h: f64,
     bounds: Bounds,
     excludes: Vec<(f64, f64, f64, f64)>,
     ticks: Vec<Tick>,
@@ -695,14 +691,6 @@ fn object_key_order(keys: Vec<String>) -> Vec<String> {
 
 fn js_round(x: f64) -> f64 {
     (x + 0.5).floor()
-}
-
-struct Layout<'a> {
-    doc: &'a Document,
-    plan: &'a Schedule,
-    cfg: &'a Cfg,
-    tm: &'a Tm<'a>,
-    notes: &'a mut Vec<String>,
 }
 
 fn has(t: &Task, tag: &str) -> bool {
@@ -816,8 +804,6 @@ fn layout(doc: &Document, plan: &Schedule, cfg: &Cfg, tm: &Tm, steps: &mut Steps
     // section titles
     let mut sections = Vec::new();
     let mut before = 0usize;
-    let first_slot_name: HashMap<&str, usize> = HashMap::new();
-    let _ = first_slot_name;
     for (name, n) in &section_rows {
         let y = (*n as f64 * gap) / 2.0 + before as f64 * gap + cfg.top_padding;
         before += n;
@@ -826,7 +812,7 @@ fn layout(doc: &Document, plan: &Schedule, cfg: &Cfg, tm: &Tm, steps: &mut Steps
         let pitch = (label.lines.len().max(1) as f64 - 1.0) * line_height;
         let top = y - pitch / 2.0 - label.line_height / 2.0;
         bounds.rect(SECTION_X, top, label.width, pitch + label.line_height);
-        sections.push(SectionTitle { name: name.clone(), slot: slot(name), y, label, line_height });
+        sections.push(SectionTitle { slot: slot(name), y, label, line_height });
     }
 
     // row bands: one per row, coloured by the first task (by start) in it
@@ -890,7 +876,7 @@ fn layout(doc: &Document, plan: &Schedule, cfg: &Cfg, tm: &Tm, steps: &mut Steps
             title = Some((w / 2.0, y, label));
         }
     }
-    Ok(Chart { w, h, bounds, excludes, ticks, bottom, top, bands, bars, sections, today, title, plot_left: lp })
+    Ok(Chart { bounds, excludes, ticks, bottom, top, bands, bars, sections, today, title, plot_left: lp })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1189,7 +1175,8 @@ struct Paint {
 
 fn paint(look: &Look) -> Paint {
     let (bg, text) = (look.bg.clone(), look.text.clone());
-    let lighter = if look.dark { mix(&look.node_fill, &text, 0.8) } else { mix(&look.node_fill, "#ffffff", 0.45) };
+    let lighter = if look.dark { mix(&look.node_fill, &text, 0.6) } else { mix(&look.node_fill, "#ffffff", 0.45) };
+    let outline = readable(&look.node_stroke, &bg, 3.0);
     let done_fill = mix(&text, &bg, 0.22);
     let done_stroke = mix(&text, &bg, 0.5);
     let (crit_fill, crit_stroke) = if look.dark { ("#b42318", "#ff8f87") } else { ("#d92d20", "#ff8888") };
@@ -1197,11 +1184,11 @@ fn paint(look: &Look) -> Paint {
         grid: mix(&text, &bg, 0.2),
         exclude: mix(&text, &bg, 0.07),
         band: [mix(&look.node_stroke, &bg, 0.5), bg.clone()],
-        task: (look.node_fill.clone(), look.node_stroke.clone()),
-        active: (lighter, look.node_stroke.clone()),
+        task: (look.node_fill.clone(), outline.clone()),
+        active: (lighter, outline),
         done: (done_fill, done_stroke),
         crit: (crit_fill.into(), crit_stroke.into()),
-        vert: readable(&look.node_stroke, &bg, 3.0),
+        vert: readable(&look.node_stroke, &bg, 4.5),
         today: readable("#e5484d", &bg, 3.0),
         bg,
         text,

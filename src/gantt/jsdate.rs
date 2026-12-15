@@ -190,7 +190,6 @@ impl Day {
             self.index += 1;
         }
         let (mut year, month, day);
-        year = 0;
         match self.named_month {
             None => {
                 if self.iso || !is_day(self.comp[0]) {
