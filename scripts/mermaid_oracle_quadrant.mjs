@@ -51,7 +51,7 @@ if (process.env.SOURCES_JSON) {
       }
 }
 
-const dropKey = (k) => k === 'ast' || k === 'warnings' || k === 'range' || k === 'astId' || /Ast$/.test(k);
+const dropKey = (k) => k === 'ast' || k === 'warnings' || k === 'range' || k === 'astId' || /Ast(Id)?$/.test(k);
 const strip = (o) => JSON.parse(JSON.stringify(o, (k, v) => (dropKey(k) ? undefined : v instanceof Map ? [...v] : v)));
 const seen = new Set();
 const out = [];

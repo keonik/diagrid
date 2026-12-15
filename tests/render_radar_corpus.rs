@@ -65,7 +65,7 @@ fn every_accepted_radar_draws_a_valid_svg() {
 /// when the text is accepted.
 #[test]
 fn absurd_inputs_do_not_break_the_drawing() {
-    let mut sources: Vec<String> = vec!["radar-beta".into()];
+    let mut sources: Vec<String> = vec!["radar-beta".into(), "radar-beta\naxis a\ncurve c{1}".into(), "radar-beta\naxis a, b\ncurve c{1, 2}".into(), "radar-beta\naxis a, b, c\ncurve c{0, 0, 0}\ngraticule polygon".into(), "radar-beta\naxis a, b, c\ncurve c{1, 2, 3}\nmax 1 min 5".into(), "radar-beta\ntitle t\naxis a, b, c\ncurve c{1, 2}\nticks 0".into(), "radar-beta\naxis a, b, c\ncurve c{99999999999999999999999999999999999999, 2, 3}".into(), "radar-beta\naxis a, b, c\ncurve c{1, 2, 3}\nticks 1000\nmax 0".into(), format!("radar-beta\ntitle {}\naxis {}\ncurve {}{{{}}}", "long title ".repeat(50), (0..40).map(|i| format!("axis{i}[\"A fairly long axis label {i}\"]")).collect::<Vec<_>>().join(", "), "c", (0..40).map(|i| i.to_string()).collect::<Vec<_>>().join(", ")), "radar-beta\naxis a[\"x<br>y\"], b, c\ncurve c[\"p<br>q\"]{1, 2, 3}\ntitle t<br>u".into(), "%%{init: {\"radar\": {\"width\": 10, \"height\": 5, \"axisScaleFactor\": 9}}}%%\nradar-beta\naxis a, b, c\ncurve c{1, 2, 3}".into()];
     sources.extend(huge());
     let mut problems = vec![];
     let mut drawn = 0;
@@ -83,7 +83,15 @@ fn absurd_inputs_do_not_break_the_drawing() {
 }
 
 fn huge() -> Vec<String> {
-    vec![]
+    let mut s = String::from("radar-beta\naxis ");
+    s.push_str(&(0..1500).map(|i| format!("a{i}")).collect::<Vec<_>>().join(", "));
+    for c in 0..8 {
+        s.push_str(&format!("\ncurve c{c}{{"));
+        s.push_str(&(0..1500).map(|i| ((i * 7 + c) % 31).to_string()).collect::<Vec<_>>().join(", "));
+        s.push('}');
+    }
+    s.push('\n');
+    vec![s]
 }
 
 /// a number written as NaN or inf (a standalone word whose neighbours are not letters, so labels
