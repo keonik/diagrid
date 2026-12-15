@@ -432,20 +432,43 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     // ---- relations: which ends are boundaries (they get an anchor node inside their frame)
     let known = |s: &str| index.contains_key(s);
     let rel_ix: Vec<usize> = (0..doc.relations.len()).filter(|&r| known(&doc.relations[r].from) && known(&doc.relations[r].to)).collect();
+    // a relation to a boundary is drawn to one of its members and cut at the frame; a boundary
+    // with no member at all gets a node of its own
+    let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, e) in doc.elements.iter().enumerate() {
+        if e.boundary {
+            continue;
+        }
+        let mut cur = e.parent.as_deref().map(|p| index[p]);
+        while let Some(c) = cur {
+            let m = members.entry(c).or_default();
+            if m.len() < 2 {
+                m.push(i);
+            }
+            cur = doc.elements[c].parent.as_deref().map(|p| index[p]);
+        }
+    }
     let mut anchor: HashMap<usize, usize> = HashMap::new();
     for &r in &rel_ix {
         for end in [&doc.relations[r].from, &doc.relations[r].to] {
             let i = index[end.as_str()];
-            if doc.elements[i].boundary && !anchor.contains_key(&i) {
+            if doc.elements[i].boundary && !members.contains_key(&i) && !anchor.contains_key(&i) {
                 sizes.push(layered::Node { w: 2.0, h: 2.0 });
                 anchor.insert(i, sizes.len() - 1);
             }
         }
     }
-    let node_of = |i: usize| -> usize {
+    // the node a relation end `i` is drawn to, the other end being `other`
+    let node_of = |i: usize, other: usize| -> usize {
         match shown[i] {
             (0, l) => leaves[l].node,
-            _ => anchor[&i],
+            _ => match members.get(&i) {
+                Some(m) => {
+                    let pick = m.iter().copied().find(|&x| x != other).unwrap_or(m[0]);
+                    leaves[shown[pick].1].node
+                }
+                None => anchor[&i],
+            },
         }
     };
     let dynamic = doc.kind == "dynamic";
@@ -469,7 +492,8 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
                 let h = l.iter().chain(t.iter()).map(|x| x.h).sum::<f64>() + LABEL_ROOM_Y;
                 (w as f32, h as f32)
             });
-            layered::Edge { from: node_of(index[doc.relations[r].from.as_str()]), to: node_of(index[doc.relations[r].to.as_str()]), label, min_len: 1 }
+            let (a, b) = (index[doc.relations[r].from.as_str()], index[doc.relations[r].to.as_str()]);
+            layered::Edge { from: node_of(a, b), to: node_of(b, a), label, min_len: 1 }
         })
         .collect();
 
