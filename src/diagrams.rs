@@ -26,11 +26,13 @@ macro_rules! entry {
 
 static TABLE: &[Entry] = &[
     entry!("c4", c4, |h| ["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"].iter().any(|w| word(h, w))),
+    entry!("c4beta", c4beta, |h| word(h, "c4-beta")),
     entry!("requirement", requirement, |h| word(h, "requirementDiagram") || word(h, "requirement")),
     entry!("sequence", sequence, |h| word(h, "sequenceDiagram")),
     entry!("gitgraph", gitgraph, |h| h.starts_with("gitGraph")),
     entry!("info", info, |h| word(h, "info")),
     entry!("json", jsondiagram, |h| word(h, "json") || word(h, "json-beta")),
+    entry!("yaml", yamldiagram, |h| word(h, "yaml") || word(h, "yaml-beta")),
     entry!("zenuml", zenuml, |h| word(h, "zenuml")),
     entry!("architecture", architecture, |h| h.starts_with("architecture")),
     entry!("eventmodeling", eventmodeling, |h| h.starts_with("eventmodeling")),

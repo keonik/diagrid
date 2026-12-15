@@ -3,6 +3,7 @@
 
 pub(crate) mod shared;
 pub mod c4;
+pub mod c4beta;
 pub mod agentflow;
 pub mod architecture;
 mod boardkit;
@@ -26,6 +27,7 @@ pub mod gitgraph;
 pub mod graph;
 pub mod info;
 pub mod jsondiagram;
+pub mod yamldiagram;
 pub mod journey;
 pub mod kanban;
 pub mod layered;

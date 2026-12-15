@@ -1,6 +1,6 @@
 # diagrid
 
-A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram types: entity-relationship, flowchart, class, state, sequence, gantt, git graph, charts, mind maps and more (31 in all, listed [below](#every-diagram-type)). No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
+A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram types: entity-relationship, flowchart, class, state, sequence, gantt, git graph, charts, mind maps and more (every type in Mermaid 13, listed [below](#every-diagram-type)). No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, paper theme](docs/images/shop-paper.png)
 
@@ -183,13 +183,13 @@ Each type is a port of Mermaid 13's own grammar and model builder, checked again
 
 | group | types |
 |---|---|
-| data and code | erDiagram, classDiagram, stateDiagram, requirementDiagram, C4 (Context, Container, Component, Dynamic, Deployment), architecture, block, packet, json, usecase |
+| data and code | erDiagram, classDiagram, stateDiagram, requirementDiagram, C4 (Context, Container, Component, Dynamic, Deployment) and c4-beta, architecture, block, packet, json, yaml, usecase |
 | flows and time | flowchart, sequenceDiagram, gantt, gitGraph, journey, timeline, kanban, eventmodeling, agentflow, sankey, zenuml |
 | charts | pie, quadrantChart, xychart, radar |
 | trees and maps | mindmap, treemap, treeView, ishikawa, wardley, venn, cynefin, railroad |
 | other | info |
 
-Not yet: `c4-beta` and the separate `yaml` diagram. Known gaps are in each module's docs: markdown inside labels is drawn as plain text, icon packs are not bundled, and gantt dates are UTC only.
+Known gaps are in each module's docs: markdown inside labels is drawn as plain text, icon packs are not bundled, and gantt dates are UTC only.
 
 ## Limits
 

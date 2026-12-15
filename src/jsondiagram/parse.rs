@@ -47,13 +47,13 @@ fn fail<T>(m: &str) -> R<T> {
 }
 
 /// `[A-Za-z_][\w-]*`
-fn class_name_ok(s: &str) -> bool {
+pub(crate) fn class_name_ok(s: &str) -> bool {
     let b = s.as_bytes();
     !b.is_empty() && (b[0].is_ascii_alphabetic() || b[0] == b'_') && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
 }
 
 /// where the path that starts at `from` of a `class` list ends: at a comma outside a quoted key
-fn list_end(token: &str, from: usize) -> usize {
+pub(crate) fn list_end(token: &str, from: usize) -> usize {
     let b = token.as_bytes();
     let mut quoted = false;
     let mut j = from;
@@ -465,7 +465,7 @@ fn found(k: K, text: &str) -> String {
 }
 
 /// the view an `@{ view: ... }` names when it is closed and holds exactly one: true for `collapsed`
-fn fold_view(data: &str) -> Option<bool> {
+pub(crate) fn fold_view(data: &str) -> Option<bool> {
     if !data.starts_with("@{") || !data.ends_with('}') {
         return None;
     }
@@ -481,10 +481,10 @@ fn fold_view(data: &str) -> Option<bool> {
     }
 }
 
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     super::super::info::one_line(text)
 }
 
-fn acc_descr_value(image: &str) -> String {
+pub(crate) fn acc_descr_value(image: &str) -> String {
     super::super::info::acc_descr_value(image)
 }

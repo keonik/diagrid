@@ -28,9 +28,9 @@ pub struct Rendered {
 }
 
 /// the line height of text, in ems (Arimo's ascent, descent and line gap)
-const LINE: f64 = 1.15;
+pub(crate) const LINE: f64 = 1.15;
 /// the baseline's distance from a line's top, in ems
-const ASCENT: f64 = 0.905;
+pub(crate) const ASCENT: f64 = 0.905;
 /// bold text is this much wider than regular text of the same size
 const BOLD: f64 = 1.05;
 
@@ -142,13 +142,13 @@ impl Cfg {
 // ---------------------------------------------------------------------------------------------
 // text
 
-struct Tm<'a> {
+pub(crate) struct Tm<'a> {
     asc: [f64; 128],
     m: &'a Metrics<'a>,
 }
 
 impl<'a> Tm<'a> {
-    fn new(m: &'a Metrics<'a>) -> Self {
+    pub(crate) fn new(m: &'a Metrics<'a>) -> Self {
         let mut asc = [0.0; 128];
         let mut b = [0u8; 4];
         for (i, a) in asc.iter_mut().enumerate().skip(32) {
@@ -158,7 +158,7 @@ impl<'a> Tm<'a> {
     }
 
     /// the width of `s` at `size` px
-    fn w(&self, s: &str, size: f64, bold: bool) -> f64 {
+    pub(crate) fn w(&self, s: &str, size: f64, bold: bool) -> f64 {
         let mut t = 0.0;
         for c in s.chars() {
             if (c as u32) < 128 {
@@ -174,27 +174,27 @@ impl<'a> Tm<'a> {
 
 /// a measured text: its lines, and its box
 #[derive(Clone)]
-struct Txt {
-    lines: Vec<String>,
-    w: f64,
-    h: f64,
-    size: f64,
-    bold: bool,
-    italic: bool,
+pub(crate) struct Txt {
+    pub(crate) lines: Vec<String>,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) size: f64,
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
 }
 
 impl Txt {
-    fn lh(&self) -> f64 {
+    pub(crate) fn lh(&self) -> f64 {
         self.size * LINE
     }
 }
 
 /// a text as plain lines: tags go, entities decode
-fn plain(s: &str, markdown: bool) -> String {
+pub(crate) fn plain(s: &str, markdown: bool) -> String {
     plain_label(s, if markdown { LabelType::Markdown } else { LabelType::Text })
 }
 
-fn measure(tm: &Tm, text: &str, size: f64, wrap_w: f64, bold: bool, italic: bool) -> Option<Txt> {
+pub(crate) fn measure(tm: &Tm, text: &str, size: f64, wrap_w: f64, bold: bool, italic: bool) -> Option<Txt> {
     if text.trim().is_empty() {
         return None;
     }
@@ -259,7 +259,7 @@ struct RelDraw {
     rel: usize,
 }
 
-fn n(o: &mut String, v: f64) {
+pub(crate) fn n(o: &mut String, v: f64) {
     let v = if v.is_finite() { v } else { 0.0 };
     let r = (v * 100.0).round() / 100.0;
     if r == r.trunc() && r.abs() < 1e15 {
@@ -269,7 +269,7 @@ fn n(o: &mut String, v: f64) {
     }
 }
 
-fn esc(s: &str, out: &mut String) {
+pub(crate) fn esc(s: &str, out: &mut String) {
     let b = s.as_bytes();
     let mut done = 0;
     for (i, &c) in b.iter().enumerate() {
@@ -845,7 +845,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
 }
 
 /// a text block whose box has its top-left at `(cx - w / 2, top)`, centred on `cx`
-fn text_at(o: &mut String, t: &Txt, cx: f64, top: f64, class: &str, fill: &str, data_id: Option<&str>) {
+pub(crate) fn text_at(o: &mut String, t: &Txt, cx: f64, top: f64, class: &str, fill: &str, data_id: Option<&str>) {
     let _ = write!(o, "<text class=\"{class}\"");
     if let Some(id) = data_id {
         o.push_str(" data-id=\"");
@@ -947,7 +947,7 @@ fn escaped(s: &str) -> String {
     o
 }
 
-fn arrowhead(o: &mut String, p: (f64, f64), d: (f64, f64), fill: &str) {
+pub(crate) fn arrowhead(o: &mut String, p: (f64, f64), d: (f64, f64), fill: &str) {
     let half = ARROW / 2.0;
     let (bx, by) = (p.0 - d.0 * ARROW, p.1 - d.1 * ARROW);
     o.push_str("<path class=\"marker\" d=\"M");

@@ -16,8 +16,8 @@
 
 use crate::shared::prep::{self, Opts};
 
-mod draw;
-mod layout;
+pub(crate) mod draw;
+pub(crate) mod layout;
 mod lex;
 mod model;
 mod parse;
