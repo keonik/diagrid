@@ -19,6 +19,7 @@ pub mod look;
 pub mod layout_io;
 pub mod parse;
 pub mod render;
+pub mod requirement;
 pub mod run;
 pub mod state;
 pub mod text;
