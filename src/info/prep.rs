@@ -14,7 +14,7 @@ pub(crate) struct Prepared {
     pub title: Option<String>,
 }
 
-fn char_at(s: &str, i: usize) -> Option<char> {
+pub(crate) fn char_at(s: &str, i: usize) -> Option<char> {
     s.get(i..).and_then(|r| r.chars().next())
 }
 
@@ -23,7 +23,7 @@ fn is_word_b(b: u8) -> bool {
 }
 
 /// end of the JS whitespace run starting at `i`
-fn spaces(s: &str, mut i: usize) -> usize {
+pub(crate) fn spaces(s: &str, mut i: usize) -> usize {
     let b = s.as_bytes();
     while i < b.len() {
         if b[i] < 0x80 {
@@ -42,7 +42,7 @@ fn spaces(s: &str, mut i: usize) -> usize {
     i
 }
 
-fn word_end(s: &str, mut i: usize) -> usize {
+pub(crate) fn word_end(s: &str, mut i: usize) -> usize {
     let b = s.as_bytes();
     while i < b.len() && is_word_b(b[i]) {
         i += 1;
@@ -123,7 +123,7 @@ fn skippable_line(s: &str, start: usize) -> Option<usize> {
 }
 
 /// the offset where the diagram text starts and the front matter's title
-fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), String> {
+pub(crate) fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), String> {
     if !src.contains("---") {
         return Ok((0, None, None, 0));
     }
@@ -238,7 +238,7 @@ fn tag_quotes(text: &str) -> Cow<'_, str> {
 /// The end of the directive that starts at `at` (`%%{`): one needs a word after the `%%{`, and
 /// ends at the first `}%%` after it; with none, it takes the word after its name, or else the
 /// text up to a line or paragraph separator (U+2028, U+2029) or the end. None without a name.
-fn directive_end(text: &str, at: usize) -> Option<usize> {
+pub(crate) fn directive_end(text: &str, at: usize) -> Option<usize> {
     let name_start = spaces(text, at + 3);
     let name_end = word_end(text, name_start);
     if name_end == name_start {

@@ -245,7 +245,7 @@ fn lex(t: &str) -> Vec<Tok> {
     out
 }
 
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     let t = text.trim_matches(yaml::is_js_space);
     let b = t.as_bytes();
     if !b.windows(2).any(|w| is_blank(w[0]) && is_blank(w[1])) {
@@ -269,7 +269,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// `accDescr { ... }`: each line trimmed, blank lines dropped, blank runs as one space
-fn acc_descr_value(image: &str) -> String {
+pub(crate) fn acc_descr_value(image: &str) -> String {
     let j = image.find("accDescr").unwrap() + 8;
     let after = image[j..].trim_start_matches([' ', '\t']);
     if let Some(v) = after.strip_prefix(':') {
