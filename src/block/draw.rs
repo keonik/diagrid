@@ -420,7 +420,11 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
         let fill = st.fill.clone().unwrap_or(fill);
         let stroke = st.stroke.clone().unwrap_or(stroke);
         let sw = st.stroke_width.clone();
-        let text_color = st.color.clone().unwrap_or_else(|| if it.shape == Shape::Composite { look.text.clone() } else { look.node_text.clone() });
+        let text_color = st.color.clone().unwrap_or_else(|| match (&st.fill, it.shape) {
+            (Some(f), _) if crate::look::parse_color(f).is_some() => look.on(&crate::look::parse_color(f).unwrap_or_default()),
+            (_, Shape::Composite) => look.text.clone(),
+            _ => look.node_text.clone(),
+        });
         let attrs = {
             let mut a = format!(" fill=\"{fill}\" stroke=\"{stroke}\"");
             if let Some(w) = &sw {
