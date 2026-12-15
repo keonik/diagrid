@@ -25,6 +25,7 @@ pub mod gitgraph;
 pub mod graph;
 pub mod info;
 pub mod jsondiagram;
+pub mod yamldiagram;
 pub mod journey;
 pub mod kanban;
 pub mod layered;

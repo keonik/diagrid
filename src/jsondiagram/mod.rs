@@ -11,9 +11,9 @@
 //! is not part of this module.
 
 mod draw;
-mod lex;
-mod model;
-mod parse;
+pub(crate) mod lex;
+pub(crate) mod model;
+pub(crate) mod parse;
 
 use std::collections::HashMap;
 
