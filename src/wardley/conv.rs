@@ -1,7 +1,7 @@
 //! Value conversion as Mermaid ran it: `#name;` codes, Langium's string converter and the
 //! converters of `title`, `accTitle` and `accDescr`.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 pub(crate) const ENTITIES: [(&str, &str); 70] = [
     ("amp", "&"),

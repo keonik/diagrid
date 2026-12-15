@@ -10,7 +10,6 @@ mod lex;
 mod model;
 mod parse;
 mod prep;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Callback, Class, Document, Edge, Finding, Flow, Kind, LabelType, Limits, Link, Pin, Semantic, Shape, Vertex};

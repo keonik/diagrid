@@ -3,7 +3,7 @@
 //! wins; keywords ignore case (ASCII only) and end at a word boundary. A character no rule takes
 //! is an `Error` token, which makes the parser reject the text.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum K {

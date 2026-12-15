@@ -21,6 +21,8 @@
 //!   from. Both reject the same texts.
 //! * Labels are drawn as plain text: `<br>` is a line break, markdown marks are not applied.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod lex;
 mod model;
@@ -38,7 +40,7 @@ pub fn parse(src: &str) -> Result<Document, String> {
 /// [`parse`] with another cap on the data points, every plot's together (`usize::MAX` for none).
 pub fn parse_with(src: &str, max_nodes: usize) -> Result<Document, String> {
     crate::chartkit::check_source(src)?;
-    let prepared = crate::chartkit::prep::prepare_with(src, true, true)?;
+    let prepared = prep::prepare(src, Opts { v12_directives: true, ..Opts::STANDARD })?;
     parse::parse(&prepared, max_nodes)
 }
 

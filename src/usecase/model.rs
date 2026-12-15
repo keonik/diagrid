@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use serde_json::Value;
+use crate::shared::entities::{PH_OPEN, PH_CLOSE};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -134,9 +135,6 @@ pub struct Document {
 
 // ---------------------------------------------------------------------------------------------
 // text as Mermaid draws it
-
-const PH_OPEN: &str = "ﬂ°";
-const PH_CLOSE: &str = "¶ß";
 
 /// the HTML named references Mermaid decodes (`core/text/entities.ts`)
 fn named(name: &str) -> Option<char> {

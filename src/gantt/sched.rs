@@ -78,7 +78,7 @@ struct State {
 /// `^after\s+([\d\w- ]+)` / `^until\s+…`: the id list
 fn reference<'a>(s: &'a str, word: &str) -> Option<&'a str> {
     let rest = s.strip_prefix(word)?;
-    let after = rest.trim_start_matches(super::yaml::is_js_space);
+    let after = rest.trim_start_matches(crate::shared::yaml::is_js_space);
     if after.len() == rest.len() {
         return None;
     }
@@ -135,7 +135,7 @@ pub fn schedule(doc: &Document, now: Ms, steps: &mut Steps) -> Result<Schedule, 
         by_id.insert(t.id.as_str(), i);
     }
     by_id.remove("__proto__");
-    let format = doc.date_format.trim_matches(super::yaml::is_js_space);
+    let format = doc.date_format.trim_matches(crate::shared::yaml::is_js_space);
     let includes: HashSet<&str> = doc.includes.iter().map(String::as_str).collect();
     let excludes: HashSet<&str> = doc.excludes.iter().map(String::as_str).collect();
     let date_rules = !includes.is_empty() || excludes.iter().any(|e| *e != "weekends" && !NAMES.contains(e));
@@ -239,7 +239,7 @@ impl<'a> Scheduler<'a> {
         if task.fields.len() > 3 {
             return Err(format!(
                 "Task \"{}\" has too many fields: a task takes tags, then an id, a start, and an end or a duration.",
-                task.text.trim_matches(super::yaml::is_js_space)
+                task.text.trim_matches(crate::shared::yaml::is_js_space)
             ));
         }
         if self.state[i].start.is_none() {
@@ -266,7 +266,7 @@ impl<'a> Scheduler<'a> {
         }
         let prev = task.prev_id.as_deref().and_then(|p| self.by_id.get(p).copied());
         let Some(prev) = prev else {
-            return Err(format!("Task \"{}\" has no start: the first task needs a start date or \"after <id>\".", task.text.trim_matches(super::yaml::is_js_space)));
+            return Err(format!("Task \"{}\" has no start: the first task needs a start date or \"after <id>\".", task.text.trim_matches(crate::shared::yaml::is_js_space)));
         };
         let end = self.state[prev].end;
         if end.is_none() {
@@ -316,7 +316,7 @@ impl<'a> Scheduler<'a> {
     }
 
     fn start_date(&mut self, i: usize, raw: &str) -> Result<Option<Ms>, String> {
-        let s = raw.trim_matches(super::yaml::is_js_space);
+        let s = raw.trim_matches(crate::shared::yaml::is_js_space);
         if let Some(list) = reference(s, "after") {
             return Ok(self.resolve_ref(i, list, Kind::After));
         }
@@ -327,7 +327,7 @@ impl<'a> Scheduler<'a> {
     }
 
     fn end_date(&mut self, i: usize, start: Ms, raw: &str) -> Result<Option<Ms>, String> {
-        let s = raw.trim_matches(super::yaml::is_js_space);
+        let s = raw.trim_matches(crate::shared::yaml::is_js_space);
         if let Some(list) = reference(s, "until") {
             return Ok(self.resolve_ref(i, list, Kind::Until));
         }
@@ -364,7 +364,7 @@ impl<'a> Scheduler<'a> {
                 if end > limit {
                     return Err(format!(
                         "Failed to find a valid date that was not excluded by `excludes` after 10,000 iterations (task \"{}\").",
-                        self.doc.tasks[i].text.trim_matches(super::yaml::is_js_space)
+                        self.doc.tasks[i].text.trim_matches(crate::shared::yaml::is_js_space)
                     ));
                 }
             }

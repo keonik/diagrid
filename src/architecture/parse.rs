@@ -18,10 +18,10 @@
 use std::collections::HashMap;
 
 use super::Limits;
-use super::entities::decode_placeholders;
+use crate::shared::entities::decode_placeholders;
 use super::lex::{K, Tok};
 use super::model::{Alignment, Document, Edge, Group, Junction, Service};
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 pub(crate) fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_space)

@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use super::lex::{K, Tok};
 use super::model::*;
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 use super::Limits;
 
 type R<T> = Result<T, String>;

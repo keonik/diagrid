@@ -27,7 +27,6 @@
 //! * Diagnostics from the front matter itself (unclosed, invalid) are one error each.
 
 #[allow(dead_code)]
-mod yaml;
 
 mod conv;
 mod draw;

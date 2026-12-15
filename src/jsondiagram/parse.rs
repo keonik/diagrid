@@ -12,7 +12,7 @@
 
 use super::lex::{K, Tok, number_ok, read_string};
 use super::model::*;
-use crate::info::yaml;
+use crate::shared::yaml;
 
 type R<T> = Result<T, String>;
 

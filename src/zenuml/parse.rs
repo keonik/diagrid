@@ -5,7 +5,7 @@
 
 use super::lex::{K, Tok};
 use super::model::*;
-use crate::info::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 type R<T> = Result<T, String>;
 

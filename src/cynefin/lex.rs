@@ -4,7 +4,7 @@
 //! rule matches, the characters up to the next place where one does are one `Error` token.
 
 use super::model::DOMAIN_NAMES;
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum K {

@@ -6,7 +6,7 @@
 //! writes as `.*direction…` and `\s*` before a link are cached the way Mermaid's lexer caches
 //! them.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]

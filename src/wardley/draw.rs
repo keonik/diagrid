@@ -70,7 +70,7 @@ fn config(src: &str, size: Option<&super::model::Size>, notes: &mut Vec<String>)
             c.axis_font = num("axisFontSize", 0.0, c.axis_font, notes);
             c.label_font = num("labelFontSize", 0.0, c.label_font, notes);
             if let Some(b) = sec.get("showGrid") {
-                c.show_grid = super::yaml::js_truthy(b);
+                c.show_grid = crate::shared::yaml::js_truthy(b);
             }
         }
     }

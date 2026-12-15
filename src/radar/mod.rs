@@ -21,6 +21,8 @@
 //! * A curve with a value count that is not the axis count is not drawn (as in Mermaid), and
 //!   the drawing says so in its notes.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod model;
 mod parse;
@@ -38,7 +40,7 @@ pub fn parse(src: &str) -> Result<Document, String> {
 /// [`parse`] with another cap on axes and curves (`usize::MAX` for none).
 pub fn parse_with(src: &str, max_nodes: usize) -> Result<Document, String> {
     crate::chartkit::check_source(src)?;
-    let prepared = crate::chartkit::prep::prepare(src, false)?;
+    let prepared = prep::prepare(src, Opts::STANDARD.placeholders(false))?;
     parse::parse(&prepared, max_nodes)
 }
 

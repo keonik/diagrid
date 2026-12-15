@@ -22,12 +22,12 @@
 //!   from. Both reject the same texts.
 //! * The front matter's `config:` and `%%{init}%%` directives are read for the theme only.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod lex;
 mod model;
 mod parse;
-mod prep;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Class, Document, Element, Relation, Requirement, StyleCopies};
@@ -63,7 +63,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     // Mermaid's detector: case-sensitive, no word boundary, on the text the lexer reads
     if !prepared.text.starts_with("requirement") {
         return Err("No diagram type detected: a requirement diagram starts with `requirementDiagram`.".into());

@@ -22,13 +22,13 @@
 //! * Only the front matter's `title` and the theme and `ishikawa` settings are read.
 //! * Text is drawn plain: markdown and inline markup are not styled.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod label;
 mod lex;
 mod model;
 mod parse;
-mod prep;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Cause, Document, Effect};
@@ -62,8 +62,8 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
-    if !prep::detects(src, detect) {
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
+    if !crate::shared::prep::detects_v12(src, detect) {
         return Err("No diagram type detected: an ishikawa diagram starts with `ishikawa-beta`".into());
     }
     let toks = lex::lex(&prepared.text);
@@ -74,6 +74,6 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
 
 /// Mermaid's detector, `/^\s*ishikawa(-beta)?\b/i`, on the text its lexer reads
 fn detect(text: &str) -> bool {
-    let rest = text.trim_start_matches(yaml::is_js_space).as_bytes();
+    let rest = text.trim_start_matches(crate::shared::yaml::is_js_space).as_bytes();
     rest.len() >= 8 && rest[..8].eq_ignore_ascii_case(b"ishikawa") && !rest.get(8).is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_') || (rest.len() >= 13 && rest[..13].eq_ignore_ascii_case(b"ishikawa-beta") && !rest.get(13).is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_'))
 }

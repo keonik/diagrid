@@ -4,7 +4,7 @@
 //! comments). Positions are byte offsets in the prepared text, which ends in the line break
 //! that Mermaid appends.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 pub(crate) const NEWLINE: u16 = 0;
 pub(crate) const ERROR: u16 = 1;

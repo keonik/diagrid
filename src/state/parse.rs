@@ -7,16 +7,10 @@ use std::borrow::Cow;
 
 use super::lex::{K, Tok};
 use super::model::{BlockRec, Builder, Desc, Embed, FxMap, Item, StateItem, Ty, js_trim};
-use super::yaml;
+use crate::shared::yaml;
+use crate::shared::entities::{LEGACY, NAMED};
 
 type R<T> = Result<T, String>;
-
-// the character references Mermaid decodes (core `text/entities.ts`): the first 20 are the legacy
-// ones HTML reads even without a `;`
-const LEGACY: [&str; 20] = ["amp", "lt", "gt", "quot", "nbsp", "shy", "copy", "reg", "deg", "plusmn", "times", "divide", "middot", "sect", "para", "pound", "yen", "cent", "laquo", "raquo"];
-const NAMED: &[&str] = &[
-    "apos", "trade", "bull", "hellip", "ndash", "mdash", "lsquo", "rsquo", "ldquo", "rdquo", "euro", "larr", "rarr", "uarr", "darr", "harr", "rArr", "lArr", "hArr", "ne", "le", "ge", "infin", "check", "hearts", "colon", "semi", "vert", "verbar", "lpar", "rpar", "lsqb", "rsqb", "lcub", "rcub", "num", "excl", "quest", "commat", "equals", "plus", "comma", "period", "sol", "bsol", "grave", "lowbar", "percnt", "dollar", "ast",
-];
 
 /// whether Mermaid decodes `&name;`
 fn known_entity(name: &str) -> bool {

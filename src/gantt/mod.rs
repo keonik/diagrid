@@ -7,6 +7,8 @@
 //! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus the source text, AST
 //! ids, warnings and source ranges). The error is a message, not Mermaid's wording.
 
+use crate::shared::prep::Opts;
+
 mod axis;
 mod dates;
 mod draw;
@@ -16,7 +18,6 @@ mod model;
 mod parse;
 mod prep;
 mod sched;
-mod yaml;
 
 /// The date and time code Mermaid's gantt chart uses (dayjs, d3-time-format and d3-time, in UTC),
 /// public so a conformance test can check it against the real libraries.
@@ -60,7 +61,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
     if !prep::detect(src)? {
         return Err("No diagram type detected: a gantt chart starts with `gantt`".into());
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = crate::shared::prep::prepare(src, Opts::STANDARD)?;
     let toks = lex::lex(&prepared.text);
     parse::parse(&prepared.text, &toks, limits, prepared.title)
 }

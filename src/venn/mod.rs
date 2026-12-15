@@ -23,14 +23,14 @@
 //!   from. Both reject the same texts.
 //! * Only the front matter's `title` and the theme settings are read; other `config:` keys are not.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod layout;
 mod lex;
 mod model;
 mod parse;
-mod prep;
 mod solve;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Document, Properties, Style, Subset, TextNode};
@@ -63,7 +63,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     if !detect(&prepared.text) {
         return Err("No diagram type detected: a venn diagram starts with `venn-beta`".into());
     }
@@ -78,7 +78,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
 fn detect(text: &str) -> bool {
     let mut rest = text;
     loop {
-        rest = rest.trim_start_matches(yaml::is_js_space);
+        rest = rest.trim_start_matches(crate::shared::yaml::is_js_space);
         if rest.starts_with("%%") {
             match rest.find('\n') {
                 Some(p) => rest = &rest[p..],

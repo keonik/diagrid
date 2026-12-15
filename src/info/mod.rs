@@ -11,16 +11,15 @@
 //! assert!(r.svg.contains("v13.0.0"));
 //! ```
 //!
-//! The `prep` and `yaml` modules here are the text preparation and YAML reader that the other
-//! small Mermaid front ends of this crate share.
+//! The text preparation, YAML reader and entity decoder this and the other front ends read their
+//! text through live in `crate::shared`.
 
-pub(crate) mod prep;
-pub(crate) mod yaml;
 
 use serde::Serialize;
 
 use crate::look::Look;
 use crate::text::Metrics;
+use crate::shared::prep::{self, Opts};
 
 /// the Mermaid release this renderer is checked against, drawn by `info`
 pub const MERMAID_VERSION: &str = "13.0.0-beta.6";
@@ -61,7 +60,7 @@ fn is_blank(b: u8) -> bool {
 }
 
 fn is_space_at(t: &str, i: usize) -> bool {
-    t[i..].chars().next().is_some_and(yaml::is_js_space)
+    t[i..].chars().next().is_some_and(crate::shared::yaml::is_js_space)
 }
 
 fn boundary(t: &str, q: usize) -> bool {
@@ -246,7 +245,7 @@ fn lex(t: &str) -> Vec<Tok> {
 }
 
 pub(crate) fn one_line(text: &str) -> String {
-    let t = text.trim_matches(yaml::is_js_space);
+    let t = text.trim_matches(crate::shared::yaml::is_js_space);
     let b = t.as_bytes();
     if !b.windows(2).any(|w| is_blank(w[0]) && is_blank(w[1])) {
         return t.to_string();
@@ -308,7 +307,7 @@ fn drop_line_starts(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     loop {
-        rest = rest.trim_start_matches(yaml::is_js_space);
+        rest = rest.trim_start_matches(crate::shared::yaml::is_js_space);
         match rest.find(is_line_end) {
             None => {
                 out.push_str(rest);
@@ -330,13 +329,13 @@ fn drop_line_ends(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < cs.len() {
-        if !yaml::is_js_space(cs[i]) {
+        if !crate::shared::yaml::is_js_space(cs[i]) {
             out.push(cs[i]);
             i += 1;
             continue;
         }
         let a = i;
-        while i < cs.len() && yaml::is_js_space(cs[i]) {
+        while i < cs.len() && crate::shared::yaml::is_js_space(cs[i]) {
             i += 1;
         }
         if i == cs.len() {
@@ -378,14 +377,14 @@ pub fn parse(src: &str) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of 50000."));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     let text = &prepared.text;
     // Mermaid's detector: the text, after front matter, directives and comments, starts with `info`
-    if !prep::detect_start(text).starts_with("info") {
+    if !crate::shared::prep::detect_start(text).starts_with("info") {
         return Err("No diagram type detected: an info diagram starts with `info`.".into());
     }
     let toks = lex(text);
-    let raw = |t: &Tok| prep::decode_placeholders(&text[t.s..t.e]).into_owned();
+    let raw = |t: &Tok| crate::shared::entities::decode_placeholders(&text[t.s..t.e]).into_owned();
     let mut i = 0;
     let k = |i: usize| toks.get(i).map(|t| t.k);
     let fail = |i: usize, what: &str| -> String {

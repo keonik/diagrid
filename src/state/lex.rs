@@ -8,7 +8,7 @@
 //! `<<fork>>` marker, `end note`, ...) and comments are not returned. Where Mermaid's lexer threw
 //! or wrote an error token, the result is an error: such a text is rejected.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum K {

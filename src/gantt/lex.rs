@@ -82,7 +82,7 @@ fn is_word(c: u8) -> bool {
 fn char_space(t: &str, p: usize) -> Option<usize> {
     // the length of the `\s` character at `p`, if it is one
     let c = t[p..].chars().next()?;
-    super::yaml::is_js_space(c).then_some(c.len_utf8())
+    crate::shared::yaml::is_js_space(c).then_some(c.len_utf8())
 }
 
 /// the end of the run of `\s` from `p`

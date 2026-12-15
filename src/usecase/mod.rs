@@ -23,14 +23,14 @@
 //! * The front matter's YAML is validated and its `title` is read; its `config:` and
 //!   `%%{init}%%` directives are not applied to the model (the theme is, by the renderer).
 
+use crate::shared::prep::{self, Opts};
+
 mod build;
 mod draw;
 mod json;
 mod lex;
 mod model;
 mod parse;
-mod prep;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Actor, Boundary, ClassDef, Document, JsonRow, JsonTable, Note, Relationship, UseCase};
@@ -65,7 +65,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     let toks = lex::lex(&prepared.text)?;
     parse::parse_tokens(&prepared.text, &toks, prepared.title, limits)
 }

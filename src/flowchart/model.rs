@@ -9,7 +9,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::yaml::{self, YamlMap, is_js_space, js_number, js_string, js_truthy};
+use crate::shared::yaml::{self, YamlMap, is_js_space, js_number, js_string, js_truthy};
 
 /// How a label is to be read: `text` (plain), `string` (it was written in quotes) or `markdown`
 /// (written as a markdown string, or anything else Mermaid reads as one).

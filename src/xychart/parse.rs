@@ -3,10 +3,10 @@
 
 use super::lex::*;
 use super::model::*;
-use crate::chartkit::prep::Prepared;
+use crate::shared::prep::Prepared;
 use crate::chartkit::scan::{EOF, Tok};
 use crate::chartkit::text::{decode_placeholders, js_num};
-use crate::chartkit::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 type R<T> = Result<T, String>;
 

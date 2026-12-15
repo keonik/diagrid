@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 /// copies of styles and classes the builder makes before it stops (Mermaid's cap)
 pub const MAX_STYLE_COPIES: usize = 1_000_000;

@@ -4,7 +4,7 @@
 //! `prep.rs`, which appends a line break) and writes `(kind, start, end)` tokens; comments and
 //! the blanks the lexer skips are not tokens.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]

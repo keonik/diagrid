@@ -21,13 +21,13 @@
 //!   from. Both reject the same texts.
 //! * Only the front matter's `title` and the theme and `cynefin` settings are read.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod label;
 mod lex;
 mod model;
 mod parse;
-mod prep;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{DOMAIN_NAMES, Document, Domain, Item, Transition};
@@ -61,8 +61,8 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
-    if !prep::detects(src, detect) {
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
+    if !crate::shared::prep::detects_v12(src, detect) {
         return Err("No diagram type detected: a cynefin diagram starts with `cynefin-beta`".into());
     }
     let toks = lex::lex(&prepared.text);
@@ -74,11 +74,11 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
 /// Mermaid's detector, `/^\s*cynefin-beta(?:[\s:]|$)/` (case-sensitive), on the text from the
 /// diagram's start; a header followed by `%%` counts when a line break follows somewhere
 fn detect(text: &str) -> bool {
-    let rest = text.trim_start_matches(yaml::is_js_space);
+    let rest = text.trim_start_matches(crate::shared::yaml::is_js_space);
     let Some(after) = rest.strip_prefix("cynefin-beta") else { return false };
     match after.chars().next() {
         None | Some(':') => true,
-        Some(c) if yaml::is_js_space(c) => true,
+        Some(c) if crate::shared::yaml::is_js_space(c) => true,
         _ => after.starts_with("%%") && after.contains('\n'),
     }
 }

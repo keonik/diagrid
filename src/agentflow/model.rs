@@ -10,7 +10,7 @@ use std::hash::BuildHasherDefault;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::yaml::{self, YamlMap, is_js_space, js_string, js_truthy};
+use crate::shared::yaml::{self, YamlMap, is_js_space, js_string, js_truthy};
 use crate::flowchart::shape_names;
 
 /// How a label is to be read: `text` (plain), `string` (it was written in quotes) or `markdown`.

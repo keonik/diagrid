@@ -17,7 +17,7 @@ pub use crate::boardkit::draw::Rendered;
 
 pub use parse::{Document, Section, Task};
 
-use crate::boardkit::prep;
+use crate::shared::prep::{self, Opts};
 
 /// Mermaid's default limits: 50,000 characters of text and 10,000 sections and tasks.
 const MAX_SOURCE: usize = 50_000;
@@ -41,6 +41,6 @@ pub fn parse_with(src: &str, max_source: usize, max_nodes: usize) -> Result<Docu
     if !prep::detects(src, "journey")? {
         return Err("No diagram type detected: a journey starts with `journey`.".into());
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     parse::parse_prepared(&prepared.text, prepared.title, max_nodes)
 }

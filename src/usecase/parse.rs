@@ -7,7 +7,7 @@ use super::build::{
 };
 use super::lex::{K, Tok};
 use super::model::{generated_id, Document};
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 type R<T> = Result<T, String>;
 

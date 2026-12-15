@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::model::{Document, Section};
-use crate::chartkit::prep::Prepared;
+use crate::shared::prep::Prepared;
 use crate::chartkit::scan::{self, Lx, Tok, ACC_DESCR, ACC_TITLE, ERROR, EOF, NEWLINE, OWN, STRING, TITLE};
 use crate::chartkit::text;
 

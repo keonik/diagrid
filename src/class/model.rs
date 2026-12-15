@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 pub(crate) fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_space)

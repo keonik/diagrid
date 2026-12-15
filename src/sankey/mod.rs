@@ -26,6 +26,8 @@
 //! * Labels are plain text: a quoted markdown name is drawn as its text between the backticks,
 //!   not rendered as markdown.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod layout;
 pub(crate) mod model;
@@ -33,8 +35,6 @@ pub(crate) mod util;
 mod parse;
 pub(crate) mod directive;
 pub(crate) mod json;
-pub(crate) mod prep;
-pub(crate) mod yaml;
 
 pub use draw::{Rendered, layout_boxes, render};
 pub use model::{Document, Link, Node};
@@ -67,7 +67,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src, true)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     // Mermaid's detector: `/^\s*sankey/`, case-sensitive, on the text after the front matter,
     // directives and comments are gone
     if !directive::detect_plain(src, "sankey") {

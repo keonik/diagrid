@@ -6,7 +6,7 @@
 //! `COMMENT` ends a statement); only inside a label are they skipped. Every scan is linear in
 //! the text it consumes.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]

@@ -3,7 +3,7 @@
 //! case (ASCII letters only) and end at a word boundary. Every character matches some rule, so
 //! lexing never fails.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum K {

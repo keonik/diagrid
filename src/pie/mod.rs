@@ -21,6 +21,8 @@
 //! * A repeated label keeps its first value, as in Mermaid; its warning is not reported.
 //! * `htmlLabels` and markdown in labels: labels are drawn as plain text.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod model;
 mod parse;
@@ -38,7 +40,7 @@ pub fn parse(src: &str) -> Result<Document, String> {
 /// [`parse`] with another cap on the sections (`usize::MAX` for none).
 pub fn parse_with(src: &str, max_nodes: usize) -> Result<Document, String> {
     crate::chartkit::check_source(src)?;
-    let prepared = crate::chartkit::prep::prepare(src, false)?;
+    let prepared = prep::prepare(src, Opts::STANDARD.placeholders(false))?;
     parse::parse(&prepared, max_nodes)
 }
 

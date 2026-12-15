@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::model::{Document, Node};
 use crate::look::{Look, mix, readable};
-use crate::mindmap::yaml::{js_number, js_truthy};
+use crate::shared::yaml::{js_number, js_truthy};
 use crate::text::Metrics;
 
 const FONT: f32 = 16.0;

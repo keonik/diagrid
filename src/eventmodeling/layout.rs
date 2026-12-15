@@ -273,7 +273,7 @@ struct BoxText {
 fn data_label(m: &Measure, text: &str) -> Label {
     let mut l = Label::default();
     for written in text.split('\n') {
-        let body = written.trim_start_matches(super::yaml::is_js_space);
+        let body = written.trim_start_matches(crate::shared::yaml::is_js_space);
         let lead = &written[..written.len() - body.len()];
         let indent = if lead.is_empty() { 0.0 } else { m.mono_width(lead, FONT).min(TEXT_WRAP / 2.0) };
         if body.is_empty() {

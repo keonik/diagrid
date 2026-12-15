@@ -101,7 +101,7 @@ struct Lexer<'a> {
 /// the length in bytes of the JS `\s` character at `q`, or 0
 fn js_space_len(t: &str, q: usize) -> usize {
     match t.get(q..).and_then(|r| r.chars().next()) {
-        Some(c) if super::yaml::is_js_space(c) => c.len_utf8(),
+        Some(c) if crate::shared::yaml::is_js_space(c) => c.len_utf8(),
         _ => 0,
     }
 }

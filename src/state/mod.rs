@@ -27,12 +27,12 @@
 //!   holds a lone surrogate and this one holds neither.
 //! * Of the front matter only `title` is read, and its YAML is validated.
 
+use crate::shared::prep::{self, Opts};
+
 mod lex;
 mod model;
 mod parse;
-mod prep;
 mod render;
-mod yaml;
 
 pub use render::{Rendered, render, render_document};
 pub use model::{Class, Document, Embed, Limits, Link, Note, Region, State, Transition};
@@ -52,7 +52,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD.placeholders(false))?;
     let toks = lex::lex(&prepared.text)?;
     let builder = model::Builder::new(*limits);
     let mut p = parse::Parser::new(&prepared.text, &toks, builder, limits.max_depth);

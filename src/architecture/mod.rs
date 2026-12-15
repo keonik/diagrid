@@ -14,6 +14,8 @@
 //! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus AST ids and
 //! warnings). The error is a message, not Mermaid's wording.
 
+use crate::shared::prep::{self, Opts};
+
 mod compass;
 mod draw;
 mod entities;
@@ -22,9 +24,7 @@ mod icons;
 mod lex;
 mod model;
 mod parse;
-mod prep;
 mod route;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Alignment, Document, Edge, Group, Junction, Service};
@@ -59,7 +59,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     // Mermaid's detector refuses a body that starts with `---` before it looks for a type
     if prepared.text.starts_with("---") {
         return Err("Diagrams beginning with --- are not valid.".into());

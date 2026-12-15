@@ -510,7 +510,7 @@ impl Lexer<'_> {
             }
             if c >= 0x80 {
                 let ch = self.s[j..].chars().next().unwrap();
-                if !super::yaml::is_js_space(ch) {
+                if !crate::shared::yaml::is_js_space(ch) {
                     blank = false;
                 }
                 j += ch.len_utf8();

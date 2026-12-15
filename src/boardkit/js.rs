@@ -1,7 +1,7 @@
 //! JavaScript regular-expression and string semantics the lexers and builders need, over UTF-8
 //! text addressed by byte offset.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 /// the char at byte `i` (must be a char boundary below `s.len()`)
 #[inline]

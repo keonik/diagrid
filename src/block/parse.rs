@@ -15,7 +15,7 @@ use super::lex::{T, Tok, lex};
 use super::model::{Block, ClassDef, Document, Edge};
 use super::Limits;
 use crate::sankey::util::cook;
-use crate::sankey::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 const MAX_SPAN: f64 = 1_000.0;
 const MAX_SPACE_CELLS: f64 = 100_000.0;

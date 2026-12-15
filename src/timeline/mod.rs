@@ -17,7 +17,7 @@ pub use crate::boardkit::draw::Rendered;
 
 pub use parse::{Document, Event, Period, Section};
 
-use crate::boardkit::prep;
+use crate::shared::prep::{self, Opts};
 
 /// Mermaid's default limits: 50,000 characters of text and 10,000 sections, periods and events.
 const MAX_SOURCE: usize = 50_000;
@@ -41,6 +41,6 @@ pub fn parse_with(src: &str, max_source: usize, max_nodes: usize) -> Result<Docu
     if !prep::detects(src, "timeline")? {
         return Err("No diagram type detected: a timeline starts with `timeline`.".into());
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     parse::parse_prepared(&prepared.text, prepared.title, max_nodes)
 }

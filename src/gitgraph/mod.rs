@@ -29,7 +29,6 @@ mod lex;
 mod model;
 mod parse;
 mod prep;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Branch, Commit, Document};

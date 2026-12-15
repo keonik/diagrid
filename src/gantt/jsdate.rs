@@ -8,7 +8,7 @@ const NONE: i64 = i64::MIN;
 
 /// V8's date scanner takes blanks but not line terminators for white space
 fn is_ws(c: char) -> bool {
-    super::yaml::is_js_space(c) && !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+    crate::shared::yaml::is_js_space(c) && !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

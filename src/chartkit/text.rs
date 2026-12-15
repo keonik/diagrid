@@ -1,7 +1,8 @@
 //! Value conversion of the shared terminals (`packages/shared/src/parser/common-values.ts`):
 //! a quoted string's text, and the values of `title`, `accTitle` and `accDescr`.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
+use crate::shared::entities::known_entity;
 
 pub(crate) fn is_line_end(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
@@ -208,18 +209,6 @@ fn drop_line_ends(text: &str) -> String {
         out.push_str(&text[cs[keep].0..cs.get(i).map_or(text.len(), |c| c.0)]);
     }
     out
-}
-
-/// Mermaid's named character references; the first 20 are HTML's legacy names
-const NAMED: &[&str] = &[
-    "amp", "lt", "gt", "quot", "nbsp", "shy", "copy", "reg", "deg", "plusmn", "times", "divide", "middot", "sect", "para", "pound", "yen", "cent", "laquo", "raquo", "apos", "trade", "bull", "hellip", "ndash", "mdash", "lsquo", "rsquo", "ldquo", "rdquo", "euro", "larr", "rarr", "uarr", "darr", "harr", "rArr", "lArr", "hArr", "ne", "le", "ge", "infin", "check", "hearts", "colon", "semi", "vert", "verbar", "lpar", "rpar", "lsqb", "rsqb", "lcub", "rcub", "num", "excl", "quest", "commat", "equals", "plus", "comma", "period", "sol", "bsol", "grave", "lowbar", "percnt", "dollar", "ast",
-];
-
-fn known_entity(name: &str) -> bool {
-    if NAMED[..].contains(&name) {
-        return true;
-    }
-    (2..name.len()).rev().chain(std::iter::once(name.len())).any(|n| n >= 2 && NAMED[..20].contains(&&name[..n]))
 }
 
 /// A label as Mermaid's parser sees it: `#name;` is `&name;` when the name is a known

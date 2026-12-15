@@ -6,8 +6,8 @@
 //! turned into placeholders, a line break appended) and writes `(kind, start, end)` tokens in
 //! bytes of that text. Comments are not tokens. Every scan is linear in what it consumes.
 
-use super::prep::spaces;
-use super::yaml::is_js_space;
+use crate::shared::prep::spaces;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]

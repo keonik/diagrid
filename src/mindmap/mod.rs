@@ -33,7 +33,6 @@ mod model;
 mod parse;
 pub(crate) mod json;
 pub(crate) mod prep;
-pub(crate) mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Document, Icon, Node, SECTIONS, Shape};

@@ -1,15 +1,12 @@
-//! What the four chart front ends (pie, quadrant, xychart, radar) share: Mermaid's text
-//! preprocessing, the scanning primitives of Mermaid 13's langium-family lexers
+//! What the four chart front ends (pie, quadrant, xychart, radar) share: the scanning primitives of Mermaid 13's langium-family lexers
 //! (`packages/shared/src/parser/rule-lexer.ts`), the values of `title` / `accTitle` / `accDescr`,
 //! and a few helpers for writing SVG.
 
 #![allow(dead_code)]
 
-pub(crate) mod prep;
 pub(crate) mod scan;
 pub(crate) mod svg;
 pub(crate) mod text;
-pub(crate) mod yaml;
 
 /// Mermaid's default limit on the text's length in UTF-16 units.
 pub(crate) const MAX_SOURCE: usize = 50_000;
@@ -66,7 +63,7 @@ pub(crate) fn cfg_bool(cfg: &serde_json::Map<String, serde_json::Value>, section
 pub(crate) fn detect_start(text: &str) -> &str {
     let mut t = text;
     loop {
-        t = t.trim_start_matches(crate::chartkit::yaml::is_js_space);
+        t = t.trim_start_matches(crate::shared::yaml::is_js_space);
         if !t.starts_with("%%") {
             return t;
         }

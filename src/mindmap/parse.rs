@@ -7,7 +7,7 @@
 
 use super::lex::{K, Tok};
 use super::model::{Document, Icon, Node, SECTIONS, Shape};
-use super::prep::decode_placeholders;
+use crate::shared::entities::decode_placeholders;
 use super::Limits;
 
 type R<T> = Result<T, String>;

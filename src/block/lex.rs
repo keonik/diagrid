@@ -4,7 +4,7 @@
 //! so is a text that ends inside a string, a shape, a block arrow, an edge label or a statement's
 //! last line (jison returns no end token there), so the lexer returns None for them.
 
-use crate::sankey::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum T {

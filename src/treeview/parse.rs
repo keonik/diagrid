@@ -8,8 +8,8 @@ use std::borrow::Cow;
 use super::lex::{K, Tok};
 use super::model::{Document, Node};
 use super::Limits;
-use crate::mindmap::prep::decode_placeholders;
-use crate::mindmap::yaml::is_js_space;
+use crate::shared::entities::decode_placeholders;
+use crate::shared::yaml::is_js_space;
 
 type R<T> = Result<T, String>;
 

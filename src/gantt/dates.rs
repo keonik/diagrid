@@ -718,7 +718,7 @@ fn compile(template: &str) -> Option<Vec<Step>> {
             }
         }
         // `([-_:/.,()\s]+)`
-        let sep = |c: char| matches!(c, '-' | '_' | ':' | '/' | '.' | ',' | '(' | ')') || super::yaml::is_js_space(c);
+        let sep = |c: char| matches!(c, '-' | '_' | ':' | '/' | '.' | ',' | '(' | ')') || crate::shared::yaml::is_js_space(c);
         if sep(c) {
             let mut j = i;
             let mut len16 = 0;
@@ -813,7 +813,7 @@ fn resolve(mut f: Fields, now: Ms) -> Option<Ms> {
 
 /// `Number(text)` for the text `x` and `X` formats read
 fn js_number(s: &str) -> f64 {
-    let t = s.trim_matches(super::yaml::is_js_space);
+    let t = s.trim_matches(crate::shared::yaml::is_js_space);
     if t.is_empty() {
         return 0.0;
     }
@@ -880,7 +880,7 @@ pub fn parse_strict(input: &str, template: &str, now: Ms) -> Option<Ms> {
 
 /// a duration such as `1.5d`, as v12's `parseDuration` reads it
 pub fn parse_duration(s: &str) -> Option<(f64, Unit)> {
-    let t = s.trim_matches(super::yaml::is_js_space);
+    let t = s.trim_matches(crate::shared::yaml::is_js_space);
     let b = t.as_bytes();
     let mut i = 0;
     while i < b.len() && b[i].is_ascii_digit() {
@@ -919,8 +919,8 @@ const YEAR_LIMIT: i64 = 10_000;
 /// format; then the `Date` constructor, which v12 rejects past the year 10000 either way. None
 /// is v12's `Invalid date:` error.
 pub fn read_start_date(input: &str, template: &str, now: Ms) -> Option<Ms> {
-    let s = input.trim_matches(super::yaml::is_js_space);
-    let fmt = template.trim_matches(super::yaml::is_js_space);
+    let s = input.trim_matches(crate::shared::yaml::is_js_space);
+    let fmt = template.trim_matches(crate::shared::yaml::is_js_space);
     if (fmt == "x" || fmt == "X") && !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
         return from_f64(s.parse::<f64>().unwrap_or(f64::NAN));
     }
@@ -935,5 +935,5 @@ pub fn read_start_date(input: &str, template: &str, now: Ms) -> Option<Ms> {
 /// a task end written as a date, read as v12's `getEndDate` reads it: a strict parse against the
 /// trimmed format only
 pub fn read_end_date(input: &str, template: &str, now: Ms) -> Option<Ms> {
-    parse_strict(input.trim_matches(super::yaml::is_js_space), template.trim_matches(super::yaml::is_js_space), now)
+    parse_strict(input.trim_matches(crate::shared::yaml::is_js_space), template.trim_matches(crate::shared::yaml::is_js_space), now)
 }

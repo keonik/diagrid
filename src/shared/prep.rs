@@ -1,29 +1,25 @@
 //! What Mermaid does to a diagram's text before its lexer sees it: front matter, CRLF, tag
 //! quotes, `%%{}%%` directives, `%%` comment lines, the `;` dropped from `style … #…;` lines,
-//! `#name;` entities turned into placeholders, the leading blanks and the line break appended. A port of Mermaid 13's `preprocess` and
-//! `source-view` (the text its lexer reads is the source with the removed spans cut out).
+//! `#name;` entities turned into placeholders, the leading blanks and the line break appended. A
+//! port of Mermaid 13's `preprocess` and `source-view` (the text its lexer reads is the source
+//! with the removed spans cut out). One copy for every diagram; [`Opts`] says which steps a front
+//! end takes, and the lexer-specific rest (detectors, settings) lives in each diagram's `prep`.
 
 use std::borrow::Cow;
 
+use super::entities::{PH_CLOSE, PH_OPEN, PH_OPEN_DIGITS};
 use super::yaml::{self, is_js_space};
 
-pub(crate) struct Prepared {
-    /// the text to lex, with the appended line break
-    pub text: String,
-    /// the front matter's `title`
-    pub title: Option<String>,
-}
-
-fn char_at(s: &str, i: usize) -> Option<char> {
+pub(crate) fn char_at(s: &str, i: usize) -> Option<char> {
     s.get(i..).and_then(|r| r.chars().next())
 }
 
-fn is_word_b(b: u8) -> bool {
+pub(crate) fn is_word_b(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
 /// end of the JS whitespace run starting at `i`
-fn spaces(s: &str, mut i: usize) -> usize {
+pub(crate) fn spaces(s: &str, mut i: usize) -> usize {
     let b = s.as_bytes();
     while i < b.len() {
         if b[i] < 0x80 {
@@ -42,7 +38,7 @@ fn spaces(s: &str, mut i: usize) -> usize {
     i
 }
 
-fn word_end(s: &str, mut i: usize) -> usize {
+pub(crate) fn word_end(s: &str, mut i: usize) -> usize {
     let b = s.as_bytes();
     while i < b.len() && is_word_b(b[i]) {
         i += 1;
@@ -50,10 +46,7 @@ fn word_end(s: &str, mut i: usize) -> usize {
     i
 }
 
-// ---------------------------------------------------------------------------------------------
-// front matter
-
-fn hspace(s: &str, mut i: usize) -> usize {
+pub(crate) fn hspace(s: &str, mut i: usize) -> usize {
     let b = s.as_bytes();
     while i < b.len() {
         if b[i] < 0x80 {
@@ -72,11 +65,11 @@ fn hspace(s: &str, mut i: usize) -> usize {
     i
 }
 
-fn line_end(s: &str, from: usize) -> usize {
+pub(crate) fn line_end(s: &str, from: usize) -> usize {
     s.as_bytes()[from..].iter().position(|&b| b == b'\n' || b == b'\r').map_or(s.len(), |p| from + p)
 }
 
-fn newline_len(s: &str, at: usize) -> usize {
+pub(crate) fn newline_len(s: &str, at: usize) -> usize {
     match s.as_bytes().get(at) {
         Some(b'\n') => 1,
         Some(b'\r') => {
@@ -90,11 +83,11 @@ fn newline_len(s: &str, at: usize) -> usize {
     }
 }
 
-fn next_line(s: &str, at: usize) -> usize {
+pub(crate) fn next_line(s: &str, at: usize) -> usize {
     at + newline_len(s, at)
 }
 
-fn is_fence(s: &str, start: usize, end: usize, indent: &str) -> bool {
+pub(crate) fn is_fence(s: &str, start: usize, end: usize, indent: &str) -> bool {
     if !s[start..].starts_with(indent) {
         return false;
     }
@@ -102,7 +95,7 @@ fn is_fence(s: &str, start: usize, end: usize, indent: &str) -> bool {
     s[dash..].starts_with("---") && hspace(s, dash + 3) == end
 }
 
-fn skippable_line(s: &str, start: usize) -> Option<usize> {
+pub(crate) fn skippable_line(s: &str, start: usize) -> Option<usize> {
     let first = hspace(s, start);
     let end = line_end(s, first);
     if end >= s.len() {
@@ -122,8 +115,23 @@ fn skippable_line(s: &str, start: usize) -> Option<usize> {
     Some(next_line(s, end))
 }
 
-/// the offset where the diagram text starts and the front matter's title
-fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), String> {
+// ---------------------------------------------------------------------------------------------
+// front matter
+
+/// the front matter is unreadable: Mermaid's error code, its message and the source offset it
+/// points at
+pub(crate) struct FrontMatterError {
+    pub code: &'static str,
+    pub message: String,
+    pub at: usize,
+}
+
+/// the offset where the diagram text starts, the front matter's title and value, and where the
+/// front matter's opening line starts
+pub(crate) type FrontMatter = (usize, Option<String>, Option<serde_json::Value>, usize);
+
+/// [`front_matter`] with Mermaid's error code and the offset the error points at
+pub(crate) fn front_matter_at(src: &str) -> Result<FrontMatter, FrontMatterError> {
     if !src.contains("---") {
         return Ok((0, None, None, 0));
     }
@@ -163,20 +171,25 @@ fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::
             end -= 1;
         }
         let text = &src[yaml_start..end.max(yaml_start)];
-        let value = yaml::parse(text, indent).map_err(|e| format!("Invalid YAML: {e}"))?;
+        let value = yaml::parse_at(text, indent).map_err(|(e, at)| FrontMatterError { code: "YAML_SYNTAX", message: format!("Invalid YAML: {e}"), at: yaml_start + at })?;
         let title = value.as_object().and_then(|m| m.get("title")).filter(|t| yaml::js_truthy(t)).map(yaml::js_string);
         return Ok((body_start, title, Some(value), line_start));
     }
     if let Some(u) = unindented {
         return Ok((next_line(src, line_end(src, u)), None, None, line_start));
     }
-    Err("The front matter is never closed.".into())
+    Err(FrontMatterError { code: "UNCLOSED_FRONT_MATTER", message: "The front matter is never closed.".into(), at: src.len() })
+}
+
+/// the offset where the diagram text starts and the front matter's title
+pub(crate) fn front_matter(src: &str) -> Result<FrontMatter, String> {
+    front_matter_at(src).map_err(|e| e.message)
 }
 
 // ---------------------------------------------------------------------------------------------
 // the rewrites
 
-fn tag_quotes(text: &str) -> Cow<'_, str> {
+pub(crate) fn tag_quotes(text: &str) -> Cow<'_, str> {
     if !text.contains('<') || !text.contains("=\"") {
         return Cow::Borrowed(text);
     }
@@ -238,7 +251,7 @@ fn tag_quotes(text: &str) -> Cow<'_, str> {
 /// The end of the directive that starts at `at` (`%%{`): one needs a word after the `%%{`, and
 /// ends at the first `}%%` after it; with none, it takes the word after its name, or else the
 /// text up to a line or paragraph separator (U+2028, U+2029) or the end. None without a name.
-fn directive_end(text: &str, at: usize) -> Option<usize> {
+pub(crate) fn directive_end(text: &str, at: usize) -> Option<usize> {
     let name_start = spaces(text, at + 3);
     let name_end = word_end(text, name_start);
     if name_end == name_start {
@@ -260,7 +273,7 @@ fn directive_end(text: &str, at: usize) -> Option<usize> {
     })
 }
 
-fn remove_directives(text: &str) -> Cow<'_, str> {
+pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
     if !text.contains("%%{") {
         return Cow::Borrowed(text);
     }
@@ -282,7 +295,7 @@ fn remove_directives(text: &str) -> Cow<'_, str> {
 }
 
 /// `^\s*%%(?!{)[^\n]+\n?` on every line, removed
-fn remove_comments(text: &str) -> Cow<'_, str> {
+pub(crate) fn remove_comments(text: &str) -> Cow<'_, str> {
     if !text.contains("%%") {
         return Cow::Borrowed(text);
     }
@@ -323,8 +336,14 @@ fn remove_comments(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// on a line with `style…:<non-blanks>#…;` (and then `classDef…`), the last `;` goes
-fn drop_style_semicolons(text: &str) -> Cow<'_, str> {
+/// `style…:<non-blanks>#…;` (and then `classDef…`) loses its last `;`
+pub(crate) fn drop_style_semicolons(text: &str) -> Cow<'_, str> {
+    drop_style_semicolons_marked(text, None)
+}
+
+/// [`drop_style_semicolons`]; with `hole`, a `;` right after a `"``'s quote is replaced by that
+/// character instead of cut (mindmap's lexer tells a gap there from none)
+pub(crate) fn drop_style_semicolons_marked(text: &str, hole: Option<char>) -> Cow<'_, str> {
     if !text.contains(';') || !(text.contains("style") || text.contains("classDef")) {
         return Cow::Borrowed(text);
     }
@@ -340,7 +359,13 @@ fn drop_style_semicolons(text: &str) -> Cow<'_, str> {
             let mut drop_any = false;
             for word in ["style", "classDef"] {
                 if let Some(m) = style_semicolon(&chars, word) {
-                    chars.remove(m);
+                    let before: Vec<char> = chars[..m].iter().rev().filter(|&&c| Some(c) != hole).take(2).copied().collect();
+                    let after_quote = before == ['`', '"'] || (before.first() == Some(&'"') && chars.get(m + 1) == Some(&'`'));
+                    if let (Some(h), true) = (hole, after_quote) {
+                        chars[m] = h;
+                    } else {
+                        chars.remove(m);
+                    }
                     drop_any = true;
                 }
             }
@@ -363,7 +388,7 @@ fn drop_style_semicolons(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-fn style_semicolon(l: &[char], word: &str) -> Option<usize> {
+pub(crate) fn style_semicolon(l: &[char], word: &str) -> Option<usize> {
     let w: Vec<char> = word.chars().collect();
     let k = (0..l.len().saturating_sub(w.len() - 1)).find(|&k| l[k..k + w.len()] == w[..])?;
     let mut colon = false;
@@ -382,7 +407,7 @@ fn style_semicolon(l: &[char], word: &str) -> Option<usize> {
     (hash + 1..l.len()).rev().find(|&j| l[j] == ';')
 }
 
-fn step<'a>(text: Cow<'a, str>, f: impl for<'b> Fn(&'b str) -> Cow<'b, str>) -> Cow<'a, str> {
+pub(crate) fn step<'a>(text: Cow<'a, str>, f: impl for<'b> Fn(&'b str) -> Cow<'b, str>) -> Cow<'a, str> {
     let owned = match f(&text) {
         Cow::Owned(s) => Some(s),
         Cow::Borrowed(_) => None,
@@ -393,12 +418,8 @@ fn step<'a>(text: Cow<'a, str>, f: impl for<'b> Fn(&'b str) -> Cow<'b, str>) -> 
     }
 }
 
-const PH_OPEN: &str = "ﬂ°";
-const PH_OPEN_DIGITS: &str = "ﬂ°°";
-const PH_CLOSE: &str = "¶ß";
-
 /// `#name;` -> `ﬂ°name¶ß`, `#123;` -> `ﬂ°°123¶ß`
-fn entities_to_placeholders(text: &str) -> Cow<'_, str> {
+pub(crate) fn entities_to_placeholders(text: &str) -> Cow<'_, str> {
     if !text.contains('#') {
         return Cow::Borrowed(text);
     }
@@ -429,46 +450,264 @@ fn entities_to_placeholders(text: &str) -> Cow<'_, str> {
     out.push_str(&text[done..]);
     Cow::Owned(out)
 }
+/// The spans Mermaid 12's directive regex removed:
+/// `%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?`, global.
+pub(crate) fn remove_directives_v12(text: &str) -> Cow<'_, str> {
+    if !text.contains("%%{") {
+        return Cow::Borrowed(text);
+    }
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut from = 0;
+    while let Some(p) = text[from..].find("%%{") {
+        let at = from + p;
+        let name_start = spaces(text, at + 3);
+        let name_end = word_end(text, name_start);
+        if name_end == name_start {
+            from = at + 1;
+            continue;
+        }
+        let colon = spaces(text, name_end);
+        let mut i = spaces(text, if b.get(colon) == Some(&b':') { colon + 1 } else { name_end });
+        let word = word_end(text, i);
+        if word > i {
+            i = word;
+        } else {
+            while i < b.len() {
+                if text[i..].starts_with(['\u{2028}', '\u{2029}']) || (b[i] == b'}' && text[i + 1..].starts_with("%%")) {
+                    break;
+                }
+                i += char_at(text, i).map_or(1, char::len_utf8);
+            }
+        }
+        i = spaces(text, i);
+        if b.get(i) == Some(&b'}') && text[i + 1..].starts_with("%%") {
+            i += 3;
+        }
+        out.push_str(&text[copied..at]);
+        copied = i;
+        from = i;
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}
+// ---------------------------------------------------------------------------------------------
+// the pipeline
 
-pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
-    let (body_start, title, _fm, _fence) = front_matter(src)?;
+/// Which of the steps a diagram's front end takes. Mermaid hands each diagram's lexer a text
+/// that went through the same `preprocess`; what differs is what that lexer is built to read.
+#[derive(Clone, Copy)]
+pub(crate) struct Opts {
+    /// `%%` comment lines (and then the leading blanks) are cut
+    pub comments: Comments,
+    /// `#name;` becomes Mermaid's placeholder (for the lexers that run its rules on them); else
+    /// entities stay as written
+    pub placeholders: bool,
+    /// directives are cut as Mermaid 12's regex read them (a word argument ends one, even where
+    /// a later `}%%` follows)
+    pub v12_directives: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Comments {
+    /// comment lines stay for the lexer to skip; nothing is trimmed
+    Keep,
+    /// comment lines go, then the leading blanks
+    Remove,
+    /// as `Remove`, but only for a text longer (in UTF-16 units) than this: Mermaid's limit on
+    /// what its preprocessor still rewrites
+    RemoveIfLongerThan(usize),
+}
+
+impl Opts {
+    /// what most diagrams do: comments and leading blanks cut, entities become placeholders
+    pub(crate) const STANDARD: Opts = Opts { comments: Comments::Remove, placeholders: true, v12_directives: false };
+
+    pub(crate) const fn placeholders(self, on: bool) -> Opts {
+        Opts { placeholders: on, ..self }
+    }
+}
+
+pub(crate) struct Prepared {
+    /// the text to lex, with the appended line break (without it from [`prepare_raw`])
+    pub text: String,
+    /// the front matter's `title`
+    pub title: Option<String>,
+    /// the front matter's YAML value
+    pub front: Option<serde_json::Value>,
+    /// where the text after the front matter starts in the source
+    pub body_start: usize,
+    /// where the front matter's opening line starts
+    pub fence_start: usize,
+}
+
+/// [`prepare`], with no line break appended yet (for a front end that rewrites the text first)
+pub(crate) fn prepare_raw(src: &str, o: Opts) -> Result<Prepared, String> {
+    let (body_start, title, front, fence_start) = front_matter(src)?;
     let body = &src[body_start..];
     // 1. CRLF and CR read as LF; `="x"` inside a tag becomes `='x'`
     let mut text: Cow<str> = if body.contains('\r') { Cow::Owned(body.replace("\r\n", "\n").replace('\r', "\n")) } else { Cow::Borrowed(body) };
     text = step(text, tag_quotes);
     // 2. directives, then whole-line comments
-    text = step(text, remove_directives);
-    text = step(text, remove_comments);
+    text = if o.v12_directives { step(text, remove_directives_v12) } else { step(text, remove_directives) };
+    let remove = match o.comments {
+        Comments::Keep => false,
+        Comments::Remove => true,
+        Comments::RemoveIfLongerThan(n) => text.len() > n && text.encode_utf16().count() > n,
+    };
+    if remove {
+        text = step(text, remove_comments);
+    }
     // 3. `style …:…#…;` loses its last `;`, then entities become placeholders
     text = step(text, drop_style_semicolons);
-    text = step(text, entities_to_placeholders);
-    // 4. leading blanks trimmed, a line break appended
-    let lead = spaces(&text, 0);
+    if o.placeholders {
+        text = step(text, entities_to_placeholders);
+    }
+    // 4. leading blanks trimmed (with the comments)
+    let lead = if remove { spaces(&text, 0) } else { 0 };
     let mut s = String::with_capacity(text.len() - lead + 1);
     s.push_str(&text[lead..]);
-    s.push('\n');
-    Ok(Prepared { text: s, title })
+    Ok(Prepared { text: s, title, front, body_start, fence_start })
+}
+
+/// the text a diagram's lexer reads: [`prepare_raw`] and a line break appended
+pub(crate) fn prepare(src: &str, o: Opts) -> Result<Prepared, String> {
+    let mut p = prepare_raw(src, o)?;
+    p.text.push('\n');
+    Ok(p)
+}
+
+/// Where Mermaid's detectors look for the diagram keyword in the prepared text: after blanks and
+/// the `%%` lines that remain (a `%%{` with no directive name counts as a comment).
+pub(crate) fn detect_start(text: &str) -> &str {
+    let mut i = 0;
+    loop {
+        i = spaces(text, i);
+        if !text[i..].starts_with("%%") {
+            return &text[i..];
+        }
+        match text[i..].find('\n') {
+            Some(p) => i += p,
+            None => return "",
+        }
+    }
+}
+
+/// What Mermaid's detectors are given (`diagramStart`, `detectText`): the body from where the
+/// diagram text starts (after the front matter, `%%` comment lines and `%%{…}%%` directives, which
+/// are found anywhere in the body, comment lines included), and that text with its directives
+/// removed and each `%%` comment cut from its line.
+pub(crate) fn detect_texts(src: &str) -> Result<(usize, Vec<(usize, usize)>), String> {
+    let (body_start, ..) = front_matter(src)?;
+    Ok(detect_ranges(src, body_start))
+}
+
+/// [`detect_texts`] for a source whose front matter ends at `body_start`
+pub(crate) fn detect_ranges(src: &str, body_start: usize) -> (usize, Vec<(usize, usize)>) {
+    let mut dirs: Vec<(usize, usize)> = vec![];
+    let mut at = src[body_start..].find("%%{").map(|p| p + body_start);
+    while let Some(open) = at {
+        let from = match directive_end(src, open) {
+            Some(end) => {
+                dirs.push((open, end));
+                end
+            }
+            None => open + 3,
+        };
+        at = src.get(from..).and_then(|r| r.find("%%{")).map(|p| p + from);
+    }
+    let skip = |from: usize| -> usize {
+        let mut i = from;
+        loop {
+            i = spaces(src, i);
+            if !src[i.min(src.len())..].starts_with("%%") || (src.as_bytes().get(i + 2) == Some(&b'{') && dirs.iter().any(|d| d.0 == i)) {
+                return i;
+            }
+            match src[i..].find('\n') {
+                None => return src.len(),
+                Some(p) => i += p,
+            }
+        }
+    };
+    let mut i = skip(body_start);
+    for &(s, e) in &dirs {
+        if e <= i {
+            continue;
+        }
+        if s > i {
+            break;
+        }
+        i = skip(e);
+    }
+    (i, dirs)
+}
+
+/// `detectText` with `keepLastLineComment`
+pub(crate) fn detect_text(src: &str, start: usize, dirs: &[(usize, usize)]) -> String {
+    let mut text = String::with_capacity(src.len() - start);
+    let mut at = start;
+    for &(s, e) in dirs {
+        if e <= at {
+            continue;
+        }
+        text.push_str(&src[at..s.max(at)]);
+        at = e;
+    }
+    text.push_str(&src[at.min(src.len())..]);
+    let mut out = String::new();
+    let mut from = 0;
+    let mut search = 0;
+    while let Some(p) = text[search..].find("%%") {
+        let c = search + p;
+        let eol = text[c..].find('\n').map(|x| x + c);
+        if eol.is_none() {
+            break;
+        }
+        let line = text[..c].rfind('\n').map_or(0, |x| x + 1);
+        out.push_str(&text[from..line]);
+        out.push_str(text[line..c].trim_end_matches(is_js_space));
+        from = eol.unwrap();
+        search = from;
+    }
+    if from == 0 { text } else { out + &text[from..] }
+}
+
+/// whether Mermaid's detector (`/^\s*word/`, case-sensitive, no word boundary) takes `src`: it
+/// tests the body from the diagram start, and with a `%%` in it also the text with directives
+/// removed and comments cut
+pub(crate) fn detects(src: &str, word: &str) -> Result<bool, String> {
+    let (start, dirs) = detect_texts(src)?;
+    Ok(detects_at(src, start, &dirs, word))
+}
+
+/// [`detects`] with the diagram start and the directives already found
+pub(crate) fn detects_at(src: &str, start: usize, dirs: &[(usize, usize)], word: &str) -> bool {
+    let start = start.min(src.len());
+    let body = &src[start..];
+    let test = |t: &str| t[spaces(t, 0)..].starts_with(word);
+    test(body) || (body.contains("%%") && test(&detect_text(src, start, dirs)))
 }
 
 /// What a diagram's own `config` (front matter, then each `%%{init}%%`) says that this diagram
-/// draws with: its theme's name and the `cynefin` section, later settings over earlier ones.
+/// draws with: its theme's name and the section named for the diagram (`cynefin`, `ishikawa`), later settings over earlier ones.
 pub(crate) struct Settings {
     pub theme: Option<String>,
-    pub cynefin: serde_json::Map<String, serde_json::Value>,
+    pub section: serde_json::Map<String, serde_json::Value>,
 }
 
-pub(crate) fn settings(src: &str) -> Settings {
-    let mut s = Settings { theme: None, cynefin: Default::default() };
-    if !src.contains("theme") && !src.contains("cynefin") {
+pub(crate) fn settings(src: &str, section: &str) -> Settings {
+    let mut s = Settings { theme: None, section: Default::default() };
+    if !src.contains("theme") && !src.contains(section) {
         return s;
     }
     let mut take = |v: &serde_json::Value| {
         if let Some(t) = v.get("theme").and_then(|t| t.as_str()) {
             s.theme = Some(t.to_string());
         }
-        if let Some(r) = v.get("cynefin").and_then(|r| r.as_object()) {
+        if let Some(r) = v.get(section).and_then(|r| r.as_object()) {
             for (k, x) in r {
-                s.cynefin.insert(k.clone(), x.clone());
+                s.section.insert(k.clone(), x.clone());
             }
         }
     };
@@ -503,10 +742,10 @@ pub(crate) fn settings(src: &str) -> Settings {
 /// Whether Mermaid's detector sees this diagram type: v12's `detectType` took the text after the
 /// front matter, removed directives (`%%{name…}%%`) and then every `\s*%%.*\n`, and tested the
 /// type's pattern (`test`, which gets that text).
-pub(crate) fn detects(src: &str, test: fn(&str) -> bool) -> bool {
+pub(crate) fn detects_v12(src: &str, test: fn(&str) -> bool) -> bool {
     let Ok((body_start, ..)) = front_matter(src) else { return false };
     let body = &src[body_start..];
-    if test(&src[diagram_start(src, body_start)..]) {
+    if test(&src[diagram_start_from(src, body_start)..]) {
         return true;
     }
     let mut text: Cow<str> = if body.contains('\r') { Cow::Owned(body.replace("\r\n", "\n").replace('\r', "\n")) } else { Cow::Borrowed(body) };
@@ -515,7 +754,12 @@ pub(crate) fn detects(src: &str, test: fn(&str) -> bool) -> bool {
     if !t.contains("%%") {
         return test(t);
     }
-    // `\s*%%.*\n`, globally: a comment to the end of its line, with the blanks before it
+    test(&cut_line_comments(t))
+}
+
+/// v12's `\s*%%.*\n`, replaced by nothing globally: each comment to the end of its line (one that
+/// ends the text, or at a `\r` or a separator, is no match) with the blanks before it
+pub(crate) fn cut_line_comments(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut i = 0;
     let mut from = 0;
@@ -541,12 +785,12 @@ pub(crate) fn detects(src: &str, test: fn(&str) -> bool) -> bool {
         }
     }
     out.push_str(&t[from..]);
-    test(&out)
+    out
 }
 
 /// Where the diagram text starts as core's `diagramStart` sees it: after blanks and `%%` comment
 /// lines (a `%%{` that starts a directive is skipped whole).
-fn diagram_start(src: &str, from: usize) -> usize {
+pub(crate) fn diagram_start_from(src: &str, from: usize) -> usize {
     let mut i = from;
     loop {
         i = spaces(src, i);
@@ -564,4 +808,41 @@ fn diagram_start(src: &str, from: usize) -> usize {
             None => return src.len(),
         }
     }
+}
+
+pub(crate) fn truthy_inherit(config: &serde_json::Value) -> Option<bool> {
+    let v = config.get("flowchart")?.get("inheritDir")?;
+    Some(yaml::js_truthy(v))
+}
+
+/// `flowchart.inheritDir`, from the front matter's `config` and then from `init` directives (the
+/// ones above the front matter and in the body, in source order; the last one that sets it wins)
+pub(crate) fn inherit_dir(src: &str, body_start: usize, fence_start: usize, fm: Option<&serde_json::Value>, read: fn(&str) -> Option<serde_json::Value>) -> bool {
+    let mut on = fm.and_then(|v| v.get("config")).and_then(truthy_inherit).unwrap_or(false);
+    for region in [&src[..fence_start], &src[body_start..]] {
+        let mut i = 0;
+        while let Some(p) = region[i..].find("%%{") {
+            let at = i + p;
+            i = at + 3;
+            let name_start = spaces(region, at + 3);
+            let name_end = word_end(region, name_start);
+            if name_end == name_start || !matches!(&region[name_start..name_end], "init" | "initialize") {
+                continue;
+            }
+            let mut a = spaces(region, name_end);
+            if region.as_bytes().get(a) == Some(&b':') {
+                a = spaces(region, a + 1);
+            }
+            let Some(close) = region[i..].find("}%%").map(|c| c + i) else { continue };
+            if close <= a {
+                continue;
+            }
+            if let Some(v) = read(region[a..close].trim_matches(is_js_space)) {
+                if let Some(b) = truthy_inherit(&v) {
+                    on = b;
+                }
+            }
+        }
+    }
+    on
 }

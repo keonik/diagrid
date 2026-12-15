@@ -26,7 +26,7 @@ pub use crate::boardkit::draw::Rendered;
 
 pub use parse::{Column, Document, Item};
 
-use crate::boardkit::prep;
+use crate::shared::prep::{self, Opts};
 
 /// Mermaid's default limits: 50,000 characters of text and 10,000 items.
 const MAX_SOURCE: usize = 50_000;
@@ -50,6 +50,6 @@ pub fn parse_with(src: &str, max_source: usize, max_nodes: usize) -> Result<Docu
     if !prep::detects(src, "kanban")? {
         return Err("No diagram type detected: a kanban board starts with `kanban`.".into());
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     parse::parse_prepared(&prepared.text, max_nodes)
 }

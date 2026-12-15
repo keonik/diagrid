@@ -11,7 +11,6 @@ use std::fmt::Write;
 
 use super::label::read_lines;
 use super::model::{DOMAIN_NAMES, Document};
-use super::prep;
 use super::{Limits, parse_with};
 use crate::look::{Look, mix, readable};
 use crate::text::Metrics;
@@ -895,8 +894,8 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc: Document = parse_with(src, &Limits::NONE)?;
-    let set = prep::settings(src);
-    let opts = options(&set.cynefin);
+    let set = crate::shared::prep::settings(src, "cynefin");
+    let opts = options(&set.section);
     let t1 = std::time::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let fonts = Fonts::new(&metrics);

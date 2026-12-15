@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use crate::boardkit::entities::decode_placeholders;
+use crate::shared::entities::decode_placeholders;
 use crate::boardkit::js::{char_at, collapse_indents, is_word_byte, js_trim, lit_ci, line_end, skip_keyword, space_len, spaces};
 
 type R<T> = Result<T, String>;

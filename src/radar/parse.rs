@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use super::model::*;
-use crate::chartkit::prep::Prepared;
+use crate::shared::prep::Prepared;
 use crate::chartkit::scan::{self, ACC_DESCR, ACC_TITLE, EOF, ERROR, Lx, NEWLINE, OWN, STRING, TITLE, Tok, is_word};
 use crate::chartkit::text;
 

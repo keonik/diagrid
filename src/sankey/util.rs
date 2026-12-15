@@ -254,7 +254,7 @@ pub(crate) fn cook(s: &str) -> Cow<'_, str> {
 /// JavaScript's `Number(s)` for a string: blanks trimmed, decimal, `0x`, `0o` and `0b` forms,
 /// `Infinity`; NaN for anything else (and for the empty string)
 pub(crate) fn js_number(s: &str) -> f64 {
-    let t = s.trim_matches(super::yaml::is_js_space);
+    let t = s.trim_matches(crate::shared::yaml::is_js_space);
     if t.is_empty() {
         return 0.0;
     }

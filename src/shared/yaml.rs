@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! The YAML Mermaid reads in front matter and in flowchart shape data (`A@{ shape: hex }`): a
 //! port of Mermaid 13's small YAML reader (`core/src/preprocess/yaml.ts`), which follows
 //! js-yaml's JSON schema: block and flow collections, quoted and plain scalars, block scalars.
@@ -1027,11 +1026,22 @@ fn key_name(v: &Value) -> String {
 /// Read `text` as YAML (js-yaml JSON-schema semantics). `indent` is a fence indent removed from
 /// every line. The first error is returned.
 pub(crate) fn parse(text: &str, indent: &str) -> R<Value> {
+    parse_at(text, indent).map_err(|(e, _)| e)
+}
+
+/// [`parse`], and with the error the byte offset in `text` of the start of the line the reader
+/// had reached when it gave up
+pub(crate) fn parse_at(text: &str, indent: &str) -> Result<Value, (String, usize)> {
     let mut r = Reader::new(text, indent);
     if r.src.contains(&'\0') {
-        return Err("null byte is not allowed in input".into());
+        return Err(("null byte is not allowed in input".into(), 0));
     }
-    r.read()
+    r.read().map_err(|e| {
+        let line = r.i.min(r.raw.len().saturating_sub(1));
+        let chars = r.raw.get(line).copied().unwrap_or(0);
+        let bytes: usize = text.chars().take(chars).map(char::len_utf8).sum();
+        (e, bytes)
+    })
 }
 
 /// JavaScript truthiness of a YAML value

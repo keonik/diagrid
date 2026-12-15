@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use super::model::{Document, Link, Node, parse_float};
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 use super::Limits;
 
 #[derive(Clone, Copy, PartialEq, Debug)]

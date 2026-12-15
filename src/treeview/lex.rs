@@ -3,7 +3,7 @@
 //! tokens for the parser to skip. Before it runs, Mermaid's box-drawing pass rewrites pasted
 //! `tree(1)` output (`├──`, `└──`, `│`, and the heavy `┣━━`, `┗━━`, `┃`) into indented lines.
 
-use crate::mindmap::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum K {

@@ -117,8 +117,8 @@ fn config(src: &str, notes: &mut Vec<String>) -> Cfg {
             merge(&mut conf, c);
         }
         // the legacy top-level `displayMode` of the front matter is `gantt.displayMode`, over `config`
-        if let Some(d) = fm.as_ref().and_then(|v| v.get("displayMode")).filter(|v| super::yaml::js_truthy(v)) {
-            conf.insert("displayMode".into(), Value::String(super::yaml::js_string(d)));
+        if let Some(d) = fm.as_ref().and_then(|v| v.get("displayMode")).filter(|v| crate::shared::yaml::js_truthy(v)) {
+            conf.insert("displayMode".into(), Value::String(crate::shared::yaml::js_string(d)));
         }
         for c in directives {
             merge(&mut conf, c);
@@ -322,7 +322,7 @@ fn label_source_lines(text: &str) -> Vec<String> {
             let mut j = i + 1;
             while j < t.len() {
                 let c = t[j..].chars().next().unwrap();
-                if !super::yaml::is_js_space(c) {
+                if !crate::shared::yaml::is_js_space(c) {
                     break;
                 }
                 j += c.len_utf8();
@@ -396,7 +396,7 @@ const MONO_BIT: u8 = 4;
 /// string (`"`…`"`), or any label with `markdown_on`, also reads `**bold**`, `_italic_` and code
 fn label_runs(raw: &str, section: bool, markdown_on: bool) -> Vec<Vec<Run>> {
     let raw = if section && raw.contains("</") { replace_close_br(raw) } else { raw.to_string() };
-    let text = raw.trim_matches(super::yaml::is_js_space);
+    let text = raw.trim_matches(crate::shared::yaml::is_js_space);
     if text.is_empty() {
         return Vec::new();
     }
@@ -902,7 +902,7 @@ fn exclude_ranges(doc: &Document, plan: &Schedule, cfg: &Cfg, scale: &dyn Fn(Ms)
     let excludes: HashSet<&str> = doc.excludes.iter().map(String::as_str).collect();
     let date_rules = !includes.is_empty() || excludes.iter().any(|e| *e != "weekends" && !["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].contains(e));
     let weekend = if doc.weekend == "friday" { 5 } else { 6 };
-    let format = doc.date_format.trim_matches(super::yaml::is_js_space);
+    let format = doc.date_format.trim_matches(crate::shared::yaml::is_js_space);
     let cost = sched::day_cost(&doc.date_format);
     let x = |t: Ms| scale(t) + cfg.left_padding;
     let y = cfg.grid_line_start_padding;
@@ -1126,7 +1126,7 @@ fn axes(doc: &Document, cfg: &Cfg, tm: &Tm, start: Ms, end: Ms, scale: &dyn Fn(M
             bounds.point(t.x, ax.y1);
             bounds.point(t.x, ax.y2);
             // the label layout trims the text and collapses its blanks before it measures
-            let shown = t.label.trim_matches(super::yaml::is_js_space).split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+            let shown = t.label.trim_matches(crate::shared::yaml::is_js_space).split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
             let tw = tm.width(&shown, TICK_FONT, false);
             bounds.rect(t.x - tw / 2.0, ax.label_y - ascent, tw, lh);
         }

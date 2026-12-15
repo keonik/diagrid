@@ -747,7 +747,7 @@ fn draw(doc: &Document, cfg: &super::Config, look: &Look, geo: &Geo) -> String {
     let nc = commits.len();
 
     // branch names, measured as the label draws them (bold), each line trimmed
-    let trimmed: Vec<Vec<&str>> = doc.branches.iter().map(|b| b.name.split('\n').map(|l| l.trim_matches(super::yaml::is_js_space)).collect()).collect();
+    let trimmed: Vec<Vec<&str>> = doc.branches.iter().map(|b| b.name.split('\n').map(|l| l.trim_matches(crate::shared::yaml::is_js_space)).collect()).collect();
     let names: Vec<Txt> = trimmed.iter().map(|ls| Txt::new(&m, ls, geo.font, geo.bold)).collect();
 
     // the span a label box takes across the lanes: its start from the lane position, and its size

@@ -27,7 +27,6 @@ mod model;
 mod parse;
 mod prep;
 mod value;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Diagnostic, Document, Node, Rule};

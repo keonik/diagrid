@@ -17,14 +17,14 @@
 //! and source ranges). The error is a message, not Mermaid's wording; Mermaid's warnings (a
 //! `->>` source that names no frame, a `[[ref]]` with no `data` block, ...) are not reported.
 
+use crate::shared::prep::{self, Comments, Opts};
+
 mod draw;
 mod layout;
 mod lex;
 mod model;
 mod parse;
-mod prep;
 mod structure;
-mod yaml;
 
 pub use draw::{Rendered, render};
 pub use model::{Data, DataBlock, Document, Entity, Frame, Gwt, GwtStep, Note};
@@ -57,10 +57,10 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = prep::prepare(src, Opts { comments: Comments::Keep, placeholders: false, v12_directives: false })?;
     // Mermaid picks the diagram type from the text after the front matter, directives, blank
     // lines and `%%` comment lines: it must start with `eventmodeling`
-    if !prepared.text[prep::diagram_start(&prepared.text)..].starts_with("eventmodeling") {
+    if !crate::shared::prep::detect_start(&prepared.text).starts_with("eventmodeling") {
         return Err("No diagram type detected: an event model starts with `eventmodeling`.".into());
     }
     let toks = lex::lex(&prepared.text)?;

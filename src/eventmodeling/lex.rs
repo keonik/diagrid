@@ -3,7 +3,7 @@
 //! longer name). Whitespace, comments, `---` blocks and `%%{}%%` directives are skipped. Text no
 //! rule matches is an error (the first one rejects the diagram).
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum K {

@@ -6,9 +6,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::lex::{K, Tok, lex};
-use crate::boardkit::entities::decode_placeholders;
+use crate::shared::entities::decode_placeholders;
 use crate::boardkit::js::{char_at, is_word_byte, js_trim, spaces};
-use crate::boardkit::yaml::{self, is_js_space, js_string, js_truthy};
+use crate::shared::yaml::{self, is_js_space, js_string, js_truthy};
 
 type R<T> = Result<T, String>;
 

@@ -20,6 +20,8 @@
 //!   from. Both reject the same texts.
 //! * Labels are plain text: a markdown label is drawn as its text, not rendered as markdown.
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod layout;
 mod lex;
@@ -57,7 +59,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = crate::sankey::prep::prepare(src, false)?;
+    let prepared = prep::prepare(src, Opts::STANDARD.placeholders(false))?;
     // Mermaid's detector: `/^\s*block(-beta)?/`, case-sensitive
     if !crate::sankey::directive::detect_plain(src, "block") {
         return Err("not a block diagram".into());

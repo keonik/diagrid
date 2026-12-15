@@ -52,7 +52,6 @@ mod lex;
 mod model;
 mod parse;
 mod prep;
-mod yaml;
 
 pub(crate) use prep::configs;
 pub use model::{Callback, Class, Document, Edge, Embed, LabelType, Limits, Link, Pin, Subgraph, Vertex, shape_names};

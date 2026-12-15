@@ -7,9 +7,9 @@
 use serde_json::{Map, Value};
 
 use super::json;
-use super::prep::front_matter;
+use crate::shared::prep::front_matter;
 use super::util::merge;
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 pub(crate) struct Directive {
     pub start: usize,

@@ -20,7 +20,7 @@ use std::collections::HashMap;
 pub use draw::{Rendered, render};
 pub use model::{ClassDef, Document, Member, Styled, Value};
 
-use crate::info::prep;
+use crate::shared::prep;
 
 /// Mermaid's default limit on the length of a diagram's text, in UTF-16 units
 const MAX_TEXT: usize = 50_000;

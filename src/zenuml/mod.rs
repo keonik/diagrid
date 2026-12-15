@@ -14,7 +14,7 @@ use std::collections::HashMap;
 pub use draw::{Rendered, render};
 pub use model::{Document, Group, PKind, Participant, Section, Stmt};
 
-use crate::info::prep;
+use crate::shared::prep;
 
 const MAX_TEXT: usize = 50_000;
 

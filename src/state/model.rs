@@ -17,7 +17,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 use serde::Serialize;
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 type R<T> = Result<T, String>;
 

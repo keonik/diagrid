@@ -5,7 +5,7 @@
 //! The text jison matches without returning a token (`:::`, `::icon(`, the `)` after an icon, the
 //! quotes of a string, a line break after a bare `:::`) gives no token here either.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum K {

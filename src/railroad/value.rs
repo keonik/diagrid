@@ -3,7 +3,7 @@
 //! decoded, an `&` the author typed kept), and the `title`, `accTitle` and `accDescr` values.
 
 use super::lex::is_space;
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 pub(crate) const PH_OPEN: char = '\u{FDD1}';
 pub(crate) const PH_CLOSE: char = '\u{FDD2}';

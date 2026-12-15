@@ -7,7 +7,7 @@
 //! blanks, comments, directives and `---` blocks. Where no rule matches Mermaid's lexer writes an
 //! error token, which the parser always rejects, so this stops there with an error.
 
-use super::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum K {

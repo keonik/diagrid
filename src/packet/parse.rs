@@ -17,7 +17,7 @@ use super::lex::{T, Tok, lex};
 use super::model::{Document, Field, RowSplitter};
 use super::Limits;
 use crate::sankey::util::{config_section, cook, js_number};
-use crate::sankey::yaml::is_js_space;
+use crate::shared::yaml::is_js_space;
 
 fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_space)

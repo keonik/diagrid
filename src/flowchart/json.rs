@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 
-use super::yaml::number_value;
+use crate::shared::yaml::number_value;
 
 pub(crate) struct Reader<'a> {
     s: &'a [u8],

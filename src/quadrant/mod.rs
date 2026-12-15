@@ -21,6 +21,8 @@
 //! * Labels are drawn as plain text: `<br>` is a line break, markdown marks are not applied.
 //! * A point whose coordinates are not numbers in [0, 1] is left out of the drawing (and noted).
 
+use crate::shared::prep::{self, Opts};
+
 mod draw;
 mod lex;
 mod model;
@@ -39,7 +41,7 @@ pub fn parse(src: &str) -> Result<Document, String> {
 /// [`parse`] with another cap on the points (`usize::MAX` for none).
 pub fn parse_with(src: &str, max_nodes: usize) -> Result<Document, String> {
     crate::chartkit::check_source(src)?;
-    let prepared = crate::chartkit::prep::prepare(src, true)?;
+    let prepared = prep::prepare(src, Opts::STANDARD)?;
     parse::parse(&prepared, max_nodes)
 }
 

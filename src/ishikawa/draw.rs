@@ -9,7 +9,6 @@ use std::fmt::Write;
 
 use super::label::read_lines;
 use super::model::{Cause, Document};
-use super::prep;
 use super::{Limits, parse_with};
 use crate::look::Look;
 use crate::text::Metrics;
@@ -696,10 +695,10 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc: Document = parse_with(src, &Limits::NONE)?;
-    let set = prep::settings(src);
+    let set = crate::shared::prep::settings(src, "ishikawa");
     let name = set.theme.as_deref().unwrap_or(theme);
     let mut cfg = Cfg { padding: 20.0, font: if CLASSIC.contains(&name) { 16.0 } else { 14.0 } };
-    let pad = match set.ishikawa.get("diagramPadding") {
+    let pad = match set.section.get("diagramPadding") {
         Some(serde_json::Value::Number(n)) => n.as_f64(),
         Some(serde_json::Value::String(t)) => t.trim().parse::<f64>().ok(),
         _ => None,
