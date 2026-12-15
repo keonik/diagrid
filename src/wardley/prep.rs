@@ -242,7 +242,7 @@ impl Buf {
         let mut out = String::with_capacity(self.text.len());
         let mut map = Vec::with_capacity(self.map.len() + edits.len() * 2);
         let mut at = 0usize;
-        let mut push_kept = |out: &mut String, map: &mut Vec<(usize, usize)>, this: &Buf, a: usize, b: usize| {
+        let push_kept = |out: &mut String, map: &mut Vec<(usize, usize)>, this: &Buf, a: usize, b: usize| {
             if a >= b {
                 return;
             }

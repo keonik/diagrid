@@ -66,12 +66,12 @@ enum Stmt {
     Anchor { name: Name, vis: Num, evo: Num, at: usize },
     Component { name: Name, vis: Num, evo: Num, label: Option<(f64, f64)>, strategy: Option<String>, inertia: bool, at: usize },
     Link(LinkStmt),
-    Evolve { name: Name, target: Num, at: usize },
+    Evolve { name: Name, target: Num },
     Pipeline { parent: Name, children: Vec<PipeComp> },
-    Note { text: String, drawn: Label, vis: Num, evo: Num, at: usize },
-    Annotations { vis: Num, evo: Num, at: usize },
-    Annotation { number: Num, vis: Num, evo: Num, text: String, drawn: Label, at: usize },
-    Accelerator { name: Name, vis: Num, evo: Num, at: usize, deaccelerator: bool },
+    Note { text: String, drawn: Label, vis: Num, evo: Num },
+    Annotations { vis: Num, evo: Num },
+    Annotation { number: Num, vis: Num, evo: Num, text: String, drawn: Label },
+    Accelerator { name: Name, vis: Num, evo: Num, deaccelerator: bool },
 }
 
 const KEYWORD_STARTS: [K; 11] = [K::Size, K::Evolution, K::Anchor, K::Component, K::Evolve, K::Pipeline, K::Note, K::Annotations, K::Annotation, K::Accelerator, K::Deaccelerator];
@@ -192,13 +192,6 @@ impl<'a> Parser<'a> {
     fn cooked(&self, j: usize) -> String {
         conv::cook(self.raw(j))
     }
-    fn glued(&self, j: usize) -> bool {
-        match (self.toks.get(j), self.toks.get(j + 1)) {
-            (Some(a), Some(b)) => a.e == b.s,
-            _ => false,
-        }
-    }
-
     fn found(&self, j: usize) -> String {
         match self.kind(j) {
             K::Eof => "the end of the text".into(),
@@ -489,9 +482,7 @@ impl<'a> Parser<'a> {
     }
 
     fn size(&mut self) -> R<()> {
-        let at = self.at(self.i);
-        self.i += 1;
-        let _ = at;
+                self.i += 1;
         self.expect(K::LBracket, None)?;
         let hint = "a size is whole pixels, such as `size [1100, 800]`";
         let w = self.number(K::Int, Some(hint))?;
@@ -644,12 +635,11 @@ impl<'a> Parser<'a> {
     }
 
     fn evolve(&mut self) -> R<()> {
-        let at = self.at(self.i);
-        self.i += 1;
+                self.i += 1;
         let name = self.name()?;
         let target = self.number(K::Decimal, None)?;
         self.eol(&LINE_END, None)?;
-        self.children.push(Stmt::Evolve { name, target, at });
+        self.children.push(Stmt::Evolve { name, target });
         Ok(())
     }
 
@@ -787,8 +777,7 @@ impl<'a> Parser<'a> {
     }
 
     fn note(&mut self) -> R<()> {
-        let at = self.at(self.i);
-        self.i += 1;
+                self.i += 1;
         if self.k() != K::String {
             return self.fail_with(&[K::String], None, Some(vec!["a text in quotes, such as `\"Note\"`"]));
         }
@@ -798,26 +787,24 @@ impl<'a> Parser<'a> {
         self.i += 1;
         let (vis, evo) = self.coordinates()?;
         self.eol(&LINE_END, None)?;
-        self.children.push(Stmt::Note { text, drawn, vis, evo, at });
+        self.children.push(Stmt::Note { text, drawn, vis, evo });
         Ok(())
     }
 
     fn annotations(&mut self) -> R<()> {
-        let at = self.at(self.i);
-        self.i += 1;
+                self.i += 1;
         self.expect(K::LBracket, None)?;
         let vis = self.coordinate()?;
         self.expect(K::Comma, None)?;
         let evo = self.coordinate()?;
         self.expect(K::RBracket, None)?;
         self.eol(&LINE_END, None)?;
-        self.children.push(Stmt::Annotations { vis, evo, at });
+        self.children.push(Stmt::Annotations { vis, evo });
         Ok(())
     }
 
     fn annotation(&mut self) -> R<()> {
-        let at = self.at(self.i);
-        self.i += 1;
+                self.i += 1;
         let number = self.number(K::Int, Some("an annotation has a whole number, such as `annotation 1, [0.5, 0.5] \"Text\"`"))?;
         self.expect(K::Comma, None)?;
         self.expect(K::LBracket, None)?;
@@ -833,17 +820,16 @@ impl<'a> Parser<'a> {
         let text = conv::unquote(&self.displayed(self.i));
         self.i += 1;
         self.eol(&LINE_END, None)?;
-        self.children.push(Stmt::Annotation { number, vis, evo, text, drawn, at });
+        self.children.push(Stmt::Annotation { number, vis, evo, text, drawn });
         Ok(())
     }
 
     fn accelerator(&mut self, k: K) -> R<()> {
-        let at = self.at(self.i);
-        self.i += 1;
+                self.i += 1;
         let name = self.name()?;
         let (vis, evo) = self.coordinates()?;
         self.eol(&LINE_END, None)?;
-        self.children.push(Stmt::Accelerator { name, vis, evo, at, deaccelerator: k == K::Deaccelerator });
+        self.children.push(Stmt::Accelerator { name, vis, evo, deaccelerator: k == K::Deaccelerator });
         Ok(())
     }
 
