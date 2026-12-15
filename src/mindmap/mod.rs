@@ -82,7 +82,8 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
         }
     }
     let prepared = prep::prepare_marked(src, true)?;
-    if !src[prepared.start..].starts_with("mindmap") {
+    let found = src[prepared.start..].starts_with("mindmap") || prepared.cut_start.is_some_and(|i| prepared.cut_body[i..].starts_with("mindmap"));
+    if !found {
         return Err("No diagram type detected: a mindmap starts with `mindmap`.".into());
     }
     let toks = lex::lex(&prepared.text)?;

@@ -24,5 +24,8 @@ for name, src in sizes.items():
     with tempfile.TemporaryDirectory() as d:
         open(d + '/a.mmd', 'w').write(src)
         a = run(['target/release/examples/mindmap_render', d + '/a.mmd', d + '/a.svg'])
-        b = run(['node', os.path.abspath('scripts/bench_mindmap_mermaid.mjs'), d + '/a.mmd', d + '/m.svg'], n=5)
+        try:
+            b = run(['node', os.path.abspath('scripts/bench_mindmap_mermaid.mjs'), d + '/a.mmd', d + '/m.svg'], n=5)
+        except subprocess.CalledProcessError:
+            print(f'{name:24}{a:10.1f} ms   Mermaid 13 fails (limits)'); continue
         print(f'{name:24}{a:10.1f} ms{b:11.0f} ms{b / a:7.0f}x')

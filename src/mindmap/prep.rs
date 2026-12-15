@@ -15,6 +15,9 @@ pub(crate) struct Prepared {
     /// where the diagram keyword is in the source: after the front matter, directives, `%%`
     /// comment lines and blanks (Mermaid's `diagramStart`, on the text as written)
     pub start: usize,
+    /// the same on the body with its directives cut out (a keyword may be split by one)
+    pub cut_start: Option<usize>,
+    pub cut_body: String,
     /// where a removed directive or dropped `;` sat right after a `"`` (only with `prepare_marked`)
     pub holes: Vec<usize>,
     /// the text to lex, with the appended line break
@@ -691,7 +694,18 @@ fn prepare_inner(src: &str, semis: bool, mark: bool) -> Result<Prepared, String>
         }
         s = clean;
     }
-    Ok(Prepared { text: s, title, holes, start: body_start + diagram_start(body) })
+    let (cut_body, cut_start) = {
+        let dirs = scan_directives(body);
+        if dirs.is_empty() {
+            (String::new(), None)
+        } else {
+            let hs: Vec<Hole> = dirs.iter().map(|&(a, b)| Hole { start: a, end: b, directive: true }).collect();
+            let t = cut(body, &hs, false);
+            let st = diagram_start(&t);
+            (t, Some(st))
+        }
+    };
+    Ok(Prepared { text: s, title, holes, start: body_start + diagram_start(body), cut_start, cut_body })
 }
 
 // ---------------------------------------------------------------------------------------------
