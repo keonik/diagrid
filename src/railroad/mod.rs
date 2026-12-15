@@ -99,6 +99,18 @@ fn diag(code: &'static str, line: usize, message: impl Into<String>) -> Diagnost
 
 /// the notation a prepared text is written in: the one whose header it starts with, in any case
 fn detect(text: &str) -> Option<Notation> {
+    // whitespace and `%%` comments (a `%%{` that is no directive too) come first
+    let mut text = text;
+    loop {
+        text = text.trim_start_matches(lex::is_space);
+        if !text.starts_with("%%") {
+            break;
+        }
+        match text.find('\n') {
+            Some(e) => text = &text[e..],
+            None => return None,
+        }
+    }
     let b = text.as_bytes();
     for (n, word) in [(Notation::Ir, "railroad-beta"), (Notation::Ebnf, "railroad-ebnf-beta"), (Notation::Abnf, "railroad-abnf-beta"), (Notation::Peg, "railroad-peg-beta")] {
         if b.len() >= word.len() && b[..word.len()].eq_ignore_ascii_case(word.as_bytes()) {
@@ -124,7 +136,7 @@ pub fn parse_recovering(src: &str, limits: &Limits) -> Recovered {
         }
         Err(e) => return Recovered { document: None, errors: vec![diag("FRONT_MATTER", 1, e)] },
     };
-    let Some(notation) = detect(&prepared.text) else {
+    let Some(notation) = detect(&prep::detection_text(src, prepared.body_start)) else {
         return Recovered { document: None, errors: vec![diag("NOT_RAILROAD", 1, "not a railroad diagram")] };
     };
     let parsed = parse::parse_tokens(&prepared, src.len(), notation, limits.max_depth);

@@ -19,6 +19,8 @@ pub(crate) struct Prepared {
     pub title: Option<String>,
     /// piecewise map from offsets in `text` to offsets in the source: (text offset, source offset)
     runs: Vec<(u32, u32)>,
+    /// where the diagram text starts in the source, after the front matter
+    pub body_start: usize,
 }
 
 impl Prepared {
@@ -465,5 +467,23 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
         (text, runs) = apply(text, runs, vec![Edit { s: 0, e: lead, r: "".into() }]);
     }
     text.push('\n');
-    Ok(Prepared { text, title, runs })
+    Ok(Prepared { text, title, runs, body_start })
+}
+
+/// The diagram text as Mermaid's detectors saw it: the source after the front matter, with the
+/// `%%{…}%%` directives cut out (a comment is not: it ends at a line feed, not at a CR).
+pub(crate) fn detection_text(src: &str, body_start: usize) -> std::borrow::Cow<'_, str> {
+    let body = &src[body_start..];
+    let ed = directive_edits(body);
+    if ed.is_empty() {
+        return std::borrow::Cow::Borrowed(body);
+    }
+    let mut out = String::with_capacity(body.len());
+    let mut done = 0;
+    for e in &ed {
+        out.push_str(&body[done..e.s]);
+        done = e.e;
+    }
+    out.push_str(&body[done..]);
+    std::borrow::Cow::Owned(out)
 }
