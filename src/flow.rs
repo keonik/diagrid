@@ -345,7 +345,8 @@ mod tests {
         assert_eq!(detect("erDiagram\n A ||--o{ B : x").unwrap(), Kind::Er);
         assert_eq!(detect("\n%% note\nflowchart TD\n A-->B").unwrap(), Kind::Flowchart);
         assert_eq!(detect("---\ntitle: t\n---\ngraph LR\n A-->B").unwrap(), Kind::Flowchart);
-        assert!(detect("sequenceDiagram\n A->>B: hi").unwrap_err().contains("sequencediagram"));
+        assert!(detect("sequenceDiagram\n A->>B: hi").is_ok());
+        assert!(detect("bogusDiagram\n x").unwrap_err().contains("bogusdiagram"));
         assert!(detect("  \n").is_err());
         assert_eq!(detect("classDiagram-v2\n A <|-- B").unwrap(), Kind::Class);
         assert_eq!(detect("stateDiagram-v2\n [*] --> A").unwrap(), Kind::State);

@@ -27,6 +27,7 @@ macro_rules! entry {
 static TABLE: &[Entry] = &[
     entry!("c4", c4, |h| ["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"].iter().any(|w| word(h, w))),
     entry!("requirement", requirement, |h| word(h, "requirementDiagram") || word(h, "requirement")),
+    entry!("sequence", sequence, |h| word(h, "sequenceDiagram")),
     entry!("usecase", usecase, |h| word(h, "usecase-beta")),
 ];
 
