@@ -2,6 +2,7 @@
 //! Excalidraw, with no browser. The binary (`src/main.rs`) is a thin command line over this.
 
 pub mod check;
+pub(crate) mod chartkit;
 pub mod class;
 pub mod dmmf;
 pub mod drawio;
@@ -19,6 +20,7 @@ pub mod look;
 pub mod layout_io;
 pub mod parse;
 pub mod render;
+pub mod pie;
 pub mod run;
 pub mod state;
 pub mod text;
