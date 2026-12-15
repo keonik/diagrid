@@ -28,9 +28,11 @@
 
 mod draw;
 mod layout;
-mod model;
+pub(crate) mod model;
 pub(crate) mod util;
 mod parse;
+pub(crate) mod directive;
+pub(crate) mod json;
 pub(crate) mod prep;
 pub(crate) mod yaml;
 
@@ -68,7 +70,7 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
     let prepared = prep::prepare(src, true)?;
     // Mermaid's detector: `/^\s*sankey/`, case-sensitive, on the text after the front matter,
     // directives and comments are gone
-    if !prepared.text.starts_with("sankey") {
+    if !directive::detect_plain(src, "sankey") {
         return Err("not a sankey diagram".into());
     }
     parse::parse_text(&prepared.text, prepared.title, limits)

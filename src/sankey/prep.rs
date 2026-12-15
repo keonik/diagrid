@@ -123,7 +123,7 @@ fn skippable_line(s: &str, start: usize) -> Option<usize> {
 }
 
 /// the offset where the diagram text starts and the front matter's title
-fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), String> {
+pub(crate) fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), String> {
     if !src.contains("---") {
         return Ok((0, None, None, 0));
     }

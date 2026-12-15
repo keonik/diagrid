@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use serde_json::{Map, Value};
 
 use crate::flow::plain_label;
+pub(crate) use super::directive::config_section;
 use crate::flowchart::LabelType;
 use crate::text::Metrics;
 
@@ -133,21 +134,6 @@ pub(crate) fn merge(into: &mut Map<String, Value>, from: &Map<String, Value>) {
     }
 }
 
-/// the section `name` of the diagram's merged config (front matter `config`, then each `init`
-/// directive), empty when it sets none
-pub(crate) fn config_section(src: &str, name: &str) -> Map<String, Value> {
-    let mut out = Map::new();
-    if !src.contains(name) {
-        return out;
-    }
-    for c in crate::flowchart::configs(src) {
-        if let Some(Value::Object(s)) = c.get(name) {
-            merge(&mut out, s);
-        }
-    }
-    out
-}
-
 /// a config length: a number, or a numeric string as its number; finite and at least `min`
 pub(crate) fn length(v: &Value, min: f64) -> Option<f64> {
     let n = match v {
@@ -160,3 +146,166 @@ pub(crate) fn length(v: &Value, min: f64) -> Option<f64> {
 
 /// the largest length a config may ask for: a drawing past it could not be shown anyway
 pub(crate) const MAX_LEN: f64 = 100_000.0;
+
+// ---------------------------------------------------------------------------------------------
+// entities
+
+/// the named references Mermaid reads, in its order (the first twenty are the ones HTML also reads
+/// without a `;`)
+const NAMED: [(&str, &str); 70] = [
+    ("amp", "&"), ("lt", "<"), ("gt", ">"), ("quot", "\""), ("nbsp", "\u{a0}"), ("shy", "\u{ad}"), ("copy", "©"), ("reg", "®"), ("deg", "°"), ("plusmn", "±"),
+    ("times", "×"), ("divide", "÷"), ("middot", "·"), ("sect", "§"), ("para", "¶"), ("pound", "£"), ("yen", "¥"), ("cent", "¢"), ("laquo", "«"), ("raquo", "»"),
+    ("apos", "'"), ("trade", "™"), ("bull", "•"), ("hellip", "…"), ("ndash", "–"), ("mdash", "—"), ("lsquo", "‘"), ("rsquo", "’"), ("ldquo", "“"), ("rdquo", "”"),
+    ("euro", "€"), ("larr", "←"), ("rarr", "→"), ("uarr", "↑"), ("darr", "↓"), ("harr", "↔"), ("rArr", "⇒"), ("lArr", "⇐"), ("hArr", "⇔"), ("ne", "≠"),
+    ("le", "≤"), ("ge", "≥"), ("infin", "∞"), ("check", "✓"), ("hearts", "♥"), ("colon", ":"), ("semi", ";"), ("vert", "|"), ("verbar", "|"), ("lpar", "("),
+    ("rpar", ")"), ("lsqb", "["), ("rsqb", "]"), ("lcub", "{"), ("rcub", "}"), ("num", "#"), ("excl", "!"), ("quest", "?"), ("commat", "@"), ("equals", "="),
+    ("plus", "+"), ("comma", ","), ("period", "."), ("sol", "/"), ("bsol", "\\"), ("grave", "`"), ("lowbar", "_"), ("percnt", "%"), ("dollar", "$"), ("ast", "*"),
+];
+
+fn named(name: &str) -> Option<&'static str> {
+    NAMED.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
+}
+
+fn legacy(name: &str) -> Option<&'static str> {
+    NAMED[..20].iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
+}
+
+/// Mermaid's `entityAt` on text that starts with `&`: the decoded text and the length it
+/// replaces, for a reference at the start of `s`
+fn entity_at(s: &str) -> Option<(String, usize)> {
+    let b = s.as_bytes();
+    if b.first() != Some(&b'&') {
+        return None;
+    }
+    let semi_at = |from: usize| usize::from(b.get(from) == Some(&b';'));
+    if b.get(1) == Some(&b'#') {
+        let (hex, from) = if matches!(b.get(2), Some(b'x' | b'X')) { (true, 3) } else { (false, 2) };
+        let mut j = from;
+        while j < b.len() && (if hex { b[j].is_ascii_hexdigit() } else { b[j].is_ascii_digit() }) {
+            j += 1;
+        }
+        if j > from {
+            let code = u64::from_str_radix(&s[from..j], if hex { 16 } else { 10 }).unwrap_or(u64::MAX);
+            let ch = u32::try_from(code).ok().filter(|&c| c > 0 && c <= 0x10ffff).and_then(char::from_u32).unwrap_or('\u{fffd}');
+            return Some((ch.to_string(), j + semi_at(j)));
+        }
+        return None;
+    }
+    if !b.get(1).is_some_and(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let mut j = 2;
+    while j < b.len() && b[j].is_ascii_alphanumeric() {
+        j += 1;
+    }
+    let name = &s[1..j];
+    let semi = b.get(j) == Some(&b';');
+    if semi {
+        if let Some(v) = named(name) {
+            return Some((v.to_string(), j + 1));
+        }
+    }
+    for n in (2..=name.len()).rev() {
+        if let Some(v) = legacy(&name[..n]) {
+            return Some((v.to_string(), n + 1));
+        }
+    }
+    None
+}
+
+/// `#name;` or `#123;` as a label holds it: `&#123;`, `&name;` when Mermaid knows the name, else
+/// as written
+pub(crate) fn entity_ref(name: &str) -> String {
+    if !name.is_empty() && name.bytes().all(|c| c.is_ascii_digit()) {
+        return format!("&#{name};");
+    }
+    let r = format!("&{name};");
+    if entity_at(&r).is_some() { r } else { format!("#{name};") }
+}
+
+/// the text of a token as Mermaid's parser saw it: each `#name;` entity as `&name;` / `&#123;`
+pub(crate) fn cook(s: &str) -> Cow<'_, str> {
+    if !s.contains('#') {
+        return Cow::Borrowed(s);
+    }
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut done = 0;
+    let mut i = 0;
+    while let Some(p) = s[i..].find('#') {
+        let at = i + p;
+        let mut j = at + 1;
+        while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
+            j += 1;
+        }
+        if j > at + 1 && b.get(j) == Some(&b';') {
+            out.push_str(&s[done..at]);
+            out.push_str(&entity_ref(&s[at + 1..j]));
+            done = j + 1;
+            i = j + 1;
+        } else {
+            i = at + 1;
+        }
+    }
+    out.push_str(&s[done..]);
+    Cow::Owned(out)
+}
+
+/// JavaScript's `Number(s)` for a string: blanks trimmed, decimal, `0x`, `0o` and `0b` forms,
+/// `Infinity`; NaN for anything else (and for the empty string)
+pub(crate) fn js_number(s: &str) -> f64 {
+    let t = s.trim_matches(super::yaml::is_js_space);
+    if t.is_empty() {
+        return 0.0;
+    }
+    let lower = t.get(..2).map(str::to_ascii_lowercase);
+    match lower.as_deref() {
+        Some("0x") => return u128::from_str_radix(&t[2..], 16).map_or(f64::NAN, |v| v as f64),
+        Some("0o") => return u128::from_str_radix(&t[2..], 8).map_or(f64::NAN, |v| v as f64),
+        Some("0b") => return u128::from_str_radix(&t[2..], 2).map_or(f64::NAN, |v| v as f64),
+        _ => {}
+    }
+    let (neg, body) = match t.as_bytes()[0] {
+        b'-' => (true, &t[1..]),
+        b'+' => (false, &t[1..]),
+        _ => (false, t),
+    };
+    if body == "Infinity" {
+        return if neg { f64::NEG_INFINITY } else { f64::INFINITY };
+    }
+    let ok = {
+        let b = body.as_bytes();
+        let mut i = 0;
+        let mut digits = 0;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+            digits += 1;
+        }
+        if i < b.len() && b[i] == b'.' {
+            i += 1;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+                digits += 1;
+            }
+        }
+        if digits > 0 && i < b.len() && matches!(b[i], b'e' | b'E') {
+            i += 1;
+            if i < b.len() && matches!(b[i], b'+' | b'-') {
+                i += 1;
+            }
+            let from = i;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i == from {
+                digits = 0;
+            }
+        }
+        digits > 0 && i == b.len()
+    };
+    if !ok {
+        return f64::NAN;
+    }
+    let v = body.parse::<f64>().unwrap_or(f64::NAN);
+    if neg { -v } else { v }
+}
