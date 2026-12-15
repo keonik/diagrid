@@ -45,7 +45,7 @@ fn matches_mermaid_on_the_whole_corpus() {
                 Err(e) => failures.push(format!("{id}: Mermaid accepts this, we reject it ({e})")),
                 Ok(doc) => {
                     let got = serde_json::to_value(&doc).unwrap();
-                    if got != case["model"] {
+                    if !same(&got, &case["model"]) {
                         failures.push(format!("{id}: models differ\n   ours:     {}\n   mermaid:  {}", trunc(&got), trunc(&case["model"])));
                     }
                 }
@@ -61,6 +61,20 @@ fn matches_mermaid_on_the_whole_corpus() {
     if !failures.is_empty() {
         let shown: Vec<_> = failures.iter().take(std::env::var("DIAGRID_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(40)).cloned().collect();
         panic!("{} of {checked} cases differ from Mermaid:\n{}", failures.len(), shown.join("\n"));
+    }
+}
+
+/// equal as JSON, but numbers within a unit in the 15th digit: serde_json reads a long float
+/// without correct rounding (a step of 20 digits is a float in Mermaid's output)
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => match (x.as_f64(), y.as_f64()) {
+            (Some(x), Some(y)) => x == y || (x - y).abs() <= 1e-15 * x.abs().max(y.abs()),
+            _ => x == y,
+        },
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same(a, b)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w))),
+        _ => a == b,
     }
 }
 

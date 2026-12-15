@@ -14,8 +14,8 @@
 //! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus AST ids, warnings
 //! and source ranges). The error is a message, not Mermaid's wording.
 
-mod draw;
-mod layout;
+pub(crate) mod draw;
+pub(crate) mod layout;
 mod lex;
 mod model;
 mod parse;
