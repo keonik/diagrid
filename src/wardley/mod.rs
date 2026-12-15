@@ -103,8 +103,8 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
 }
 
 /// Parse, recovering from errors as Mermaid's parser does: the model of what parsed and every
-/// error. The outer error is a text that is no Wardley map at all, a text over the limit, or
-/// unreadable front matter.
+/// error (unreadable front matter is the one error, with an empty model). The outer error is a
+/// text that is no Wardley map at all or a text over the limit.
 pub fn parse_recovering(src: &str, limits: &Limits) -> Result<Recovered, String> {
     if src.len() > limits.max_source_length {
         let n = src.encode_utf16().count();
@@ -112,7 +112,14 @@ pub fn parse_recovering(src: &str, limits: &Limits) -> Result<Recovered, String>
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
-    let prepared = prep::prepare(src)?;
+    let prepared = match prep::prepare(src) {
+        Ok(p) => p,
+        // Mermaid reports the front matter's error and nothing else
+        Err(e) => {
+            let diag = Diagnostic { error: true, code: e.code, message: e.message, line: line_of(src, e.at), at: e.at };
+            return Ok(Recovered { doc: parse::empty_document(), errors: vec![diag] });
+        }
+    };
     if !is_wardley(&prepared.text) {
         return Err("not a wardley-beta diagram".into());
     }

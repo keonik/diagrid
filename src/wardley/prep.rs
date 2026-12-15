@@ -1,6 +1,6 @@
 //! What Mermaid does to a diagram's text before its lexer sees it: front matter, CRLF, tag
 //! quotes, `%%{}%%` directives, `%%` comment lines, the `;` dropped from `style … #…;` lines,
-//! `#name;` entities turned into placeholders, the leading blanks and the line break appended. A port of Mermaid 13's `preprocess` and
+//! the leading blanks and the line break appended. A port of Mermaid 13's `preprocess` and
 //! `source-view` (the text its lexer reads is the source with the removed spans cut out).
 
 use std::borrow::Cow;
@@ -141,7 +141,34 @@ fn skippable_line(s: &str, start: usize) -> Option<usize> {
 }
 
 /// the offset where the diagram text starts and the front matter's title
-fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), String> {
+/// the front matter is unreadable: Mermaid's code, its message and the offset it points at
+pub(crate) struct PrepError {
+    pub code: &'static str,
+    pub message: String,
+    pub at: usize,
+}
+
+/// where in `text` (the YAML, starting at source offset `from`) the reader first gives up: the
+/// start of the first line after which the YAML up to and including it does not read
+fn yaml_error_at(text: &str, indent: &str, from: usize) -> usize {
+    let mut ends: Vec<usize> = text.match_indices('\n').map(|(i, _)| i).collect();
+    ends.push(text.len());
+    let fails = |k: usize| yaml::parse(&text[..ends[k]], indent).is_err();
+    // the first prefix that fails (the whole text does)
+    let k = if ends.len() <= 256 {
+        (0..ends.len()).find(|&k| fails(k)).unwrap_or(ends.len() - 1)
+    } else {
+        let (mut lo, mut hi) = (0, ends.len() - 1);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if fails(mid) { hi = mid } else { lo = mid + 1 }
+        }
+        lo
+    };
+    from + if k == 0 { 0 } else { ends[k - 1] + 1 }
+}
+
+fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), PrepError> {
     if !src.contains("---") {
         return Ok((0, None, None, 0));
     }
@@ -181,14 +208,14 @@ fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::
             end -= 1;
         }
         let text = &src[yaml_start..end.max(yaml_start)];
-        let value = yaml::parse(text, indent).map_err(|e| format!("Invalid YAML: {e}"))?;
+        let value = yaml::parse(text, indent).map_err(|e| PrepError { code: "YAML_SYNTAX", message: format!("Invalid YAML: {e}"), at: yaml_error_at(text, indent, yaml_start) })?;
         let title = value.as_object().and_then(|m| m.get("title")).filter(|t| yaml::js_truthy(t)).map(yaml::js_string);
         return Ok((body_start, title, Some(value), line_start));
     }
     if let Some(u) = unindented {
         return Ok((next_line(src, line_end(src, u)), None, None, line_start));
     }
-    Err("The front matter is never closed.".into())
+    Err(PrepError { code: "UNCLOSED_FRONT_MATTER", message: "The front matter is never closed.".into(), at: src.len() })
 }
 
 
@@ -368,10 +395,6 @@ fn style_semicolon(l: &[char], word: &str) -> Option<usize> {
     (hash + 1..l.len()).rev().find(|&j| l[j] == ';')
 }
 
-const PH_OPEN: &str = "ﬂ°";
-const PH_OPEN_DIGITS: &str = "ﬂ°°";
-const PH_CLOSE: &str = "¶ß";
-
 fn directive_edits(text: &str) -> Edits {
     let mut e = Vec::new();
     if !text.contains("%%{") {
@@ -460,31 +483,7 @@ fn style_edits(text: &str) -> Edits {
     e
 }
 
-fn entity_edits(text: &str) -> Edits {
-    let mut e = Vec::new();
-    if !text.contains('#') {
-        return e;
-    }
-    let b = text.as_bytes();
-    let mut i = 0;
-    while let Some(p) = b[i..].iter().position(|&c| c == b'#') {
-        let at = i + p;
-        let j = word_end(text, at + 1);
-        if j > at + 1 && b.get(j) == Some(&b';') {
-            let digits = b[at + 1..j].iter().all(|c| c.is_ascii_digit());
-            let mut r = String::from(if digits { PH_OPEN_DIGITS } else { PH_OPEN });
-            r.push_str(&text[at + 1..j]);
-            r.push_str(PH_CLOSE);
-            e.push((at, j + 1, Cow::Owned(r)));
-            i = j + 1;
-        } else {
-            i = at + 1;
-        }
-    }
-    e
-}
-
-pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
+pub(crate) fn prepare(src: &str) -> Result<Prepared, PrepError> {
     let (body_start, title, _fm, _fence) = front_matter(src)?;
     let body = &src[body_start..];
     let mut buf = Buf { text: body.to_string(), map: vec![(0, body_start)] };
@@ -503,8 +502,6 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
     buf.apply(&e);
     // 3. `style …:…#…;` loses its last `;`, then entities become placeholders
     let e = style_edits(&buf.text);
-    buf.apply(&e);
-    let e = entity_edits(&buf.text);
     buf.apply(&e);
     // 4. leading blanks trimmed, a line break appended
     let lead = spaces(&buf.text, 0);

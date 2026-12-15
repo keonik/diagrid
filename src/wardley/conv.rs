@@ -3,10 +3,6 @@
 
 use super::yaml::is_js_space;
 
-const PH_OPEN: &str = "ﬂ°";
-const PH_OPEN_DIGITS: &str = "ﬂ°°";
-const PH_CLOSE: &str = "¶ß";
-
 pub(crate) const ENTITIES: [(&str, &str); 70] = [
     ("amp", "&"),
     ("lt", "<"),
@@ -150,29 +146,31 @@ fn entity_ref(name: &str) -> String {
     if numeric || entity_at(&r).is_some() { r } else { format!("#{name};") }
 }
 
-/// one placeholder at the start of `s`: the name (or digits), whether numeric, and its length
+/// one `#name;` or `#123;` code at the start of `s`: the name (or digits), whether numeric,
+/// and its length
 fn placeholder(s: &str) -> Option<(&str, bool, usize)> {
-    let (rest, numeric, open) = if let Some(r) = s.strip_prefix(PH_OPEN_DIGITS) { (r, true, PH_OPEN_DIGITS.len()) } else if let Some(r) = s.strip_prefix(PH_OPEN) { (r, false, PH_OPEN.len()) } else { return None };
-    let mut j = 0;
+    let rest = s.strip_prefix('#')?;
     let b = rest.as_bytes();
+    let mut j = 0;
     while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
         j += 1;
     }
-    if j == 0 || !rest[j..].starts_with(PH_CLOSE) {
+    if j == 0 || b.get(j) != Some(&b';') {
         return None;
     }
-    Some((&rest[..j], numeric, open + j + PH_CLOSE.len()))
+    let numeric = b[..j].iter().all(|c| c.is_ascii_digit());
+    Some((&rest[..j], numeric, j + 2))
 }
 
 /// the text as Mermaid's lexer read it: `#name;` codes as character references
 pub(crate) fn cook(raw: &str) -> String {
-    if !raw.contains('ﬂ') {
+    if !raw.contains('#') {
         return raw.to_string();
     }
     let mut out = String::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
-        if raw[i..].starts_with('ﬂ') {
+        if raw[i..].starts_with('#') {
             if let Some((name, numeric, len)) = placeholder(&raw[i..]) {
                 out.push_str(&if numeric { format!("&#{name};") } else { entity_ref(name) });
                 i += len;
@@ -189,13 +187,13 @@ pub(crate) fn cook(raw: &str) -> String {
 /// the text as Mermaid drew it: the codes written as their characters (an `&name;` the author
 /// wrote stays as written)
 pub(crate) fn display(raw: &str) -> String {
-    if !raw.contains('ﬂ') {
+    if !raw.contains('#') {
         return raw.to_string();
     }
     let mut out = String::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
-        if raw[i..].starts_with('ﬂ') {
+        if raw[i..].starts_with('#') {
             if let Some((name, numeric, len)) = placeholder(&raw[i..]) {
                 let r = if numeric { format!("&#{name};") } else { entity_ref(name) };
                 match entity_at(&r) {

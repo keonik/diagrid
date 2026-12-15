@@ -1319,3 +1319,7 @@ pub(crate) fn parse_prepared(src: &str, prep: &Prepared, limits: &Limits) -> Rec
     doc.warnings = all.iter().filter(|d| !d.error).cloned().collect();
     Recovered { doc, errors: all.into_iter().filter(|d| d.error).collect() }
 }
+
+pub(crate) fn empty_document() -> Document {
+    Document { nodes: vec![], links: vec![], trends: vec![], pipelines: vec![], notes: vec![], annotations: vec![], annotations_box: None, accelerators: vec![], deaccelerators: vec![], evolution: None, size: None, title: None, drawn_title: None, acc_title: String::new(), acc_descr: String::new(), warnings: vec![] }
+}
