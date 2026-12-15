@@ -45,10 +45,30 @@ pub fn check_svg(svg: &str) -> Option<String> {
         let Some(q) = svg[start..].find('>') else { break };
         let tag = &svg[start..start + q];
         at = start + q + 1;
-        if tag.starts_with("<svg") || tag.starts_with("</") || tag.starts_with("<path") || tag.starts_with("<marker") || tag.starts_with("<pattern") {
+        if tag.starts_with("<svg") || tag.starts_with("</") || tag.starts_with("<marker") || tag.starts_with("<pattern") {
             continue;
         }
-        if tag.contains("<g ") {
+        if tag.starts_with("<path") {
+            // a path of straight lines only: every point inside
+            if let Some(d) = tag.find(" d=\"").map(|i| &tag[i + 4..]).and_then(|r| r.split('"').next()) {
+                if d.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'M' | b'L' | b'Z' | b'.' | b',' | b'-' | b' ')) {
+                    let nums: Vec<f64> = d.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).filter(|x| !x.is_empty()).filter_map(|x| x.parse().ok()).collect();
+                    for xy in nums.chunks(2) {
+                        if xy.len() == 2 && (xy[0] < x0 || xy[0] > x1 || xy[1] < y0 || xy[1] > y1) {
+                            return Some(format!("path point {xy:?} outside the viewBox in {tag}"));
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if tag.starts_with("<g ") {
+            if let Some(i) = tag.find("translate(") {
+                let nums: Vec<f64> = tag[i + 10..].split(')').next().unwrap_or("").split([',', ' ']).filter_map(|x| x.parse().ok()).collect();
+                if nums.len() == 2 && (nums[0] < x0 || nums[0] > x1 || nums[1] < y0 || nums[1] > y1) {
+                    return Some(format!("group at {nums:?} outside the viewBox"));
+                }
+            }
             continue;
         }
         for k in ["x", "x1", "x2", "cx"] {

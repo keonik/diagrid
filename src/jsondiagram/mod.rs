@@ -33,6 +33,12 @@ pub fn parse(src: &str) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {MAX_TEXT}."));
         }
     }
+    parse_unlimited(src)
+}
+
+/// [`parse`] without the limit on the text's length, which [`render`] uses as Mermaid's CLI does
+/// when it lifts `maxTextSize`
+pub(crate) fn parse_unlimited(src: &str) -> Result<Document, String> {
     let (body_start, title, _, _) = prep::front_matter(src)?;
     // every `%%{...}%%` directive of the body: the lexer reads each as trivia where it starts
     let mut directives: HashMap<usize, usize> = HashMap::new();

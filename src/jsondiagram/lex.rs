@@ -104,16 +104,21 @@ fn char_len(s: &str, i: usize) -> usize {
 
 /// the end of the double-quoted string that opens at `i`: after its closing quote, or the line end
 fn quoted_string_end(b: &[u8], i: usize) -> usize {
-    let stop = line_end(b, i);
     let mut j = i + 1;
-    while j < stop {
+    while j < b.len() {
         match b[j] {
+            b'\n' | b'\r' => return j,
             b'"' => return j + 1,
-            b'\\' => j += 2,
+            b'\\' => {
+                if matches!(b.get(j + 1), Some(b'\n' | b'\r')) {
+                    return j + 1;
+                }
+                j += 2;
+            }
             _ => j += 1,
         }
     }
-    stop
+    b.len()
 }
 
 /// where the path at `i` ends when `@{` follows it right away; None when no fold starts at `i`
