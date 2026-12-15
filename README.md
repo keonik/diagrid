@@ -103,15 +103,15 @@ Most of Mermaid's time at small sizes is Node and library startup; in process, M
 ## Class and state diagrams
 
 ```sh
-diagrid classes.mmd -o classes.svg    # classDiagram; also .png
-diagrid states.mmd -o states.svg      # stateDiagram / stateDiagram-v2; also .png
+diagrid classes.mmd -o classes.svg    # classDiagram; also .png, .excalidraw, .drawio and .tldr
+diagrid states.mmd -o states.svg      # stateDiagram / stateDiagram-v2; also .png, .excalidraw, .drawio and .tldr
 ```
 
 Both parsers are ports of Mermaid 13's own and build the same model on every case of its corpus (830 class, 445 state; `tests/conformance_class.rs`, `tests/conformance_state.rs`), with differential fuzzing against Mermaid finding no differences. Both use the layered layout.
 
 - **Class:** boxes with annotation, generics, attribute and method compartments, visibility, static and abstract members; every relation with Mermaid's markers (inheritance, composition, aggregation, association, dependency, realization, links, lollipop), labels and cardinalities; notes; nested namespaces; `direction`; `classDef`, `style`, `cssClass`, `:::`.
 - **State:** states with descriptions, `[*]` start and end, nested composite states with title bars, concurrent regions, fork/join, choice, notes, labelled transitions (into and out of composites too), styles.
-- **Not yet:** Excalidraw, draw.io and tldraw export (SVG and PNG only); `direction` inside a composite state (it follows the diagram's); links, callbacks and tooltips are not drawn for classes.
+- **Not yet:** `direction` inside a composite state (it follows the diagram's); links, callbacks and tooltips are not drawn for classes.
 
 Cold process, SVG, generated diagrams, against Mermaid 13 in Node (`bench/class_bench.py`, `bench/state_bench.py`):
 
