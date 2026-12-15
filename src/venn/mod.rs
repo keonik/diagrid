@@ -64,13 +64,30 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
         }
     }
     let prepared = prep::prepare(src)?;
-    if !prepared.text.starts_with("venn-beta") {
+    if !detect(&prepared.text) {
         return Err("No diagram type detected: a venn diagram starts with `venn-beta`".into());
     }
     let toks = lex::lex(&prepared.text);
     let mut parser = parse::Parser::new(&prepared.text, &toks, limits);
     parser.document()?;
     Ok(parser.finish(prepared.title))
+}
+
+/// Mermaid's detector: the text, after whitespace and `%%` comment lines, starts with `venn-beta`
+/// (case-sensitive, no word boundary)
+fn detect(text: &str) -> bool {
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start_matches(yaml::is_js_space);
+        if rest.starts_with("%%") {
+            match rest.find('\n') {
+                Some(p) => rest = &rest[p..],
+                None => return false,
+            }
+        } else {
+            return rest.starts_with("venn-beta");
+        }
+    }
 }
 
 #[cfg(test)]
