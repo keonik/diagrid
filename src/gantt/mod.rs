@@ -7,11 +7,22 @@
 //! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus the source text, AST
 //! ids, warnings and source ranges). The error is a message, not Mermaid's wording.
 
+mod axis;
+mod dates;
+mod jsdate;
 mod lex;
 mod model;
 mod parse;
 mod prep;
 mod yaml;
+
+/// The date and time code Mermaid's gantt chart uses (dayjs, d3-time-format and d3-time, in UTC),
+/// public so a conformance test can check it against the real libraries.
+pub mod time {
+    pub use super::axis::{TickUnit, auto_ticks, interval_ticks, time_format};
+    pub use super::dates::{format, parse_strict};
+    pub use super::jsdate::parse as js_date_parse;
+}
 
 pub use model::{Call, Click, Document, Section, Task};
 
