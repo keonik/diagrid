@@ -1,6 +1,6 @@
 # diagrid
 
-A small, fast diagram engine in a single 3 MB binary, for Mermaid flowcharts, class, state and entity-relationship diagrams. No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
+A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram types: entity-relationship, flowchart, class, state, sequence, gantt, git graph, charts, mind maps and more (31 in all, listed [below](#every-diagram-type)). No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, paper theme](docs/images/shop-paper.png)
 
@@ -176,6 +176,20 @@ diagrid flow.mmd -o flow.svg --theme examples/themes/brand/diagrid-theme.json
 What a theme leaves out is derived from what it sets: `{"theme": "base", "themeVariables": {"primaryColor": "#0057ff"}}` alone gives bold blue nodes with white text, matching borders, tinted tables and clusters, and slate lines. Derived colours are checked against WCAG contrast (7:1 for text in tables, 4.5:1 elsewhere) and darkened or lightened until they pass; colours you set are used exactly. `fontFamily` goes into the SVG with Arimo as the fallback; text is measured with Arimo, so a much wider font can crowd its box.
 
 A diagram can still choose for itself, as in Mermaid: its front matter `config` or a `%%{init: {"theme": "midnight", "themeVariables": {...}}}%%` directive applies on top of `--theme`.
+
+## Every diagram type
+
+Each type is a port of Mermaid 13's own grammar and model builder, checked against Mermaid's parser on its test corpus and on differential fuzzing (accept/reject and the model must match), and drawn in the same geometry. Where a picture is approximated, the command prints a note.
+
+| group | types |
+|---|---|
+| data and code | erDiagram, classDiagram, stateDiagram, requirementDiagram, C4 (Context, Container, Component, Dynamic, Deployment), architecture, block, packet, json, usecase |
+| flows and time | flowchart, sequenceDiagram, gantt, gitGraph, journey, timeline, kanban, eventmodeling, agentflow, sankey, zenuml |
+| charts | pie, quadrantChart, xychart, radar |
+| trees and maps | mindmap, treemap, treeView, ishikawa, wardley, venn, cynefin, railroad |
+| other | info |
+
+Not yet: `c4-beta` and the separate `yaml` diagram. Known gaps are in each module's docs: markdown inside labels is drawn as plain text, icon packs are not bundled, and gantt dates are UTC only.
 
 ## Limits
 
