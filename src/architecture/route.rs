@@ -80,8 +80,9 @@ impl Space {
             for cy in cy0..=cy1 {
                 let Some(list) = self.buckets.get(&bucket_key(cx, cy)) else { continue };
                 for &k in list {
+                    // a bucket lists its rects in the order they were added
                     if best.is_some_and(|b| k >= b) {
-                        continue;
+                        break;
                     }
                     let rect = &self.rects[k as usize];
                     if rect_hits(rect, r) && !skip(self.owners[k as usize], rect) {
