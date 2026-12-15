@@ -48,6 +48,7 @@ static TABLE: &[Entry] = &[
     entry!("sankey", sankey, |h| h.starts_with("sankey")),
     entry!("packet", packet, |h| h.starts_with("packet")),
     entry!("block", block, |h| h.starts_with("block")),
+    entry!("gantt", gantt, |h| h.starts_with("gantt")),
     entry!("usecase", usecase, |h| word(h, "usecase-beta")),
 ];
 
