@@ -561,8 +561,11 @@ pub(crate) struct Limits {
     pub max_depth: usize,
 }
 
-pub(crate) fn parse_text(prepared: &str, fm_title: Option<String>, limits: &Limits) -> R<Document> {
+/// `orig`: the same text with the tag quotes (`="x"` inside a tag) as written, which Mermaid's
+/// `classDef` reads; the lexer reads them as `='x'`
+pub(crate) fn parse_text(prepared: &str, orig: Option<&str>, fm_title: Option<String>, limits: &Limits) -> R<Document> {
     let text = restore_entities(prepared);
+    let orig = orig.map(restore_entities).filter(|o| o.len() == text.len());
     let s: &str = &text;
     let mut lx = Lexer { s, b: s.as_bytes(), toks: Vec::with_capacity(s.len() / 4 + 8), brace: None };
     lx.run()?;
@@ -606,7 +609,8 @@ pub(crate) fn parse_text(prepared: &str, fm_title: Option<String>, limits: &Limi
                 match t.k {
                     K::ClassDef => {
                         // the class definition's text is read before entities decode
-                        let image = &s[t.a..t.b];
+                        let fixed: Option<String> = orig.as_ref().map(|o| o[t.a..t.b].replace('\u{1}', "\""));
+                        let image = fixed.as_deref().unwrap_or(&s[t.a..t.b]);
                         let (name, styles) = class_def_parts(image);
                         let (st, tx) = split_styles(styles.unwrap_or(""));
                         match defs.iter_mut().find(|d| d.0 == name) {

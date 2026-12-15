@@ -44,7 +44,9 @@ fn matches_mermaid_on_the_whole_corpus() {
             match ours {
                 Err(e) => failures.push(format!("{id}: Mermaid accepts this, we reject it ({e})")),
                 Ok(doc) => {
-                    let got = serde_json::to_value(&doc).unwrap();
+                    // through text, as the expected side is: serde_json's float reader is not exact, so a
+                    // value must be read the same way on both sides
+                    let got: Value = serde_json::from_str(&serde_json::to_string(&doc).unwrap()).unwrap();
                     if got != case["model"] {
                         failures.push(format!("{id}: models differ\n   ours:     {}\n   mermaid:  {}", trunc(&got), trunc(&case["model"])));
                     }

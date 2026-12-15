@@ -30,7 +30,11 @@ pub struct Node {
 /// `NaN` and infinities as `null`.
 fn js_number<S: Serializer>(v: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
     match *v {
-        Some(x) if x.is_finite() && x.fract() == 0.0 && (0.0..1.8e19).contains(&x) => s.serialize_u64(x as u64),
+        // JSON.stringify writes the shortest digits, padded with zeros, which reads back as that integer
+        Some(x) if x.is_finite() && x.fract() == 0.0 && (0.0..1e21).contains(&x) => match format!("{x}").parse::<u64>() {
+            Ok(n) => s.serialize_u64(n),
+            Err(_) => s.serialize_f64(x),
+        },
         Some(x) if x.is_finite() && x.fract() == 0.0 && x < 0.0 && x > -9.2e18 => s.serialize_i64(x as i64),
         Some(x) => s.serialize_f64(x),
         None => s.serialize_none(),

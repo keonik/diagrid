@@ -94,7 +94,7 @@ fn config(src: &str, notes: &mut Vec<String>) -> Config {
             }
         }
         let Some(sec) = cfg.get("treemap").and_then(|v| v.as_object()) else { continue };
-        let mut length = |key: &str, slot: &mut f64, notes: &mut Vec<String>| {
+        let length = |key: &str, slot: &mut f64, notes: &mut Vec<String>| {
             let Some(v) = sec.get(key) else { return };
             let n = match v {
                 serde_json::Value::Number(n) => n.as_f64(),

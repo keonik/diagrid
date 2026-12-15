@@ -3,6 +3,29 @@
 //! rows, and the model builder that nests rows by indent), tested against Mermaid's parser on
 //! Mermaid's own test corpus (`tests/conformance_treemap.rs`).
 //!
+//! [`parse`] returns the same accept/reject decision and the same model as Mermaid's `prepare()`
+//! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus AST ids and
+//! warnings). The error is a message, not Mermaid's wording, and it names the first problem
+//! where Mermaid reports every one it can recover from.
+//!
+//! [`render`] draws the treemap as SVG on d3-hierarchy's squarified layout, as Mermaid does
+//! (boxes equal Mermaid's on its whole corpus, `scripts/treemap_geometry.py`), with
+//! `treemap.valueFormat` done by [`Format`], a d3-format port.
+//!
+//! ## What differs from Mermaid
+//!
+//! * Labels are plain text: tags (`<b>`, `<br>`, ...) and markdown marks are read but not drawn
+//!   bold or italic; fonts are measured with Arimo (bold from Arial Bold's advances).
+//! * The front matter's `config` and `%%{init}%%` set `treemap.{nodeWidth, nodeHeight, padding,
+//!   diagramPadding, showValues, valueFormat}`, `markdownAlwaysOn` and the title's font size
+//!   (`themeVariables.treemap.titleFontSize`); other keys are ignored.
+//! * A `classDef` draws `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, opacities, `rx`/`ry`,
+//!   `color`, `font-weight`, `font-style` and `font-size`; other properties are listed in
+//!   [`Rendered::notes`].
+//! * A leaf with an empty name draws its value, not Mermaid's value-as-label.
+//! * Colours come from the theme (`Look`): an accent per section in the order of first
+//!   appearance, tinted for sections and leaves, so every theme reads.
+//!
 //! ```
 //! let doc = diagrid::treemap::parse("treemap-beta\n\"A\"\n  \"B\": 10\n  \"C\": 20").unwrap();
 //! assert_eq!(doc.roots[0].children.len(), 2);
@@ -48,5 +71,8 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
         }
     }
     let prepared = crate::mindmap::prep::prepare(src, true)?;
-    parse::parse_text(&prepared.text, prepared.title, &parse::Limits { max_nodes: limits.max_nodes, max_depth: limits.max_depth })
+    // `classDef` styles keep the quotes of tags as written: read them from a second preparation
+    // in which the quotes are marked (same length) so the rewrite leaves them alone
+    let orig = (prepared.text.contains("classDef") && src.contains("=\"") && !src.contains('\u{1}')).then(|| crate::mindmap::prep::prepare(&src.replace("=\"", "=\u{1}"), true).ok().map(|p| p.text)).flatten();
+    parse::parse_text(&prepared.text, orig.as_deref(), prepared.title, &parse::Limits { max_nodes: limits.max_nodes, max_depth: limits.max_depth })
 }
