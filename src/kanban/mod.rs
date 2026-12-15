@@ -9,8 +9,12 @@
 //! assert_eq!(doc.items[1].ticket.as_deref(), Some("T-1"));
 //! ```
 
+mod draw;
 mod lex;
 mod parse;
+
+pub use draw::render;
+pub use crate::boardkit::draw::Rendered;
 
 pub use parse::{Column, Document, Item};
 

@@ -9,7 +9,11 @@
 //! assert_eq!(doc.actors, ["Cat", "Me"]);
 //! ```
 
+mod draw;
 mod parse;
+
+pub use draw::render;
+pub use crate::boardkit::draw::Rendered;
 
 pub use parse::{Document, Section, Task};
 

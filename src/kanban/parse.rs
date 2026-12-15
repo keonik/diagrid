@@ -242,18 +242,44 @@ fn encode_entities(s: &str) -> String {
     out
 }
 
-/// the YAML text of the value of `key` in the data `text`, as the author wrote it
-fn value_text(text: &str, multiline: bool, key: &str) -> String {
+/// the end of the flow collection that starts at `from` (`[` or `{`) in `text`, past its closer
+/// (or the text's end when it is never closed)
+fn flow_end(text: &str, from: usize) -> usize {
+    let (mut depth, mut quote) = (0i32, None::<char>);
+    for (i, c) in text[from..].char_indices() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '"' | '\'' => quote = Some(c),
+                '[' | '{' => depth += 1,
+                ']' | '}' => {
+                    depth -= 1;
+                    if depth <= 0 {
+                        return from + i + 1;
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+    text.len()
+}
+
+/// where the value of `key` is in the YAML data `text` (`start`, `end` offsets)
+fn value_range(text: &str, multiline: bool, key: &str) -> Option<(usize, usize)> {
     let unquote = |k: &str| -> String {
         let k = k.trim();
         if k.len() >= 2 && ((k.starts_with('"') && k.ends_with('"')) || (k.starts_with('\'') && k.ends_with('\''))) { k[1..k.len() - 1].to_string() } else { k.to_string() }
     };
     if !multiline {
         // a flow mapping's body: split at top-level commas
-        let mut depth = 0i32;
-        let mut quote: Option<char> = None;
+        let (mut depth, mut quote) = (0i32, None::<char>);
         let mut start = 0;
-        let mut segs = vec![];
+        let mut segs: Vec<(usize, usize)> = vec![];
         for (i, c) in text.char_indices() {
             match quote {
                 Some(q) => {
@@ -266,16 +292,16 @@ fn value_text(text: &str, multiline: bool, key: &str) -> String {
                     '[' | '{' => depth += 1,
                     ']' | '}' => depth -= 1,
                     ',' if depth == 0 => {
-                        segs.push(&text[start..i]);
+                        segs.push((start, i));
                         start = i + 1;
                     }
                     _ => {}
                 },
             }
         }
-        segs.push(&text[start..]);
-        for seg in segs {
-            // the first colon outside quotes and brackets
+        segs.push((start, text.len()));
+        for (s, e) in segs {
+            let seg = &text[s..e];
             let (mut d, mut q, mut at) = (0i32, None::<char>, None);
             for (i, c) in seg.char_indices() {
                 match q {
@@ -298,16 +324,21 @@ fn value_text(text: &str, multiline: bool, key: &str) -> String {
             }
             if let Some(i) = at {
                 if unquote(&seg[..i]) == key {
-                    return js_trim(&seg[i + 1..]).to_string();
+                    let v = &seg[i + 1..];
+                    let lead = v.len() - v.trim_start_matches(is_js_space).len();
+                    let vs = s + i + 1 + lead;
+                    let ve = s + i + 1 + v.trim_end_matches(is_js_space).len();
+                    return Some((vs, ve.max(vs)));
                 }
             }
         }
-        return String::new();
+        return None;
     }
-    let lines: Vec<&str> = text.split('\n').collect();
     let indent = |l: &str| l.chars().take_while(|c| *c == ' ').count();
-    let base = lines.iter().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).map(|l| indent(l)).min().unwrap_or(0);
-    for (li, line) in lines.iter().enumerate() {
+    let mut off = 0;
+    let lines: Vec<(usize, &str)> = text.split('\n').map(|l| { let o = off; off += l.len() + 1; (o, l) }).collect();
+    let base = lines.iter().find(|(_, l)| !l.trim().is_empty() && !l.trim_start().starts_with('#')).map_or(0, |(_, l)| indent(l));
+    for (li, (lo, line)) in lines.iter().enumerate() {
         if indent(line) != base {
             continue;
         }
@@ -316,35 +347,52 @@ fn value_text(text: &str, multiline: bool, key: &str) -> String {
         if unquote(&rest[..ci]) != key {
             continue;
         }
-        let mut value = rest[ci + 1..].trim().to_string();
-        if let Some(h) = value.find(" #") {
-            value.truncate(h);
-            value = value.trim_end().to_string();
+        let after = lo + indent(line) + ci + 1;
+        let v = &text[after..lo + line.len()];
+        let lead = v.len() - v.trim_start_matches(' ').len();
+        let vs = after + lead;
+        let mut vline = &text[vs..lo + line.len()];
+        if let Some(h) = vline.find(" #") {
+            vline = &vline[..h];
         }
-        if !value.is_empty() {
-            return value;
+        let vline = vline.trim_end_matches(is_js_space);
+        if !vline.is_empty() {
+            let end = if vline.starts_with(['[', '{']) { flow_end(text, vs) } else { vs + vline.len() };
+            let end = text[vs..end].trim_end_matches(is_js_space).len() + vs;
+            return Some((vs, end));
         }
-        let mut got: Vec<&str> = vec![];
-        for l in &lines[li + 1..] {
+        // the value is on the lines below, indented deeper
+        let mut first: Option<usize> = None;
+        let mut last_end = 0;
+        for (o, l) in &lines[li + 1..] {
             if l.trim().is_empty() {
-                got.push(l);
                 continue;
             }
             let ind = indent(l);
             if ind > base || (ind == base && l.trim_start().starts_with("- ")) {
-                got.push(l);
+                first.get_or_insert(o + ind);
+                last_end = o + l.trim_end_matches(is_js_space).len();
             } else {
                 break;
             }
         }
-        while got.last().is_some_and(|l| l.trim().is_empty()) {
-            got.pop();
-        }
-        let cut = got.iter().filter(|l| !l.trim().is_empty()).map(|l| indent(l)).min().unwrap_or(0);
-        let joined = got.iter().map(|l| if l.len() >= cut { &l[cut..] } else { "" }).collect::<Vec<_>>().join("\n");
-        return joined.trim_end_matches(is_js_space).to_string();
+        return first.map(|f| (f, last_end.max(f)));
     }
-    String::new()
+    None
+}
+
+/// the YAML text of the value of `key` in the data `text` (which follows `prefix` columns on its
+/// first line when it was read in place), as the author wrote it: `valueText`, the
+/// value's lines, the first one padded to its column, each losing the indent they share
+fn value_text(text: &str, multiline: bool, key: &str, prefix: usize) -> String {
+    let Some((s, e)) = value_range(text, multiline, key) else { return String::new() };
+    let line_start = text[..s].rfind('\n').map_or(0, |x| x + 1);
+    // read in place, the first line of the data sits after its `@{` in the source line
+    let column = s - line_start + if line_start == 0 { prefix } else { 0 };
+    let padded = format!("{}{}", " ".repeat(column), &text[s..e]);
+    let lines: Vec<&str> = padded.split('\n').collect();
+    let cut = lines.iter().filter(|l| !l.trim().is_empty()).map(|l| l.chars().take_while(|c| is_js_space(*c)).count()).min().unwrap_or(0);
+    lines.iter().map(|l| { let n = l.chars().take_while(|c| is_js_space(*c)).count().min(cut); &l[l.char_indices().nth(n).map_or(l.len(), |(i, _)| i)..] }).collect::<Vec<_>>().join("\n")
 }
 
 struct Parser<'a> {
@@ -532,7 +580,7 @@ impl<'a> Parser<'a> {
             }
             self.next();
         }
-        let mut data: Option<(Value, bool, String)> = None;
+        let mut data: Option<(Value, bool, String, usize)> = None;
         if self.kind().is_some_and(K::is_data) {
             data = self.shape_data()?;
         }
@@ -541,10 +589,13 @@ impl<'a> Parser<'a> {
 
     /// `shapeData`: the `SHAPE_DATA` tokens joined, then read as YAML as `addNode` did. The map,
     /// whether the data was written over lines, and the YAML text read
-    fn shape_data(&mut self) -> R<Option<(Value, bool, String)>> {
+    fn shape_data(&mut self) -> R<Option<(Value, bool, String, usize)>> {
         let mut text = String::new();
         let mut closed = false;
         let mut placed = false;
+        let mut starts = 0;
+        let mut breaks = false;
+        let mut prefix = 0;
         while let Some(k) = self.kind().filter(|k| k.is_data()) {
             let j = self.i;
             let tok = self.toks[j];
@@ -553,7 +604,10 @@ impl<'a> Parser<'a> {
                 placed = true;
             }
             match k {
-                K::ShapeDataStart => {}
+                K::ShapeDataStart => {
+                    starts += 1;
+                    prefix = tok.s - self.t[..tok.s].rfind('\n').map_or(0, |x| x + 1) + 2;
+                }
                 K::ShapeDataStr => {
                     // a line break in a quoted value reads as `<br/>`: /\n\s*/g
                     let c = decode_placeholders(raw);
@@ -562,6 +616,7 @@ impl<'a> Parser<'a> {
                     let mut seg = 0;
                     while i < b.len() {
                         if b[i] == b'\n' {
+                            breaks = true;
                             text.push_str(&c[seg..i]);
                             text.push_str("<br/>");
                             i = spaces(&c, i + 1);
@@ -586,6 +641,8 @@ impl<'a> Parser<'a> {
         let multiline = text.contains('\n') || text.contains('\r');
         let data = if placed { encode_entities(&text) } else { text.clone() };
         let wrapped = if multiline { format!("{data}\n") } else { format!("{{\n{data}\n}}") };
+        // read where it stands (not as `{\n…\n}`) when the data is the source's own text
+        let prefix = if starts == 1 && !breaks && !placed && !text.contains('#') { prefix } else { 0 };
         let value = yaml::parse(&wrapped, "").map_err(|e| format!("Invalid YAML: {e}"))?;
         let value = if placed { from_placeholders(value) } else { value };
         if value.is_null() {
@@ -600,11 +657,11 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        Ok(Some((value, multiline, data)))
+        Ok(Some((value, multiline, data, prefix)))
     }
 
-    fn apply_data(item: &mut Item, data: &Option<(Value, bool, String)>) {
-        let Some((Value::Object(m), multiline, text)) = data else { return };
+    fn apply_data(item: &mut Item, data: &Option<(Value, bool, String, usize)>) {
+        let Some((Value::Object(m), multiline, text, prefix)) = data else { return };
         let get = |k: &str| m.get(k).filter(|v| js_truthy(v));
         if let Some(v) = get("label") {
             item.label = js_string(v);
@@ -624,13 +681,13 @@ impl<'a> Parser<'a> {
                 item.priority = Some(s.clone());
                 item.priority_kind = Some("text");
             } else {
-                item.priority = Some(entities_back(&value_text(text, *multiline, "priority")));
+                item.priority = Some(entities_back(&value_text(text, *multiline, "priority", *prefix)));
                 item.priority_kind = Some("other");
             }
         }
     }
 
-    fn add_item(&mut self, node_id: Option<String>, text: String, has_shape: bool, markdown: bool, indent: usize, data: Option<(Value, bool, String)>) -> R<()> {
+    fn add_item(&mut self, node_id: Option<String>, text: String, has_shape: bool, markdown: bool, indent: usize, data: Option<(Value, bool, String, usize)>) -> R<()> {
         let id = node_id.unwrap_or_else(|| text.clone());
         let first = self.count == 0;
         if first {

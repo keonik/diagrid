@@ -9,7 +9,11 @@
 //! assert_eq!(doc.title.as_deref(), Some("Social media"));
 //! ```
 
+mod draw;
 mod parse;
+
+pub use draw::render;
+pub use crate::boardkit::draw::Rendered;
 
 pub use parse::{Document, Event, Period, Section};
 
