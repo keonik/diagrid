@@ -4,6 +4,7 @@
 pub mod c4;
 pub mod check;
 pub mod class;
+pub mod diagrams;
 pub mod dmmf;
 pub mod drawio;
 pub mod er;

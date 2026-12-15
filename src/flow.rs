@@ -13,6 +13,8 @@ pub enum Kind {
     Flowchart,
     Class,
     State,
+    /// one of the types in [`crate::diagrams`], by name
+    Other(&'static str),
 }
 
 /// What the diagram is, from its header line (after front matter, blank lines, comments and
@@ -41,7 +43,10 @@ pub fn detect(src: &str) -> Result<Kind, String> {
         "classdiagram" | "classdiagram-v2" => Ok(Kind::Class),
         // Mermaid's detector for state diagrams is case-sensitive
         "statediagram" | "statediagram-v2" if first.starts_with("stateDiagram") => Ok(Kind::State),
-        other => Err(format!("`{other}` diagrams are not supported yet (erDiagram, flowchart, classDiagram and stateDiagram are)")),
+        other => match crate::diagrams::detect(first) {
+            Some(name) => Ok(Kind::Other(name)),
+            None => Err(format!("`{other}` diagrams are not supported yet (erDiagram, flowchart, classDiagram, stateDiagram and {} are)", crate::diagrams::names().join(", "))),
+        },
     }
 }
 

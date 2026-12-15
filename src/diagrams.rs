@@ -1,0 +1,49 @@
+//! The diagram types beyond ER, flowchart, class and state: one table that says how to
+//! recognise each by its header line and how to draw it, so the command line and the library
+//! share one list. Adding a type is one `entry!` line.
+
+/// what every renderer returns to the command line: the SVG, what it left out, and the
+/// milliseconds spent parsing, laying out and drawing
+pub type Out = Result<(String, Vec<String>, (f64, f64, f64)), String>;
+
+struct Entry {
+    name: &'static str,
+    /// does this header line (the first line after front matter, comments and directives) start it?
+    matches: fn(&str) -> bool,
+    render: fn(&str, &str, bool) -> Out,
+}
+
+/// `first` starts with the word `w`, which ends there (Mermaid's detectors are `^\s*w(\s|$)`)
+pub fn word(first: &str, w: &str) -> bool {
+    first.strip_prefix(w).is_some_and(|rest| rest.chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')))
+}
+
+macro_rules! entry {
+    ($name:literal, $module:ident, $matches:expr) => {
+        Entry { name: $name, matches: $matches, render: |s, t, f| crate::$module::render(s, t, f).map(|r| (r.svg, r.notes, r.phases)) }
+    };
+}
+
+static TABLE: &[Entry] = &[
+    entry!("c4", c4, |h| ["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"].iter().any(|w| word(h, w))),
+    entry!("requirement", requirement, |h| word(h, "requirementDiagram") || word(h, "requirement")),
+    entry!("usecase", usecase, |h| word(h, "usecase-beta")),
+];
+
+/// the name of the diagram type whose header is `first`
+pub fn detect(first: &str) -> Option<&'static str> {
+    TABLE.iter().find(|e| (e.matches)(first)).map(|e| e.name)
+}
+
+/// draw a diagram of the type `detect` named
+pub fn render(name: &str, src: &str, theme: &str, fast: bool) -> Out {
+    match TABLE.iter().find(|e| e.name == name) {
+        Some(e) => (e.render)(src, theme, fast),
+        None => Err(format!("no renderer for `{name}`")),
+    }
+}
+
+/// every type in the table, for messages
+pub fn names() -> Vec<&'static str> {
+    TABLE.iter().map(|e| e.name).collect()
+}

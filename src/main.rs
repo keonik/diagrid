@@ -71,6 +71,16 @@ fn main() {
                     }
                 };
             }
+            Ok(diagrid::flow::Kind::Other(name)) => {
+                let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
+                return match run::run_svg(name, diagrid::diagrams::render(name, &src, &theme, job.fast), &job) {
+                    Ok(done) => eprintln!("{}", done.summary),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(1);
+                    }
+                };
+            }
             Ok(diagrid::flow::Kind::Er) => {}
             Err(e) => {
                 eprintln!("{e}");
