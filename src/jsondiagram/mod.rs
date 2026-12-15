@@ -7,8 +7,8 @@
 //! [`parse`] gives the same accept/reject decision and the same model as Mermaid's `prepare()`
 //! (a [`Document`] serialized with `serde`, minus source ranges and warnings). [`render`] draws it.
 //!
-//! The YAML diagram (`yaml`, which Mermaid ships in the same package) is a different language and
-//! is not part of this module.
+//! The YAML diagram (`yaml`, which Mermaid ships in the same package) is a different language: it
+//! is `crate::yamldiagram`, which draws on this module's renderer.
 
 pub(crate) mod draw;
 pub(crate) mod lex;
