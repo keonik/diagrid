@@ -8,7 +8,7 @@ use serde_json::Value;
 const THEMES: [&str; 5] = ["default", "dark", "forest", "midnight", "paper"];
 
 fn check(id: &str, src: &str, theme: &str, opt: &resvg::usvg::Options, problems: &mut Vec<String>) {
-    match diagrid::wardley::render(src, theme, false) {
+    match eel::wardley::render(src, theme, false) {
         Err(e) => problems.push(format!("{id}/{theme}: {e}")),
         Ok(r) => {
             if non_finite(&r.svg) {

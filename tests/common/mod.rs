@@ -4,8 +4,8 @@
 use serde_json::Value;
 
 pub fn load(name: &str) -> Vec<Value> {
-    // DIAGRID_CORPUS points the same comparison at another oracle dump (differential fuzzing)
-    let path = std::env::var("DIAGRID_CORPUS").unwrap_or_else(|_| format!("{}/tests/corpus/{name}.json", env!("CARGO_MANIFEST_DIR")));
+    // EEL_CORPUS points the same comparison at another oracle dump (differential fuzzing)
+    let path = std::env::var("EEL_CORPUS").unwrap_or_else(|_| format!("{}/tests/corpus/{name}.json", env!("CARGO_MANIFEST_DIR")));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     serde_json::from_str(&text).expect("corpus parses")
 }
@@ -51,7 +51,7 @@ pub fn conformance(name: &str, parse: impl Fn(&str) -> Result<Value, String>) {
     }
     eprintln!("checked {checked} cases ({accepted} accepted, {rejected} rejected by Mermaid), {} diverge on purpose, {} fail", known.len(), failures.len());
     if !failures.is_empty() {
-        let shown: Vec<_> = failures.iter().take(std::env::var("DIAGRID_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(40)).cloned().collect();
+        let shown: Vec<_> = failures.iter().take(std::env::var("EEL_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(40)).cloned().collect();
         panic!("{} of {checked} cases differ from Mermaid:\n{}", failures.len(), shown.join("\n"));
     }
 }

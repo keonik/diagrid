@@ -5,7 +5,7 @@
 //! (`tests/conformance_sequence.rs`).
 //!
 //! ```
-//! let doc = diagrid::sequence::parse("sequenceDiagram\n  Alice->>+Bob: Hello\n  Bob-->>-Alice: Hi").unwrap();
+//! let doc = eel::sequence::parse("sequenceDiagram\n  Alice->>+Bob: Hello\n  Bob-->>-Alice: Hi").unwrap();
 //! assert_eq!(doc.participants.len(), 2);
 //! ```
 //!
@@ -24,7 +24,7 @@
 //!   to the parse.
 //! * Two quirks of Mermaid 13's parser are not copied. A `links`, `link` or `properties` line reads
 //!   its text from the source as written, so a `%%{…}%%` directive or an HTML attribute quote
-//!   inside such a line stays in the JSON Mermaid reads (diagrid reads the text v12 saw, without
+//!   inside such a line stays in the JSON Mermaid reads (eel reads the text v12 saw, without
 //!   them); and the `title` rules take a lone CR for a CRLF. The differential fuzzer leaves
 //!   mutants with either alone.
 //!

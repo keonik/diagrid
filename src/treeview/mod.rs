@@ -4,7 +4,7 @@
 //! corpus (`tests/conformance_treeview.rs`).
 //!
 //! ```
-//! let doc = diagrid::treeview::parse("treeView-beta\n  src/\n    index.js :::highlight ## entry\n").unwrap();
+//! let doc = eel::treeview::parse("treeView-beta\n  src/\n    index.js :::highlight ## entry\n").unwrap();
 //! assert_eq!(doc.roots[0].name, "src");
 //! assert!(doc.roots[0].directory);
 //! assert_eq!(doc.roots[0].children[0].css_class.as_deref(), Some("highlight"));

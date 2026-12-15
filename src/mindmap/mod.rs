@@ -4,7 +4,7 @@
 //! Mermaid's own test corpus (`tests/conformance_mindmap.rs`).
 //!
 //! ```
-//! let doc = diagrid::mindmap::parse("mindmap\n  root((Root))\n    a[Square]\n    b\n").unwrap();
+//! let doc = eel::mindmap::parse("mindmap\n  root((Root))\n    a[Square]\n    b\n").unwrap();
 //! assert_eq!(doc.nodes.len(), 3);
 //! assert_eq!(doc.nodes[1].parent, Some(0));
 //! ```
@@ -22,7 +22,7 @@
 //!
 //! * Errors are one message at the first problem.
 //! * `::icon(…)` is drawn as the reference as written (Mermaid does the same where no icons
-//!   extension is loaded; diagrid ships no icon packs) and a note says so.
+//!   extension is loaded; eel ships no icon packs) and a note says so.
 //! * Only `mindmap.colorBy` (parse) and `mindmap.padding` / `maxNodeWidth` (draw) of the
 //!   diagram's configuration are read, together with the theme.
 //! * `layout:` other than the default (`tree`) is drawn with `tree` too.

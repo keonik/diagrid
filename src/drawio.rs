@@ -60,7 +60,7 @@ pub fn write(s: &Scene) -> String {
         }
     }
     let mut o = String::new();
-    let _ = write!(o, "<mxfile host=\"diagrid\" version=\"1\" type=\"device\"><diagram id=\"erd\" name=\"ERD\"><mxGraphModel dx=\"{}\" dy=\"{}\" grid=\"0\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"{}\" pageHeight=\"{}\" background=\"{}\" math=\"0\" shadow=\"0\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>", r1(w + 40.0), r1(h + 40.0), r1(w + 40.0), r1(h + 40.0), t.bg);
+    let _ = write!(o, "<mxfile host=\"eel\" version=\"1\" type=\"device\"><diagram id=\"erd\" name=\"ERD\"><mxGraphModel dx=\"{}\" dy=\"{}\" grid=\"0\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"{}\" pageHeight=\"{}\" background=\"{}\" math=\"0\" shadow=\"0\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>", r1(w + 40.0), r1(h + 40.0), r1(w + 40.0), r1(h + 40.0), t.bg);
 
     // relations first, so the tables are drawn over their ends
     for (k, (e, r)) in s.edges.iter().zip(&s.model.rels).enumerate() {

@@ -4,7 +4,7 @@
 //! tested against Mermaid's parser on Mermaid's own test corpus (`tests/conformance_gitgraph.rs`).
 //!
 //! ```
-//! let doc = diagrid::gitgraph::parse("gitGraph\n  commit id: \"A\"\n  branch dev\n  commit\n  checkout main\n  merge dev\n").unwrap();
+//! let doc = eel::gitgraph::parse("gitGraph\n  commit id: \"A\"\n  branch dev\n  commit\n  checkout main\n  merge dev\n").unwrap();
 //! assert_eq!(doc.branches.len(), 2);
 //! assert_eq!(doc.commits[2].r#type, "MERGE");
 //! ```

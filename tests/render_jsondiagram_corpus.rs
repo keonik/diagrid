@@ -19,7 +19,7 @@ fn every_accepted_json_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::jsondiagram::render(src, theme, false) {
+            match eel::jsondiagram::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} ({theme}): {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -45,7 +45,7 @@ fn absurd_inputs_do_not_panic() {
     let unbroken = format!("json\n{{\"s\": \"{}\"}}", "W".repeat(40_000));
     for src in ["", "json", "json\n{}", "json\n[]", "json\n1", "json\n\"x\"", "json\nnull", "json\n[[]]", "json\n[{}]", "json\n{\"\": \"\"}", &flat, &wide, &deep, &deeper, &deep_obj, &long, &unbroken, "json\n{\"a\":\"\\u0000\\t\"}", "json\ndirection TB\n[1]"] {
         for theme in ["default", "dark"] {
-            if let Ok(r) = diagrid::jsondiagram::render(src, theme, false) {
+            if let Ok(r) = eel::jsondiagram::render(src, theme, false) {
                 if let Some(p) = misc_common::check_svg(&r.svg) {
                     panic!("{p}");
                 }
@@ -60,7 +60,7 @@ fn every_direction_and_fold_draws() {
     for dir in ["LR", "RL", "TB", "BT", "TD"] {
         for extra in ["", "a@{ view: collapsed }", "a.e[0]@{ view: collapsed }", "a.b@{ view: collapsed }\ng@{ view: expanded }", "class a hot\nclassDef hot fill:#fff5ad,stroke:#ca8a04", "style a.e[1].x fill:#0f0,stroke:#f00,stroke-width:3px"] {
             let src = format!("---\ntitle: T\nconfig:\n  json:\n    collapseDepth: 1\n---\njson\ndirection {dir}\n{extra}\n{doc}");
-            let r = diagrid::jsondiagram::render(&src, "default", false).unwrap_or_else(|e| panic!("{src}: {e}"));
+            let r = eel::jsondiagram::render(&src, "default", false).unwrap_or_else(|e| panic!("{src}: {e}"));
             if let Some(p) = misc_common::check_svg(&r.svg) {
                 panic!("{dir} {extra}: {p}");
             }

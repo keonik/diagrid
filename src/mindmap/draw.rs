@@ -956,7 +956,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
 
     let mut notes = Vec::new();
     if doc.nodes.iter().any(|n| n.icon.is_some()) {
-        notes.push("::icon(...) is shown as written: diagrid draws no icon packs".to_string());
+        notes.push("::icon(...) is shown as written: eel draws no icon packs".to_string());
     }
     // Mermaid's margin is the padding; keep it wide enough for the strokes
     let pad = cfg.padding.max(2.0);

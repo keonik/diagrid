@@ -207,7 +207,7 @@ pub fn write(s: &Scene) -> String {
             let id = format!("shape:rel{k}s{i}");
             let (sh, eh) = (if i == 0 { head(r.ca) } else { "none" }, if i == n - 1 { head(r.cb) } else { "none" });
             let label = if i == longest { r.label.as_str() } else { "" };
-            let meta = json!({"diagrid": {"role": "relation", "id": format!("r{k}"), "from": s.model.entities[r.a].name, "to": s.model.entities[r.b].name, "from_cardinality": cardinality(r.ca), "to_cardinality": cardinality(r.cb)}});
+            let meta = json!({"eel": {"role": "relation", "id": format!("r{k}"), "from": s.model.entities[r.a].name, "to": s.model.entities[r.b].name, "from_cardinality": cardinality(r.ca), "to_cardinality": cardinality(r.cb)}});
             records.push(arrow(&id, ids.next(), a, b, sh, eh, label, color, r.dashed, meta));
             for (terminal, table, p, on) in [("start", r.a, a, i == 0), ("end", r.b, b, i == n - 1)] {
                 if !on {
@@ -227,10 +227,10 @@ pub fn write(s: &Scene) -> String {
         let tone = t.tone_for(i, e);
         let group = format!("shape:table{i}");
         let (stroke, head_color) = (nearest(&tone.stroke), nearest(&tone.stroke));
-        records.push(shape(&group, "group", PAGE, ids.next(), x, y, json!({}), json!({"diagrid": {"role": "table", "entity": e.name}})));
+        records.push(shape(&group, "group", PAGE, ids.next(), x, y, json!({}), json!({"eel": {"role": "table", "entity": e.name}})));
         // children sit at the group's origin
-        records.push(geo(&format!("shape:body{i}"), &group, ids.next(), 0.0, 0.0, b.size.w, b.size.h, "", stroke, "none", json!({"diagrid": {"role": "body", "entity": e.name, "rows": e.attrs.len(), "stroke": tone.stroke, "fill": tone.body}})));
-        records.push(geo(&format!("shape:head{i}"), &group, ids.next(), 0.0, 0.0, b.size.w, HEAD_H, &e.name, head_color, "semi", json!({"diagrid": {"role": "header", "fill": tone.head}})));
+        records.push(geo(&format!("shape:body{i}"), &group, ids.next(), 0.0, 0.0, b.size.w, b.size.h, "", stroke, "none", json!({"eel": {"role": "body", "entity": e.name, "rows": e.attrs.len(), "stroke": tone.stroke, "fill": tone.body}})));
+        records.push(geo(&format!("shape:head{i}"), &group, ids.next(), 0.0, 0.0, b.size.w, HEAD_H, &e.name, head_color, "semi", json!({"eel": {"role": "header", "fill": tone.head}})));
         // a text shape per cell, so each row keeps its height whatever tldraw's line height is
         let cols = [("type", 0.0, b.col_type), ("name", b.col_type, b.col_name), ("mark", b.col_type + b.col_name, b.col_mark), ("comment", b.col_type + b.col_name + b.col_mark, b.col_comment)];
         let scale = FONT / BASE_FONT;
@@ -259,7 +259,7 @@ pub fn write(s: &Scene) -> String {
                     cx + 8.0,
                     top,
                     json!({"color": color, "size": "s", "font": "sans", "textAlign": "start", "w": (cw * 10.0).round() / 10.0, "richText": rich(value), "scale": scale, "autoSize": true}),
-                    json!({"diagrid": {"role": "cell", "row": k, "column": name}}),
+                    json!({"eel": {"role": "cell", "row": k, "column": name}}),
                 ));
             }
         }

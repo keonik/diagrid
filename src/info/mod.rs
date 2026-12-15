@@ -4,10 +4,10 @@
 //!
 //! [`parse`] gives the same accept/reject decision and the same model as Mermaid's `prepare()`.
 //! [`render`] draws what `info` draws: one line, `v<version>`, 32 px, in a 400 x 100 canvas. The
-//! version is the Mermaid release this renderer matches ([`MERMAID_VERSION`]), not diagrid's own.
+//! version is the Mermaid release this renderer matches ([`MERMAID_VERSION`]), not eel's own.
 //!
 //! ```
-//! let r = diagrid::info::render("info showInfo", "default", false).unwrap();
+//! let r = eel::info::render("info showInfo", "default", false).unwrap();
 //! assert!(r.svg.contains("v13.0.0"));
 //! ```
 //!

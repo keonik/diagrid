@@ -1,8 +1,8 @@
 //! A hand-built flowchart through the layered layout and the flowchart renderer.
 //!   cargo run --release --example flow_demo > demo.svg
-use diagrid::flowdraw::*;
-use diagrid::layered;
-use diagrid::text::Metrics;
+use eel::flowdraw::*;
+use eel::layered;
+use eel::text::Metrics;
 
 fn main() {
     let m = Metrics::new(include_bytes!("../assets/Arimo.ttf"));

@@ -4,7 +4,7 @@
 //! and a drawing of the chart as SVG.
 //!
 //! ```
-//! let doc = diagrid::pie::parse("pie showData title Pets\n  \"Dogs\" : 386\n  \"Cats\" : 85.5").unwrap();
+//! let doc = eel::pie::parse("pie showData title Pets\n  \"Dogs\" : 386\n  \"Cats\" : 85.5").unwrap();
 //! assert!(doc.show_data);
 //! assert_eq!(doc.sections[1].value, 85.5);
 //! assert_eq!(doc.title.as_deref(), Some("Pets"));

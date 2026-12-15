@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process time to draw yaml diagrams: diagrid (examples/*_render) vs Mermaid 13
+"""Cold-process time to draw yaml diagrams: eel (examples/*_render) vs Mermaid 13
 (node), SVG output. MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/misc_bench.py"""
 import os, statistics, subprocess, sys, tempfile, time, json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,7 +24,7 @@ def med(cmd, reps):
 def gen_yaml(n):
     return 'yaml\n' + '\n'.join(f'k{i}: &a{i}\n  a: {i}\n  b: [1, 2, {{c: x}}]\n  d: text\n  e: ' + (f'*a{i - 1}' if i and i % 25 == 0 else 'z') for i in range(n))
 cases = [('yaml', gen_yaml(3), 3), ('yaml', gen_yaml(40), 40), ('yaml', gen_yaml(150), 150), ('yaml', gen_yaml(600), 600)]
-print(f'{"type":>8}{"size":>6}{"diagrid ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
+print(f'{"type":>8}{"size":>6}{"eel ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
 for kind, src, n in cases:
     f = f'{tmp}/in.mmd'; open(f, 'w').write(src)
     mod = 'yamldiagram'

@@ -22,7 +22,7 @@ fn every_accepted_venn_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::venn::render(src, theme, false) {
+            match eel::venn::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -167,7 +167,7 @@ fn absurd_inputs_do_not_panic_and_still_draw() {
     ];
     for (name, src) in &cases {
         for theme in THEMES {
-            let r = diagrid::venn::render(src, theme, false).unwrap_or_else(|e| panic!("{name} [{theme}]: {e}"));
+            let r = eel::venn::render(src, theme, false).unwrap_or_else(|e| panic!("{name} [{theme}]: {e}"));
             let problems = check(&r.svg, &opt);
             assert!(problems.is_empty(), "{name} [{theme}]: {problems:?}");
         }
@@ -177,12 +177,12 @@ fn absurd_inputs_do_not_panic_and_still_draw() {
 #[test]
 fn rejected_text_is_an_error_not_a_panic() {
     for src in ["", "venn", "venn-beta\n union A,B", "graph TD\n A-->B", "venn-beta\n set", "venn-beta\n set A\n union A"] {
-        assert!(diagrid::venn::render(src, "default", false).is_err(), "{src:?}");
+        assert!(eel::venn::render(src, "default", false).is_err(), "{src:?}");
     }
 }
 
 #[test]
 fn style_values_that_could_break_out_of_an_attribute_are_dropped() {
-    let r = diagrid::venn::render("venn-beta\n set A\n style A fill: \"red onload=x\", stroke: \"a<b\"", "default", false).unwrap();
+    let r = eel::venn::render("venn-beta\n set A\n style A fill: \"red onload=x\", stroke: \"a<b\"", "default", false).unwrap();
     assert!(!r.svg.contains("onload"), "{}", r.svg);
 }

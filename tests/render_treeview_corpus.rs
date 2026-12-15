@@ -45,7 +45,7 @@ fn every_accepted_treeview_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::treeview::render(src, theme, false) {
+            match eel::treeview::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -81,7 +81,7 @@ fn absurd_inputs_draw() {
     let mut problems = vec![];
     for (id, src) in &cases {
         for theme in THEMES {
-            match diagrid::treeview::render(src, theme, false) {
+            match eel::treeview::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     if !id.starts_with("flat") && !id.starts_with("deep") && !id.starts_with("long") {

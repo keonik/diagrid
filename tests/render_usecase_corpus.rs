@@ -2,7 +2,7 @@
 //! that is finite (no NaN) and valid (resvg can read it), in both layout modes and in several
 //! themes, with everything inside the viewBox. Absurd inputs must not panic.
 
-use diagrid::usecase;
+use eel::usecase;
 use serde_json::Value;
 
 const THEMES: [&str; 5] = ["default", "forest", "dark", "neutral", "paper"];

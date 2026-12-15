@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Random sankey diagrams (layered DAGs of every shape, all four alignments, odd sizes and values),
-for comparing diagrid's d3-sankey layout with Mermaid's. usage: fuzz_layout_sankey.py [count=300] [seed=1] > sources.json"""
+for comparing eel's d3-sankey layout with Mermaid's. usage: fuzz_layout_sankey.py [count=300] [seed=1] > sources.json"""
 import json, random, sys
 count = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 1)

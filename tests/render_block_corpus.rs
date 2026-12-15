@@ -21,7 +21,7 @@ fn every_accepted_block_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for (k, theme) in THEMES.iter().enumerate() {
-            match diagrid::block::render(src, theme, k % 2 == 1) {
+            match eel::block::render(src, theme, k % 2 == 1) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -64,7 +64,7 @@ fn absurd_inputs_do_not_panic() {
     srcs.push(std::iter::once("block-beta\ncolumns 20".to_string()).chain((0..2000).map(|i| format!("b{i} --> b{}", (i * 7 + 1) % 2000))).collect::<Vec<_>>().join("\n"));
     for (k, src) in srcs.iter().enumerate() {
         for theme in THEMES {
-            let r = diagrid::block::render(src, theme, false).unwrap_or_else(|e| panic!("case {k}: {e}"));
+            let r = eel::block::render(src, theme, false).unwrap_or_else(|e| panic!("case {k}: {e}"));
             let p = flows_common::problems(&r.svg, &opt, 1.0);
             assert!(p.is_empty(), "case {k} [{theme}]: {p:?}");
         }
@@ -74,6 +74,6 @@ fn absurd_inputs_do_not_panic() {
 #[test]
 fn empty_and_broken_input_is_an_error_not_a_panic() {
     for src in ["", "x", "block-beta", "block-beta\n end", "block-beta\n a[\"x"] {
-        assert!(diagrid::block::render(src, "default", false).is_err(), "{src:?}");
+        assert!(eel::block::render(src, "default", false).is_err(), "{src:?}");
     }
 }

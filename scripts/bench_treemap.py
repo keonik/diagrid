@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process timings: diagrid's treemap example binary against node Mermaid 13, at three sizes.
+"""Cold-process timings: eel's treemap example binary against node Mermaid 13, at three sizes.
    usage: bench_treemap.py <dir that resolves mermaid13>   (after cargo build --release --example treemap_render)"""
 import os, random, statistics, subprocess, sys, tempfile, time
 os.environ['MERMAID_NODE_DIR'] = os.path.expanduser(sys.argv[1])
@@ -17,7 +17,7 @@ def run(cmd, cwd=None, n=7):
     for _ in range(n):
         t = time.perf_counter(); subprocess.run(cmd, cwd=cwd, check=True, capture_output=True); ts.append((time.perf_counter() - t) * 1000)
     return statistics.median(ts)
-print(f'{"size":24}{"diagrid":>12}{"mermaid 13":>14}{"ratio":>8}')
+print(f'{"size":24}{"eel":>12}{"mermaid 13":>14}{"ratio":>8}')
 for name, src in sizes.items():
     with tempfile.TemporaryDirectory() as d:
         open(d + '/a.mmd', 'w').write(src)

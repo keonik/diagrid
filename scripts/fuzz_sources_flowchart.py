@@ -15,7 +15,7 @@ pool = list('{}[]():;,"\'#%-.|o~?`*<>=/\\ \n\t1x@&v') + [
     'A@{ icon: x, w: 3 }', 'flowchart-elk', 'swimlane-beta', 'graph', 'flowchart TD', '\r\n', '\r', 'é', '日本', ' ', ' ', '😀',
     '<b>x</b>', '<a href="x">', 'default', 'interpolate', 'x', 'o', 'v', 'LR', 'TD', 'BR', '^', '<br/>', '_blank', 'href', 'call', 'class', 'style',
 ]
-# embedded `mermaid id { … }` blocks hold other diagrams, which Mermaid parses and diagrid does not
+# embedded `mermaid id { … }` blocks hold other diagrams, which Mermaid parses and eel does not
 embed = re.compile(r'^[ \t]*mermaid[ \t]+\S.*\{[ \t]*$', re.M)
 srcs = [c['source'] for c in corpus if len(c['source']) < 3000 and not embed.search(c['source'])]
 out = []
@@ -41,7 +41,7 @@ for src in srcs:
             else:
                 s = s[:i] + random.choice(pool) + s[i + 1:]
         # Mermaid reads shape data from the source in place, and a directive between the `@` and
-        # the `{` (which it removes) leaves it reading the directive: a quirk diagrid does not copy
+        # the `{` (which it removes) leaves it reading the directive: a quirk eel does not copy
         # (and Mermaid's scan for comment lines is order dependent where a directive follows one
         # or two `%` at the start of a line below a blank line: `%%%{` and `%%%%{`)
         if '@%%{' in s or '%%%{' in s:

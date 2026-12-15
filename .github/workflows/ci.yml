@@ -21,7 +21,7 @@ jobs:
       - name: Smoke test (svg, png, excalidraw, drawio, tldr, check)
         shell: bash
         run: |
-          B=target/release/diagrid
+          B=target/release/eel
           $B examples/shop.mmd -o out.svg --check > check.json
           $B examples/shop.mmd -o out.png
           $B examples/shop.mmd -o out.excalidraw

@@ -22,7 +22,7 @@ fn main() {
         eprintln!("{input}: {e}");
         std::process::exit(1);
     });
-    match diagrid::railroad::render(&src, &theme, fast) {
+    match eel::railroad::render(&src, &theme, fast) {
         Ok(r) => {
             std::fs::write(&output, &r.svg).unwrap_or_else(|e| {
                 eprintln!("{output}: {e}");

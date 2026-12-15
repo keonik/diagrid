@@ -7,8 +7,8 @@
 //! The files are also checked against what the formats require of themselves (ids, parents,
 //! bindings, arrowheads, the tldraw schema).
 
-use diagrid::scene::{Align, ExportFormat, Kind, Scene};
-use diagrid::scene_export::write;
+use eel::scene::{Align, ExportFormat, Kind, Scene};
+use eel::scene_export::write;
 use resvg::usvg::roxmltree;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -27,15 +27,15 @@ fn cases(name: &str) -> Vec<(String, String)> {
 
 fn scene_of(kind: &str, src: &str, theme: &str, fast: bool) -> Result<Scene, String> {
     match kind {
-        "class" => diagrid::class::scene(src, theme, fast).map(|s| s.0),
-        _ => diagrid::state::scene(src, theme, fast).map(|s| s.0),
+        "class" => eel::class::scene(src, theme, fast).map(|s| s.0),
+        _ => eel::state::scene(src, theme, fast).map(|s| s.0),
     }
 }
 
 fn svg_of(kind: &str, src: &str, theme: &str, fast: bool) -> String {
     match kind {
-        "class" => diagrid::class::render(src, theme, fast).unwrap().svg,
-        _ => diagrid::state::render(src, theme, fast).unwrap().svg,
+        "class" => eel::class::render(src, theme, fast).unwrap().svg,
+        _ => eel::state::render(src, theme, fast).unwrap().svg,
     }
 }
 
@@ -423,7 +423,7 @@ fn check_drawio(text: &str, s: &Scene) -> Result<(), String> {
                 if !bound(from, c.attribute("source")) || !bound(to, c.attribute("target")) {
                     return Err(format!("{id}: terminals differ from the scene's"));
                 }
-                let none = |h: &diagrid::scene::Head| *h == diagrid::scene::Head::None;
+                let none = |h: &eel::scene::Head| *h == eel::scene::Head::None;
                 if (st["startArrow"] == "none") != none(start) || (st["endArrow"] == "none") != none(end) {
                     return Err(format!("{id}: arrowheads differ"));
                 }
@@ -668,7 +668,7 @@ fn check_against_svg(kind: &str, svg: &str, s: &Scene) -> Result<(), String> {
 }
 
 fn counts_class(src: &str, s: &Scene) -> Result<(), String> {
-    let doc = diagrid::class::parse_with(src, &diagrid::class::Limits::NONE)?;
+    let doc = eel::class::parse_with(src, &eel::class::Limits::NONE)?;
     let n = |role: &str, pred: fn(&Kind) -> bool| s.items.iter().filter(|i| i.role == role && pred(&i.kind)).count();
     let rect = |k: &Kind| matches!(k, Kind::Rect { .. });
     let text = |k: &Kind| matches!(k, Kind::Text { .. });
@@ -768,13 +768,13 @@ fn one(kind: &str, src: &str) -> Scene {
 
 #[test]
 fn class_relationships_carry_their_own_arrowheads() {
-    use diagrid::scene::Head;
+    use eel::scene::Head;
     let s = one("class", "classDiagram\n A <|-- B\n C *-- D\n E o-- F\n G ..> H\n I ..|> J\n K ()-- L\n M -- N\n");
     let heads: Vec<(Head, Head, bool)> = s
         .items
         .iter()
         .filter_map(|i| match &i.kind {
-            Kind::Link { start, end, dash, .. } if i.role == "relation" => Some((*start, *end, *dash == diagrid::scene::Dash::Dotted)),
+            Kind::Link { start, end, dash, .. } if i.role == "relation" => Some((*start, *end, *dash == eel::scene::Dash::Dotted)),
             _ => None,
         })
         .collect();
@@ -844,14 +844,14 @@ fn drawio_text_with_markup_characters_survives() {
 
 #[test]
 fn the_command_line_writes_all_three_formats_for_both_diagrams() {
-    let dir = std::env::temp_dir().join(format!("diagrid-export-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("eel-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (name, src) in [("c", "classDiagram\n A <|-- B : x\n B : +int n\n"), ("s", "stateDiagram-v2\n [*] --> A\n A --> B : go\n B --> [*]\n")] {
         let input = dir.join(format!("{name}.mmd"));
         std::fs::write(&input, src).unwrap();
         for ext in ["excalidraw", "drawio", "tldr", "svg", "png"] {
             let out = dir.join(format!("{name}.{ext}"));
-            let r = std::process::Command::new(env!("CARGO_BIN_EXE_diagrid")).arg(&input).arg("-o").arg(&out).output().unwrap();
+            let r = std::process::Command::new(env!("CARGO_BIN_EXE_eel")).arg(&input).arg("-o").arg(&out).output().unwrap();
             assert!(r.status.success(), "{name}.{ext}: {}", String::from_utf8_lossy(&r.stderr));
             let bytes = std::fs::read(&out).unwrap();
             assert!(!bytes.is_empty());

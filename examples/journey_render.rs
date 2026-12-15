@@ -21,7 +21,7 @@ fn main() {
         eprintln!("{input}: {e}");
         std::process::exit(1);
     });
-    match diagrid::journey::render(&src, &theme, false) {
+    match eel::journey::render(&src, &theme, false) {
         Ok(r) => {
             std::fs::write(&output, &r.svg).unwrap_or_else(|e| {
                 eprintln!("{output}: {e}");

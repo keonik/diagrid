@@ -16,7 +16,7 @@ POOL = list('{}[]():;,"\'#%-.|o~?`*<>=/\\ \n\t1x@&v') + [
 
 def mutate(srcs, per, max_edits):
     out = []
-    # embedded `mermaid id { … }` bodies are other diagrams, which Mermaid parses and diagrid does not
+    # embedded `mermaid id { … }` bodies are other diagrams, which Mermaid parses and eel does not
     embed = re.compile(r'^[ \t]*mermaid[ \t]+\S.*\{[ \t]*$', re.M)
     for src in srcs:
         for _ in range(per):

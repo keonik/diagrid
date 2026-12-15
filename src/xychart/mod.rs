@@ -5,7 +5,7 @@
 //! (`tests/conformance_xychart.rs`), and a drawing of the chart as SVG.
 //!
 //! ```
-//! let doc = diagrid::xychart::parse("xychart-beta\n  title \"Sales\"\n  x-axis [jan, feb, mar]\n  bar [5, 7, 3]\n  line [4, 6, 2]").unwrap();
+//! let doc = eel::xychart::parse("xychart-beta\n  title \"Sales\"\n  x-axis [jan, feb, mar]\n  bar [5, 7, 3]\n  line [4, 6, 2]").unwrap();
 //! assert_eq!(doc.plots.len(), 2);
 //! assert_eq!(doc.plots[0].data[1].y, Some(7.0));
 //! ```

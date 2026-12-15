@@ -66,7 +66,7 @@ fn every_accepted_sequence_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in ["default", "dark", "forest", "midnight", "paper", "mono"] {
-            match diagrid::sequence::render(src, theme, false) {
+            match eel::sequence::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -121,7 +121,7 @@ fn absurd_inputs_draw_without_panics() {
     let mut problems = vec![];
     for (id, src) in &cases {
         for theme in ["default", "forest"] {
-            match diagrid::sequence::render(src, theme, false) {
+            match eel::sequence::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => check(&format!("{id} [{theme}]"), &r.svg, &opt, &mut problems),
             }
@@ -133,5 +133,5 @@ fn absurd_inputs_draw_without_panics() {
     for _ in 0..1000 {
         deeper.push_str("loop x\n");
     }
-    assert!(diagrid::sequence::render(&deeper, "default", false).is_err());
+    assert!(eel::sequence::render(&deeper, "default", false).is_err());
 }

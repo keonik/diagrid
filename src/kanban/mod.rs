@@ -4,7 +4,7 @@
 //! parser on Mermaid's own test corpus (`tests/conformance_kanban.rs`).
 //!
 //! ```
-//! let doc = diagrid::kanban::parse("kanban\n  todo[Todo]\n    t1[Write docs]@{ ticket: T-1, priority: 'High' }\n").unwrap();
+//! let doc = eel::kanban::parse("kanban\n  todo[Todo]\n    t1[Write docs]@{ ticket: T-1, priority: 'High' }\n").unwrap();
 //! assert_eq!(doc.columns[0].cards, [1]);
 //! assert_eq!(doc.items[1].ticket.as_deref(), Some("T-1"));
 //! ```

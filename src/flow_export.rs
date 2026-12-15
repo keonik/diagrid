@@ -76,7 +76,7 @@ fn drawio_arrow(h: Head) -> &'static str {
 pub fn drawio(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> String {
     let (w, h) = placed.size;
     let mut o = String::with_capacity(1024 + flow.nodes.len() * 400 + flow.edges.len() * 500);
-    let _ = write!(o, "<mxfile host=\"diagrid\" version=\"1\" type=\"device\"><diagram id=\"flow\" name=\"Flowchart\"><mxGraphModel dx=\"{}\" dy=\"{}\" grid=\"0\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"{}\" pageHeight=\"{}\" background=\"{}\" math=\"0\" shadow=\"0\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>", r1(w + 40.0), r1(h + 40.0), r1(w + 40.0), r1(h + 40.0), p.bg);
+    let _ = write!(o, "<mxfile host=\"eel\" version=\"1\" type=\"device\"><diagram id=\"flow\" name=\"Flowchart\"><mxGraphModel dx=\"{}\" dy=\"{}\" grid=\"0\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"{}\" pageHeight=\"{}\" background=\"{}\" math=\"0\" shadow=\"0\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>", r1(w + 40.0), r1(h + 40.0), r1(w + 40.0), r1(h + 40.0), p.bg);
 
     // subgraphs first (outermost first), so the nodes sit on top
     for (i, c) in flow.clusters.iter().enumerate() {
@@ -303,7 +303,7 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
             be.push(json!({"id": format!("{id}-text"), "type": "text"}));
         }
         r.insert("boundElements".into(), Value::Array(be));
-        r.insert("customData".into(), json!({"diagrid": {"role": "node", "id": n.id}}));
+        r.insert("customData".into(), json!({"eel": {"role": "node", "id": n.id}}));
         els.push(Value::Object(r));
         if has_text {
             els.push(Value::Object(ex_text(&format!("{id}-text"), x, y, sz.w, sz.h, &text, FONT, n.style.color.as_deref().unwrap_or(&p.text), Some(&id))));
@@ -312,7 +312,7 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
     for l in labels {
         els.push(Value::Object(l));
     }
-    serde_json::to_string(&json!({"type": "excalidraw", "version": 2, "source": "diagrid", "elements": els, "appState": {"viewBackgroundColor": p.bg, "gridSize": null}, "files": {}})).expect("excalidraw json")
+    serde_json::to_string(&json!({"type": "excalidraw", "version": 2, "source": "eel", "elements": els, "appState": {"viewBackgroundColor": p.bg, "gridSize": null}, "files": {}})).expect("excalidraw json")
 }
 
 
@@ -365,7 +365,7 @@ pub fn tldraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> Str
             let (sh, eh) = (if i == 0 { head(e.start) } else { "none" }, if i == n - 1 { head(e.end) } else { "none" });
             let label = if Some(i) == longest { e.label.as_str() } else { "" };
             let dash = if e.stroke == Stroke::Dotted || e.style.dash.is_some() { "dotted" } else { "solid" };
-            records.push(t::arrow_shape(&id, ids.next(), pts[i], pts[i + 1], sh, eh, label, color, dash == "dotted", json!({"diagrid": {"role": "relation", "from": flow.nodes[e.from].id, "to": flow.nodes[e.to].id}})));
+            records.push(t::arrow_shape(&id, ids.next(), pts[i], pts[i + 1], sh, eh, label, color, dash == "dotted", json!({"eel": {"role": "relation", "from": flow.nodes[e.from].id, "to": flow.nodes[e.to].id}})));
             for (terminal, node, q, on) in [("start", e.from, pts[i], i == 0), ("end", e.to, pts[i + 1], i == n - 1)] {
                 if !on || e.from == e.to {
                     continue;
@@ -381,7 +381,7 @@ pub fn tldraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> Str
     for (i, c) in flow.clusters.iter().enumerate() {
         let Some(&(x, y, w, h)) = placed.clusters.get(i) else { continue };
         let stroke = c.style.stroke.as_deref().map_or_else(|| t::nearest(&p.cluster_stroke), t::nearest);
-        records.push(t::geo_shape(&format!("shape:c{i}"), t::PAGE, ids.next(), x, y, w, h, "rectangle", &c.title, stroke, "none", scale, "start", json!({"diagrid": {"role": "subgraph"}})));
+        records.push(t::geo_shape(&format!("shape:c{i}"), t::PAGE, ids.next(), x, y, w, h, "rectangle", &c.title, stroke, "none", scale, "start", json!({"eel": {"role": "subgraph"}})));
     }
     for (i, n) in flow.nodes.iter().enumerate() {
         let (x, y) = placed.pos[i];
@@ -390,7 +390,7 @@ pub fn tldraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette) -> Str
         let stroke = n.style.stroke.as_deref().unwrap_or(&p.node_stroke);
         let label = if filled { String::new() } else { joined(sz) };
         let color = t::nearest(stroke);
-        records.push(t::geo_shape(&format!("shape:n{i}"), t::PAGE, ids.next(), x, y, sz.w, sz.h, tl_geo(n.shape), &label, color, if filled { "solid" } else { "semi" }, scale, "middle", json!({"diagrid": {"role": "node", "id": n.id, "shape": format!("{:?}", n.shape)}})));
+        records.push(t::geo_shape(&format!("shape:n{i}"), t::PAGE, ids.next(), x, y, sz.w, sz.h, tl_geo(n.shape), &label, color, if filled { "solid" } else { "semi" }, scale, "middle", json!({"eel": {"role": "node", "id": n.id, "shape": format!("{:?}", n.shape)}})));
     }
     records.extend(bindings);
     t::file(records)

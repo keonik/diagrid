@@ -4,7 +4,7 @@
 //! parser on Mermaid's own corpus (`tests/conformance_ishikawa.rs`).
 //!
 //! ```
-//! let d = diagrid::ishikawa::parse("ishikawa-beta\n  Slow site\n    Network\n      DNS\n    Code").unwrap();
+//! let d = eel::ishikawa::parse("ishikawa-beta\n  Slow site\n    Network\n      DNS\n    Code").unwrap();
 //! assert_eq!(d.effect.unwrap().text, "Slow site");
 //! assert_eq!(d.causes[0].causes[0].text, "DNS");
 //! ```

@@ -10,7 +10,7 @@
 // the AST ids (`astId`, `titleAstId`), source `range`s, `warnings`, the flat `nodes` list (the same nodes as
 // `roots`, depth first) and `glyphIcons` (which icons an icons extension would load) removed.
 // A recovery case also carries `recovery: {errors, keeps}`: what Mermaid's recovering parser
-// (not `prepare`, which rejects any error) reports; diagrid stops at the first error, so only
+// (not `prepare`, which rejects any error) reports; eel stops at the first error, so only
 // the accept/reject decision is compared.
 import fs from 'node:fs';
 import path from 'node:path';

@@ -4,7 +4,7 @@
 //! parser on Mermaid's own corpus (`tests/conformance_venn.rs`).
 //!
 //! ```
-//! let doc = diagrid::venn::parse("venn-beta\n  set A:20\n  set B\n  union A,B:3").unwrap();
+//! let doc = eel::venn::parse("venn-beta\n  set A:20\n  set B\n  union A,B:3").unwrap();
 //! assert_eq!(doc.subsets.len(), 3);
 //! assert_eq!(doc.subsets[1].size, 10.0);
 //! ```

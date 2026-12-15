@@ -1,16 +1,16 @@
 [package]
-name = "diagrid"
+name = "eel"
 version = "0.2.0"
 edition = "2024"
 description = "Small, fast entity-relationship diagrams from Prisma schemas or Mermaid erDiagram text. No browser."
 license = "MIT"
-repository = "https://github.com/keonik/diagrid"
+repository = "https://github.com/keonik/eel"
 readme = "README.md"
 keywords = ["erd", "layout", "prisma", "mermaid", "diagram", "svg"]
 categories = ["command-line-utilities", "visualization"]
 
 [[bin]]
-name = "diagrid"
+name = "eel"
 path = "src/main.rs"
 
 [dependencies]

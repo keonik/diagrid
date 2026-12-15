@@ -5,7 +5,7 @@
 mod common;
 
 fn draw(src: &str, theme: &str) -> Result<String, String> {
-    diagrid::journey::render(src, theme, false).map(|r| r.svg)
+    eel::journey::render(src, theme, false).map(|r| r.svg)
 }
 
 #[test]

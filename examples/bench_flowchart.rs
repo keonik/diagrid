@@ -9,7 +9,7 @@
 use std::fmt::Write;
 use std::time::Instant;
 
-use diagrid::flowchart::{self, Limits};
+use eel::flowchart::{self, Limits};
 
 /// a flowchart with `n` nodes (`n0` … `n{n-1}`)
 fn generate(n: usize) -> String {

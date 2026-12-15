@@ -5,7 +5,7 @@
 //! (`tests/conformance_class.rs`).
 //!
 //! ```
-//! let doc = diagrid::class::parse("classDiagram\n  Animal <|-- Duck\n  Animal : +int age\n  Animal : +isMammal() bool").unwrap();
+//! let doc = eel::class::parse("classDiagram\n  Animal <|-- Duck\n  Animal : +int age\n  Animal : +isMammal() bool").unwrap();
 //! assert_eq!(doc.classes.len(), 2);
 //! assert_eq!(doc.relations[0].start.r#type, "extension");
 //! assert_eq!(doc.classes[0].methods[0].return_type, "bool");

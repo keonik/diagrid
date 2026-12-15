@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process timings: diagrid's cynefin renderer (examples/cynefin_render) against node Mermaid 13.
+"""Cold-process timings: eel's cynefin renderer (examples/cynefin_render) against node Mermaid 13.
    cargo build --release --example cynefin_render
    MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 scripts/bench_cynefin.py <a.mmd> [b.mmd ...]
 Each time is the median of 5 whole-process runs (start, read, parse, layout, SVG, write)."""
@@ -23,7 +23,7 @@ def timed(cmd):
     for _ in range(runs):
         t = time.perf_counter(); subprocess.run(cmd, check=True, capture_output=True); out.append(time.perf_counter() - t)
     return statistics.median(out) * 1000
-print(f"{'case':<14}{'diagrid ms':>12}{'mermaid ms':>12}{'speedup':>9}")
+print(f"{'case':<14}{'eel ms':>12}{'mermaid ms':>12}{'speedup':>9}")
 for f in sys.argv[1:]:
     out = os.path.join(tempfile.mkdtemp(), 'o.svg')
     d = timed([exe, f, out])

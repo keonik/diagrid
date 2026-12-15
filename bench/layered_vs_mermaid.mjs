@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Compares diagrid's layered layout engine with Mermaid 13's flowchart layout on identical graphs.
+// Compares eel's layered layout engine with Mermaid 13's flowchart layout on identical graphs.
 //
 //   cargo build --release --example layered_bench
 //   node bench/layered_vs_mermaid.mjs [sizes=100,500,2000] [shapes=random,layered,tree,clusters,labels]
@@ -7,7 +7,7 @@
 // What is measured, per graph (same node sizes and edges are fed to both engines):
 //   mermaid layout  : the `layered` engine of Mermaid 13 called on its own (LayoutGraph -> LayoutModel)
 //   mermaid render  : mermaid.render() of the equivalent flowchart text (parse + layout + SVG)
-//   diagrid layout  : diagrid::layered::layout, best of 7 in-process runs (examples/layered_bench solve)
+//   eel layout  : eel::layered::layout, best of 7 in-process runs (examples/layered_bench solve)
 // and, on the two layouts' edge polylines, computed by the same code here:
 //   crossings       : proper crossings between segments of edges that share no node
 //   length          : summed polyline length

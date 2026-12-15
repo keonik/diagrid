@@ -1,7 +1,7 @@
 // Dumps what the real libraries behind Mermaid's gantt chart (dayjs 1.11 with the customParseFormat,
 // advancedFormat and isoWeek plugins, d3-time, d3-time-format and d3-scale, and V8's Date parser)
 // make of random dates, formats and tick intervals, as the expected side of tests/gantt_dates.rs.
-// Run it in UTC (diagrid draws in UTC):
+// Run it in UTC (eel draws in UTC):
 //   TZ=UTC MERMAID_NODE_DIR=<dir with node_modules/{dayjs,d3}> node scripts/mermaid_oracle_gantt_dates.mjs [seed=1] [count=3000] [out=tests/corpus/gantt-dates.json]
 // Each record: [op, ...args, expected] where op is one of
 //   parse [input, format, now, ms|null]       dayjs(input, format, true) read as Mermaid reads a date

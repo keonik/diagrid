@@ -4,7 +4,7 @@
 //! Mermaid's parser on Mermaid's own test corpus (`tests/conformance_wardley.rs`).
 //!
 //! ```
-//! let doc = diagrid::wardley::parse("wardley-beta\ncomponent Tea [0.8, 0.5]\ncomponent Cup [0.5, 0.3]\nTea -> Cup").unwrap();
+//! let doc = eel::wardley::parse("wardley-beta\ncomponent Tea [0.8, 0.5]\ncomponent Cup [0.5, 0.3]\nTea -> Cup").unwrap();
 //! assert_eq!(doc.nodes.len(), 2);
 //! assert_eq!(doc.links[0].target, "Cup");
 //! assert_eq!(doc.nodes[0].x, 50.0);

@@ -10,7 +10,7 @@ fn main() {
             continue;
         }
         let src = c["source"].as_str().unwrap();
-        let r = std::panic::catch_unwind(|| diagrid::sequence::render(src, theme, false));
+        let r = std::panic::catch_unwind(|| eel::sequence::render(src, theme, false));
         match r {
             Ok(Ok(r)) => std::fs::write(format!("{}/{i}.svg", a[2]), r.svg).unwrap(),
             Ok(Err(e)) => eprintln!("{i} {}: error {e}", c["id"]),

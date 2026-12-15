@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process time to draw generated class diagrams: diagrid (examples/class_render) vs Mermaid 13
+"""Cold-process time to draw generated class diagrams: eel (examples/class_render) vs Mermaid 13
 (node), SVG output.
    cargo build --release --example class_render
    MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/class_bench.py [sizes=20,100,500,2000]
@@ -36,7 +36,7 @@ def med(cmd, reps, cwd=None):
         if rc or ms is None: return None
         ts.append(ms)
     return statistics.median(ts)
-print(f'{"classes":>8}{"bytes":>9}{"diagrid ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
+print(f'{"classes":>8}{"bytes":>9}{"eel ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
 for n in sizes:
     src = f'{tmp}/c{n}.mmd'
     text = subprocess.run([sys.executable, f'{ROOT}/scripts/gen_class.py', str(n)], capture_output=True, text=True).stdout

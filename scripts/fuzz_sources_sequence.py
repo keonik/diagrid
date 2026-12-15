@@ -43,7 +43,7 @@ if kind == 'structure':
         out.append(head + '\n' + '\n'.join(body) + random.choice(['', '\n', '\n\n']))
     json.dump(out, sys.stdout)
     sys.exit(0)
-# Two quirks of Mermaid 13 that diagrid does not copy (see the module docs of `src/sequence/mod.rs`):
+# Two quirks of Mermaid 13 that eel does not copy (see the module docs of `src/sequence/mod.rs`):
 # a `links`/`link`/`properties` line reads its JSON from the source as written, so an inline
 # `%%{...}%%` directive or an HTML attribute quote stays in it; and the `title` rules take a lone CR
 # for a CRLF. Mutants with either are not compared.

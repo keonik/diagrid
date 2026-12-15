@@ -4,7 +4,7 @@
 //! on Mermaid's own test corpus (`tests/conformance_usecase.rs`).
 //!
 //! ```
-//! let doc = diagrid::usecase::parse("usecase-beta\n  actor User\n  User --> Login").unwrap();
+//! let doc = eel::usecase::parse("usecase-beta\n  actor User\n  User --> Login").unwrap();
 //! assert_eq!(doc.actors.len(), 1);
 //! assert_eq!(doc.use_cases[0].id, "Login");
 //! assert_eq!(doc.relationships[0].arrow_type, "point");

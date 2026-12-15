@@ -22,7 +22,7 @@ fn every_accepted_cynefin_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::cynefin::render(src, theme, false) {
+            match eel::cynefin::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -189,7 +189,7 @@ fn absurd_inputs_do_not_panic_and_still_draw() {
         ("unicode", "cynefin-beta\ncomplex\n  \"日本語 \u{1F600}\"\n  \"a\\u0000b\"".into()),
     ];
     for (name, src) in cases {
-        let r = match diagrid::cynefin::render(&src, "default", false) {
+        let r = match eel::cynefin::render(&src, "default", false) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("{name}: {e}");

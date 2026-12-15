@@ -63,8 +63,8 @@ fn every_accepted_gantt_chart_draws_a_valid_svg_in_every_theme() {
         }
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
-        for theme in diagrid::look::PRESETS {
-            match diagrid::gantt::render_at(src, theme, false, NOW) {
+        for theme in eel::look::PRESETS {
+            match eel::gantt::render_at(src, theme, false, NOW) {
                 Err(e) if schedule_error(&e) => failed += 1,
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
@@ -85,7 +85,7 @@ fn every_accepted_gantt_chart_draws_a_valid_svg_in_every_theme() {
 }
 
 fn draw(src: &str) -> Result<String, String> {
-    let r = diagrid::gantt::render_at(src, "default", false, NOW)?;
+    let r = eel::gantt::render_at(src, "default", false, NOW)?;
     assert!(!non_finite(&r.svg), "non-finite number in the SVG of {:.60}", src);
     resvg::usvg::Tree::from_str(&r.svg, &resvg::usvg::Options::default(), &Default::default()).map_err(|e| format!("invalid svg: {e}"))?;
     Ok(r.svg)

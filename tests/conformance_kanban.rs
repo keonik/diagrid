@@ -9,12 +9,12 @@ mod common;
 
 #[test]
 fn matches_mermaid_on_the_whole_corpus() {
-    common::conformance("kanban", |s| diagrid::kanban::parse(s).map(|d| serde_json::to_value(&d).unwrap()));
+    common::conformance("kanban", |s| eel::kanban::parse(s).map(|d| serde_json::to_value(&d).unwrap()));
 }
 
 #[test]
 fn never_panics_on_truncated_text() {
     common::truncations("kanban", |s| {
-        let _ = diagrid::kanban::parse(s);
+        let _ = eel::kanban::parse(s);
     });
 }

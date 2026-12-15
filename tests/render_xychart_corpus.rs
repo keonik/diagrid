@@ -48,7 +48,7 @@ fn every_accepted_xychart_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for (i, theme) in THEMES.iter().enumerate() {
-            match diagrid::xychart::render(src, theme, i % 2 == 1) {
+            match eel::xychart::render(src, theme, i % 2 == 1) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -71,7 +71,7 @@ fn absurd_inputs_do_not_break_the_drawing() {
     let mut drawn = 0;
     for (i, src) in sources.iter().enumerate() {
         for theme in ["default", "midnight"] {
-            if let Ok(r) = diagrid::xychart::render(src, theme, false) {
+            if let Ok(r) = eel::xychart::render(src, theme, false) {
                 drawn += 1;
                 check(&format!("absurd #{i} [{theme}]"), &r.svg, &mut problems);
             }

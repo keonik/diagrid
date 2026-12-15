@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process time to draw generated sankey, packet and block diagrams: diagrid
+"""Cold-process time to draw generated sankey, packet and block diagrams: eel
 (examples/{sankey,packet,block}_render) vs Mermaid 13 (node), SVG output.
    cargo build --release --examples
    MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/flows_bench.py [sankey|packet|block ...]
@@ -72,7 +72,7 @@ sizes = {'sankey': [5, 200, 5000], 'packet': [4, 200, 5000], 'block': [5, 200, 1
 gens = {'sankey': gen_sankey, 'packet': gen_packet, 'block': gen_block}
 for kind in kinds:
     exe = f'{ROOT}/target/release/examples/{kind}_render'
-    print(f'{kind:>8}{"bytes":>9}{"diagrid ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
+    print(f'{kind:>8}{"bytes":>9}{"eel ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
     for n in sizes[kind]:
         text = gens[kind](n)
         src = f'{tmp}/{kind}{n}.mmd'

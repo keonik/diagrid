@@ -1,4 +1,4 @@
-// Compares diagrid's gitGraph geometry with Mermaid 13's, element by element, on every accepted
+// Compares eel's gitGraph geometry with Mermaid 13's, element by element, on every accepted
 // case of tests/corpus/gitgraph.json: the viewBox, every path `d`, circle and rect position, tag
 // polygon and text position. Colours and class names are not compared.
 //   MERMAID_NODE_DIR=<dir with node_modules/mermaid13> [SOURCES_JSON=sources.json] node scripts/gitgraph_geometry_check.mjs [theme=default] [limit]

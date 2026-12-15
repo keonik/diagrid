@@ -9,12 +9,12 @@ mod common;
 
 #[test]
 fn matches_mermaid_on_the_whole_corpus() {
-    common::conformance("journey", |s| diagrid::journey::parse(s).map(|d| serde_json::to_value(&d).unwrap()));
+    common::conformance("journey", |s| eel::journey::parse(s).map(|d| serde_json::to_value(&d).unwrap()));
 }
 
 #[test]
 fn never_panics_on_truncated_text() {
     common::truncations("journey", |s| {
-        let _ = diagrid::journey::parse(s);
+        let _ = eel::journey::parse(s);
     });
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process time to draw generated gantt charts: diagrid (examples/gantt_render) vs Mermaid 13 (node), SVG output.
+"""Cold-process time to draw generated gantt charts: eel (examples/gantt_render) vs Mermaid 13 (node), SVG output.
    cargo build --release --example gantt_render
    TZ=UTC MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/gantt_bench.py [sizes=10,200,2000]
 A fresh process per run, wall clock, median of REPS (5 by default; Mermaid REPS_MERMAID, 3). Mermaid's size limits are lifted."""
@@ -26,7 +26,7 @@ def med(cmd, reps, cwd=None):
         if rc: return None
         ts.append(ms)
     return statistics.median(ts)
-print(f'{"tasks":>7}{"bytes":>9}{"diagrid ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
+print(f'{"tasks":>7}{"bytes":>9}{"eel ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
 for n in sizes:
     src = f'{tmp}/g{n}.mmd'
     text = subprocess.run([sys.executable, f'{ROOT}/scripts/gen_gantt.py', str(n)], capture_output=True, text=True).stdout

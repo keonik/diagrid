@@ -4,7 +4,7 @@
 //! corpus (`tests/conformance_packet.rs`).
 //!
 //! ```
-//! let doc = diagrid::packet::parse("packet-beta\n0-15: \"Source Port\"\n16-31: \"Destination Port\"").unwrap();
+//! let doc = eel::packet::parse("packet-beta\n0-15: \"Source Port\"\n16-31: \"Destination Port\"").unwrap();
 //! assert_eq!(doc.fields.len(), 2);
 //! assert_eq!(doc.rows[0][1].start, 16.0);
 //! ```

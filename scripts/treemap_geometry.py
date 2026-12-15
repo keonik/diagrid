@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares diagrid's treemap drawing with Mermaid 13's on the corpus: the boxes (exactly) and the
+"""Compares eel's treemap drawing with Mermaid 13's on the corpus: the boxes (exactly) and the
 labels and values drawn (text and font size). `scripts/treemap_geometry.mjs` makes the Mermaid side.
    usage: treemap_geometry.py mermaid_geometry.json   (after `cargo build --release --example treemap_render`)"""
 import json, re, subprocess, sys, tempfile, os, html

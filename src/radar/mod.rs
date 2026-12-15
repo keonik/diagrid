@@ -4,7 +4,7 @@
 //! (`tests/conformance_radar.rs`), and a drawing of the chart as SVG.
 //!
 //! ```
-//! let doc = diagrid::radar::parse("radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}").unwrap();
+//! let doc = eel::radar::parse("radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}").unwrap();
 //! assert_eq!(doc.axes.len(), 3);
 //! assert_eq!(doc.curves[0].entries[2].value, 3.0);
 //! ```

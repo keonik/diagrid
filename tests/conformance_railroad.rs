@@ -4,17 +4,17 @@
 //! `tests/corpus/railroad.json` holds every case (Mermaid's conformance corpus with its recovery
 //! set, its e2e fixtures, its dev diagrams and the docs' examples) with what Mermaid 13's parser
 //! makes of it: the model, or the rejection with every error's code and line. This test parses
-//! each case with `diagrid`'s port and compares accept or reject, the model, and, for a
+//! each case with `eel`'s port and compares accept or reject, the model, and, for a
 //! rejection, the codes and lines of the errors and the rules read around them. Regenerate the
 //! file with `scripts/mermaid_oracle_railroad.mjs` (see `tests/corpus/NOTICE.md`).
 
 use serde_json::Value;
 
-use diagrid::railroad;
+use eel::railroad;
 
 fn load() -> Vec<Value> {
-    // DIAGRID_CORPUS points the same comparison at another oracle dump (differential fuzzing)
-    let path = std::env::var("DIAGRID_CORPUS").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/railroad.json").to_string());
+    // EEL_CORPUS points the same comparison at another oracle dump (differential fuzzing)
+    let path = std::env::var("EEL_CORPUS").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/railroad.json").to_string());
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     serde_json::from_str(&text).expect("corpus parses")
 }
@@ -88,7 +88,7 @@ fn matches_mermaid_on_the_whole_corpus() {
     }
     eprintln!("checked {checked} cases ({accepted} accepted, {rejected} rejected by Mermaid, {diagnosed} with their errors compared), {} diverge on purpose, {} fail", known.len(), failures.len());
     if !failures.is_empty() {
-        let shown: Vec<_> = failures.iter().take(std::env::var("DIAGRID_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(40)).cloned().collect();
+        let shown: Vec<_> = failures.iter().take(std::env::var("EEL_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(40)).cloned().collect();
         panic!("{} of {checked} cases differ from Mermaid:\n{}", failures.len(), shown.join("\n"));
     }
 }

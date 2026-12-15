@@ -19,7 +19,7 @@ fn every_accepted_c4beta_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for (k, theme) in THEMES.iter().enumerate() {
-            match diagrid::c4beta::render(src, theme, k % 2 == 1) {
+            match eel::c4beta::render(src, theme, k % 2 == 1) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -78,7 +78,7 @@ fn outside(svg: &str) -> Option<String> {
 fn drawn(src: &str) {
     for fast in [false, true] {
         for theme in ["default", "midnight"] {
-            let r = diagrid::c4beta::render(src, theme, fast).unwrap();
+            let r = eel::c4beta::render(src, theme, fast).unwrap();
             assert!(!non_finite(&r.svg));
             assert!(outside(&r.svg).is_none(), "{:?}", outside(&r.svg));
         }

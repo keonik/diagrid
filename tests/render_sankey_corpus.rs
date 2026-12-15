@@ -21,7 +21,7 @@ fn every_accepted_sankey_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for (k, theme) in THEMES.iter().enumerate() {
-            match diagrid::sankey::render(src, theme, k % 2 == 1) {
+            match eel::sankey::render(src, theme, k % 2 == 1) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -57,7 +57,7 @@ fn absurd_inputs_do_not_panic() {
     srcs.push(std::iter::once("sankey".to_string()).chain((0..60).flat_map(|i| (0..60).map(move |j| format!("a{i},b{j},{}", (i * j) % 5 + 1)))).collect::<Vec<_>>().join("\n"));
     for (k, src) in srcs.iter().enumerate() {
         for theme in THEMES {
-            let r = diagrid::sankey::render(src, theme, false).unwrap_or_else(|e| panic!("case {k}: {e}"));
+            let r = eel::sankey::render(src, theme, false).unwrap_or_else(|e| panic!("case {k}: {e}"));
             let p = flows_common::problems(&r.svg, &opt, 1.0);
             assert!(p.is_empty(), "case {k} [{theme}]: {p:?}");
         }
@@ -67,6 +67,6 @@ fn absurd_inputs_do_not_panic() {
 #[test]
 fn empty_and_broken_input_is_an_error_not_a_panic() {
     for src in ["", "sankey", "sankey\n", "x", "sankey\na,b", "sankey\na,b,1\nb,a,1"] {
-        assert!(diagrid::sankey::render(src, "default", false).is_err(), "{src:?}");
+        assert!(eel::sankey::render(src, "default", false).is_err(), "{src:?}");
     }
 }

@@ -5,7 +5,7 @@
 mod common;
 
 fn draw(src: &str, theme: &str) -> Result<String, String> {
-    diagrid::kanban::render(src, theme, false).map(|r| r.svg)
+    eel::kanban::render(src, theme, false).map(|r| r.svg)
 }
 
 #[test]
@@ -21,7 +21,7 @@ fn absurd_inputs_do_not_panic() {
     for i in 0..400 {
         s.push_str(&format!("{}c{i}\n", " ".repeat(4 + i)));
     }
-    let svg = diagrid::kanban::render(&s, "default", false).unwrap().svg;
+    let svg = eel::kanban::render(&s, "default", false).unwrap().svg;
     let mut problems = vec![];
     common::check_svg("deep", &svg, &mut problems);
     assert!(problems.is_empty(), "{problems:?}");

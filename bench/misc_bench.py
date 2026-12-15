@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process time to draw info, json and zenuml diagrams: diagrid (examples/*_render) vs Mermaid 13
+"""Cold-process time to draw info, json and zenuml diagrams: eel (examples/*_render) vs Mermaid 13
 (node), SVG output. MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/misc_bench.py"""
 import os, statistics, subprocess, sys, tempfile, time, json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,7 +27,7 @@ def gen_zen(n):
     ps = max(3, n // 10)
     return 'zenuml\n' + '\n'.join(f'P{i % ps}.m{i}(x) {{ P{(i + 1) % ps}.n{i}() }}' for i in range(n))
 cases = [('info', 'info', 1), ('json', gen_json(3), 3), ('json', gen_json(40), 40), ('json', gen_json(400), 400), ('zenuml', gen_zen(5), 5), ('zenuml', gen_zen(50), 50), ('zenuml', gen_zen(400), 400)]
-print(f'{"type":>8}{"size":>6}{"diagrid ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
+print(f'{"type":>8}{"size":>6}{"eel ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
 for kind, src, n in cases:
     if kind == 'info': src = 'info showInfo'
     f = f'{tmp}/in.mmd'; open(f, 'w').write(src)

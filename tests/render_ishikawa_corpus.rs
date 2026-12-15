@@ -22,7 +22,7 @@ fn every_accepted_ishikawa_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::ishikawa::render(src, theme, false) {
+            match eel::ishikawa::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -154,7 +154,7 @@ fn absurd_inputs_do_not_panic_and_still_draw() {
         ("unicode", "ishikawa-beta\n  日本語 😀\n    é\n      \u{2028}x".into()),
     ];
     for (name, src) in cases {
-        let r = match diagrid::ishikawa::render(&src, "default", false) {
+        let r = match eel::ishikawa::render(&src, "default", false) {
             Ok(r) => r,
             Err(e) => {
                 // a limit or a parse error is an answer, not a crash

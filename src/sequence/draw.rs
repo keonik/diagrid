@@ -284,7 +284,7 @@ fn is_classic(name: &str) -> bool {
     matches!(name, "base" | "forest" | "neutral" | "classic" | "classic-dark")
 }
 
-/// the preset a Mermaid theme name that diagrid has no preset for draws with
+/// the preset a Mermaid theme name that eel has no preset for draws with
 fn preset_for(name: &str) -> &str {
     match name {
         "classic" | "redux" | "redux-color" => "default",
@@ -1014,7 +1014,7 @@ fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look, src: &str) ->
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
     let name = theme_name(theme, src);
-    // a theme named in the text that is not one of diagrid's presets draws with its nearest one
+    // a theme named in the text that is not one of eel's presets draws with its nearest one
     let look = if crate::look::PRESETS.contains(&name.as_str()) || name == theme { Look::resolve(Some(theme), Some(src), "paper")? } else { Look::resolve(Some(preset_for(&name)), Some(src), "paper").or_else(|_| Look::resolve(Some(theme), Some(src), "paper"))? };
     // Mermaid's nesting limit stays: layout recurses through blocks
     let doc = parse_with(src, &Limits { max_depth: Limits::MERMAID.max_depth, ..Limits::NONE })?;

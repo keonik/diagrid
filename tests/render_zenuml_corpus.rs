@@ -19,7 +19,7 @@ fn every_accepted_zenuml_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::zenuml::render(src, theme, false) {
+            match eel::zenuml::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} ({theme}): {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -43,7 +43,7 @@ fn absurd_inputs_do_not_panic() {
     let comments = format!("zenuml\n// {}\nA.m()", "c ".repeat(3000));
     for src in ["", "zenuml", "zenuml\nA", "zenuml\nA.m()", "zenuml\n@Starter(A)\nA.m()", "zenuml\nA->B: x\n== d ==\nref(A,B) r", "zenuml\nA.m() { return x }", "zenuml\nx = new A()", "zenuml\n@Database D\n@Actor E\n@Boundary F\n@Control G\n@Entity H\n@Queue Q\n@Collections C\n@Cloud K\nD->E: a", "zenuml\nA 5000", &many, &deep, &frag, &long, &comments] {
         for theme in ["default", "dark"] {
-            if let Ok(r) = diagrid::zenuml::render(src, theme, false) {
+            if let Ok(r) = eel::zenuml::render(src, theme, false) {
                 if let Some(p) = misc_common::check_svg(&r.svg) {
                     panic!("{p}");
                 }

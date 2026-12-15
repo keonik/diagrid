@@ -1,27 +1,27 @@
-# diagrid
+# eel
 
 A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram types: entity-relationship, flowchart, class, state, sequence, gantt, git graph, charts, mind maps and more (every type in Mermaid 13, listed [below](#every-diagram-type)). No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, paper theme](docs/images/shop-paper.png)
 
 ```sh
-diagrid schema.mmd -o ERD.svg          # also .png, .excalidraw, .drawio and .tldr
+eel schema.mmd -o ERD.svg          # also .png, .excalidraw, .drawio and .tldr
 ```
 
 It exists because the usual path to a rendered Mermaid diagram is a headless browser: about 450 MB of packages plus about 600 MB of Chromium, 0.7 to 2.3 s per diagram and 650 MB to 1 GB of memory. This does the same job in 4 to 135 ms and 3 to 5 MB for SVG.
 
 ## Install
 
-Prebuilt binaries for Linux, macOS and Windows are attached to each [release](https://github.com/keonik/diagrid/releases). Or build from source:
+Prebuilt binaries for Linux, macOS and Windows are attached to each [release](https://github.com/keonik/eel/releases). Or build from source:
 
 ```sh
-cargo install --git https://github.com/keonik/diagrid
+cargo install --git https://github.com/keonik/eel
 ```
 
 ## Use
 
 ```sh
-diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio | out.tldr> [options]
+eel <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio | out.tldr> [options]
 ```
 
 | option | |
@@ -35,11 +35,11 @@ diagrid <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.draw
 
 ### As a Prisma generator
 
-`diagrid` with no arguments speaks the Prisma generator protocol, so it reads your datamodel directly with no `.mmd` step:
+`eel` with no arguments speaks the Prisma generator protocol, so it reads your datamodel directly with no `.mmd` step:
 
 ```prisma
-generator diagrid {
-  provider = "/path/to/diagrid"
+generator eel {
+  provider = "/path/to/eel"
   output   = "../docs/ERD.svg"   // .svg, .png, .excalidraw, .drawio or .tldr
   theme    = "dark"
 }
@@ -65,13 +65,13 @@ The `.drawio` output was checked by rendering it with draw.io's own viewer, and 
 
 ### Not just tables
 
-`diagrid graph.json -o graph.svg` draws any boxes-and-arrows graph. See [docs/NOTES.md](docs/NOTES.md#generic-box-and-edge-input) for the format.
+`eel graph.json -o graph.svg` draws any boxes-and-arrows graph. See [docs/NOTES.md](docs/NOTES.md#generic-box-and-edge-input) for the format.
 
 ## How it compares
 
 Cold process, one run per invocation, macOS arm64 (16 cores), SVG, median. Schemas are real open-source Prisma schemas; peak memory in brackets.
 
-| schema | entities | mmdc (Chromium) | Mermaid 13 + resvg (Node) | diagrid |
+| schema | entities | mmdc (Chromium) | Mermaid 13 + resvg (Node) | eel |
 |---|---|---|---|---|
 | hoppscotch | 27 | 684 ms (657 MB) | 93 ms (81 MB) | 8 ms (3 MB) |
 | rallly | 62 | 987 ms | 99 ms | 16 ms |
@@ -85,26 +85,26 @@ The layout is usually less tangled as well. On 8 real schemas it has fewer edge 
 ## Flowcharts
 
 ```sh
-diagrid flow.mmd -o flow.svg          # `flowchart` / `graph`; also .png, .excalidraw, .drawio, .tldr
+eel flow.mmd -o flow.svg          # `flowchart` / `graph`; also .png, .excalidraw, .drawio, .tldr
 ```
 
 The type is read from the header, so the same command draws `erDiagram` and `flowchart`/`graph` text. Flowcharts use a layered (Sugiyama-style) layout written for speed: ranking, crossing minimisation, Brandes–Köpf coordinates, and subgraphs as contiguous blocks, in `LR`, `RL`, `TB` and `BT`. The parser is a port of Mermaid's own flowchart grammar and builds the same model as Mermaid 13 on all 1,209 cases of its test corpus (`tests/conformance_flowchart.rs`). Drawn: every classic shape and most of the `@{ shape: ... }` names, solid, thick, dotted and invisible links, arrow, circle and cross heads at either end, link labels, subgraphs (nested, with titles, and links to them), and `style`, `classDef`, `class`, `:::` and `linkStyle` for fill, stroke, stroke-width, color and dash. Not yet drawn: icons, images and click handlers, shapes with no drawing here (they fall back to a rectangle), `direction` inside a subgraph, and `config` in front matter. Excalidraw, draw.io and tldraw files hold the flowchart as the tool's own shapes with arrows bound to them; they are export only, with no `--layout` round trip.
 
 Cold process, SVG, one run per invocation (`python3 bench/flow_bench.py`, macOS arm64, 16 cores), against Mermaid 13 in Node:
 
-| nodes | diagrid | Mermaid 13 |
+| nodes | eel | Mermaid 13 |
 |---|---|---|
 | 50 | 2 ms | 85 ms |
 | 200 | 3 ms | 95 ms |
 | 1,000 | 8 to 12 ms | 139 to 175 ms |
 
-Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where diagrid's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes diagrid takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
+Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where eel's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes eel takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
 
 ## Class and state diagrams
 
 ```sh
-diagrid classes.mmd -o classes.svg    # classDiagram; also .png, .excalidraw, .drawio and .tldr
-diagrid states.mmd -o states.svg      # stateDiagram / stateDiagram-v2; also .png, .excalidraw, .drawio and .tldr
+eel classes.mmd -o classes.svg    # classDiagram; also .png, .excalidraw, .drawio and .tldr
+eel states.mmd -o states.svg      # stateDiagram / stateDiagram-v2; also .png, .excalidraw, .drawio and .tldr
 ```
 
 Both parsers are ports of Mermaid 13's own and build the same model on every case of its corpus (830 class, 445 state; `tests/conformance_class.rs`, `tests/conformance_state.rs`), with differential fuzzing against Mermaid finding no differences. Both use the layered layout.
@@ -115,14 +115,14 @@ Both parsers are ports of Mermaid 13's own and build the same model on every cas
 
 Cold process, SVG, generated diagrams, against Mermaid 13 in Node (`bench/class_bench.py`, `bench/state_bench.py`):
 
-| size | class: diagrid / Mermaid | state: diagrid / Mermaid |
+| size | class: eel / Mermaid | state: eel / Mermaid |
 |---|---|---|
 | 20 | 3 / 91 ms | 2 / 79 ms |
 | 100 | 4 / 121 ms | 3 / 84 ms |
 | 500 | 17 / 202 ms | 6 / 119 ms |
 | 2,000 | 53 / 384 ms | 19 / 180 ms |
 
-The 2,000 rows were measured after a layout speed-up, the smaller rows before it. In process and warm, Mermaid 13 takes about 32 ms for the 2,000-state machine; diagrid takes about 19 ms including process start.
+The 2,000 rows were measured after a layout speed-up, the smaller rows before it. In process and warm, Mermaid 13 takes about 32 ms for the 2,000-state machine; eel takes about 19 ms including process start.
 
 ## Themes
 
@@ -144,7 +144,7 @@ A theme file is a Mermaid config: `theme` plus `themeVariables`, under the names
 - `tokens`: CSS files (`--brand-600: #…`) or design-token JSON (W3C / Style Dictionary, `{"color": {"brand": {"$value": "#…"}}}`) to read. Any variable can then be `var(--brand-600)`, `var(--x, #fallback)` or `{color.brand}`, so diagrams follow the design system instead of copying hex codes out of it.
 - `accents`: a list of colours dealt out to ER tables and class boxes in diagram order (`"none"` for one colour throughout).
 
-[`examples/themes/brand/`](examples/themes/brand) is a full example for a fictional company, Halyard: its `tokens.css` is the stylesheet the web app would import, and `diagrid-theme.json` maps it onto diagrams:
+[`examples/themes/brand/`](examples/themes/brand) is a full example for a fictional company, Halyard: its `tokens.css` is the stylesheet the web app would import, and `eel-theme.json` maps it onto diagrams:
 
 ```json
 {
@@ -164,7 +164,7 @@ A theme file is a Mermaid config: `theme` plus `themeVariables`, under the names
 ```
 
 ```sh
-diagrid flow.mmd -o flow.svg --theme examples/themes/brand/diagrid-theme.json
+eel flow.mmd -o flow.svg --theme examples/themes/brand/eel-theme.json
 ```
 
 ![Halyard flowchart](docs/images/themes/halyard-flow.png)

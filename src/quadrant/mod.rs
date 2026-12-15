@@ -5,7 +5,7 @@
 //! and a drawing of the chart as SVG.
 //!
 //! ```
-//! let doc = diagrid::quadrant::parse("quadrantChart\n  title Reach\n  x-axis Low --> High\n  A: [0.3, 0.6]").unwrap();
+//! let doc = eel::quadrant::parse("quadrantChart\n  title Reach\n  x-axis Low --> High\n  A: [0.3, 0.6]").unwrap();
 //! assert_eq!(doc.title.as_deref(), Some("Reach"));
 //! assert_eq!(doc.points[0].x, "0.3");
 //! ```

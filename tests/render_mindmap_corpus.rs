@@ -48,7 +48,7 @@ fn every_accepted_mindmap_draws_a_valid_svg() {
         // the texts at Mermaid's size limit are drawn in two themes only: they take long to rasterise
         let themes = if src.len() > 10_000 { &THEMES[..2] } else { &THEMES[..] };
         for theme in themes {
-            match diagrid::mindmap::render(src, theme, false) {
+            match eel::mindmap::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -84,7 +84,7 @@ fn absurd_inputs_draw() {
     let mut problems = vec![];
     for (id, src) in &cases {
         for theme in THEMES {
-            match diagrid::mindmap::render(src, theme, false) {
+            match eel::mindmap::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     if !id.starts_with("flat") && !id.starts_with("deep") && !id.starts_with("long") {

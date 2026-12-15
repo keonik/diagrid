@@ -1,6 +1,6 @@
 // Side-by-side check of a class diagram against Mermaid 13: renders `in.mmd` with Mermaid (via
-// the flattened SVG the other comparison scripts use) and with diagrid's class renderer, and
-// writes <out>.mermaid.png, <out>.diagrid.png and <out>.diagrid.svg.
+// the flattened SVG the other comparison scripts use) and with eel's class renderer, and
+// writes <out>.mermaid.png, <out>.eel.png and <out>.eel.svg.
 //   MERMAID_NODE_DIR=<dir with node_modules/mermaid13 and flatten.mjs> \
 //     node scripts/class_cmp.mjs in.mmd out-base [theme=default]
 // Needs `cargo build --release --example class_render`.
@@ -27,5 +27,5 @@ try {
   fs.writeFileSync(outBase + '.mermaid.svg', flat.svg ?? flat);
   fs.writeFileSync(outBase + '.mermaid.png', new Resvg(flat.svg ?? flat, { fitTo: { mode: 'zoom', value: 1.3 }, font }).render().asPng());
 } catch (e) { console.error('mermaid failed:', String(e.message).split('\n')[0]); }
-execFileSync(path.join(root, 'target/release/examples/class_render'), [src, outBase + '.diagrid.svg', '--theme', theme], { stdio: 'inherit' });
-fs.writeFileSync(outBase + '.diagrid.png', new Resvg(fs.readFileSync(outBase + '.diagrid.svg', 'utf8'), { fitTo: { mode: 'zoom', value: 1.3 }, font }).render().asPng());
+execFileSync(path.join(root, 'target/release/examples/class_render'), [src, outBase + '.eel.svg', '--theme', theme], { stdio: 'inherit' });
+fs.writeFileSync(outBase + '.eel.png', new Resvg(fs.readFileSync(outBase + '.eel.svg', 'utf8'), { fitTo: { mode: 'zoom', value: 1.3 }, font }).render().asPng());

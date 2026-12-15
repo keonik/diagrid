@@ -6,7 +6,7 @@
 //! is a frame around its members at any depth) and drawn with legacy C4's shapes.
 //!
 //! ```
-//! let doc = diagrid::c4beta::parse("c4-beta container\n  person a \"A\"\n  container b \"B\"\n  a --> b : \"uses\"").unwrap();
+//! let doc = eel::c4beta::parse("c4-beta container\n  person a \"A\"\n  container b \"B\"\n  a --> b : \"uses\"").unwrap();
 //! assert_eq!(doc.elements.len(), 2);
 //! assert_eq!(doc.relations[0].description, "uses");
 //! ```

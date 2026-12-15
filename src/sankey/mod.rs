@@ -3,7 +3,7 @@
 //! tested against Mermaid's parser on Mermaid's own test corpus (`tests/conformance_sankey.rs`).
 //!
 //! ```
-//! let doc = diagrid::sankey::parse("sankey-beta\nCoal,Electricity,12.5\nElectricity,Homes,10").unwrap();
+//! let doc = eel::sankey::parse("sankey-beta\nCoal,Electricity,12.5\nElectricity,Homes,10").unwrap();
 //! assert_eq!(doc.nodes.len(), 3);
 //! assert_eq!(doc.links[0].value, 12.5);
 //! ```

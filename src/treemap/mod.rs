@@ -27,7 +27,7 @@
 //!   appearance, tinted for sections and leaves, so every theme reads.
 //!
 //! ```
-//! let doc = diagrid::treemap::parse("treemap-beta\n\"A\"\n  \"B\": 10\n  \"C\": 20").unwrap();
+//! let doc = eel::treemap::parse("treemap-beta\n\"A\"\n  \"B\": 10\n  \"C\": 20").unwrap();
 //! assert_eq!(doc.roots[0].children.len(), 2);
 //! assert_eq!(doc.roots[0].children[1].value, Some(20.0));
 //! ```

@@ -22,7 +22,7 @@ fn every_accepted_railroad_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::railroad::render(src, theme, false) {
+            match eel::railroad::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -71,7 +71,7 @@ fn non_finite(svg: &str) -> bool {
 
 fn draws(src: &str) {
     let opt = resvg::usvg::Options::default();
-    match diagrid::railroad::render(src, "default", false) {
+    match eel::railroad::render(src, "default", false) {
         Ok(r) => {
             assert!(!non_finite(&r.svg));
             assert_eq!(outside(&r.svg, &opt), None);

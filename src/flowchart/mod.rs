@@ -4,7 +4,7 @@
 //! own test corpus (`tests/conformance_flowchart.rs`).
 //!
 //! ```
-//! let doc = diagrid::flowchart::parse("flowchart LR\n  A[Start] -->|go| B{Ok?}\n  B --> C((Done))").unwrap();
+//! let doc = eel::flowchart::parse("flowchart LR\n  A[Start] -->|go| B{Ok?}\n  B --> C((Done))").unwrap();
 //! assert_eq!(doc.direction, "LR");
 //! assert_eq!(doc.vertices.len(), 3);
 //! assert_eq!(doc.edges[0].text, "go");

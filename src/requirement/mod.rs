@@ -5,7 +5,7 @@
 //! (`tests/conformance_requirement.rs`).
 //!
 //! ```
-//! let doc = diagrid::requirement::parse("requirementDiagram\n  requirement r {\n    id: 1\n    text: hi\n    risk: high\n    verifymethod: test\n  }\n  element e {\n    type: sim\n  }\n  e - satisfies -> r\n").unwrap();
+//! let doc = eel::requirement::parse("requirementDiagram\n  requirement r {\n    id: 1\n    text: hi\n    risk: high\n    verifymethod: test\n  }\n  element e {\n    type: sim\n  }\n  e - satisfies -> r\n").unwrap();
 //! assert_eq!(doc.requirements[0].risk, "High");
 //! assert_eq!(doc.relations[0].kind, "satisfies");
 //! ```

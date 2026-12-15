@@ -46,7 +46,7 @@ fn every_accepted_treemap_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::treemap::render(src, theme, false) {
+            match eel::treemap::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -83,7 +83,7 @@ fn absurd_inputs_draw_or_fail_cleanly() {
     srcs.push(("many sections".into(), format!("treemap-beta\n{}", (0..500).map(|i| format!("\"s{i}\"\n  \"a\": {}\n  \"b\": 2", i + 1)).collect::<Vec<_>>().join("\n"))));
     for (id, src) in &srcs {
         let mut problems = vec![];
-        let r = diagrid::treemap::render(src, "default", true).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let r = eel::treemap::render(src, "default", true).unwrap_or_else(|e| panic!("{id}: {e}"));
         check_svg(id, &r.svg, &opt, &mut problems);
         assert!(problems.is_empty(), "{problems:?}");
     }

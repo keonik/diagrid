@@ -22,7 +22,7 @@ fn main() {
         eprintln!("{input}: {e}");
         std::process::exit(1);
     });
-    match diagrid::c4::render(&src, &theme, fast) {
+    match eel::c4::render(&src, &theme, fast) {
         Ok(r) => {
             if output.ends_with(".png") {
                 let mut opt = resvg::usvg::Options::default();

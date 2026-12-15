@@ -1,5 +1,5 @@
 /* Halyard design system: colour tokens (a fictional company, for the example).
-   This is the same file the web app imports; diagrid reads the custom properties. */
+   This is the same file the web app imports; eel reads the custom properties. */
 :root {
   --halyard-navy-900: #0b1b2e;
   --halyard-navy-700: #163a5f;

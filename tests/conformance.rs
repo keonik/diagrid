@@ -2,16 +2,16 @@
 //!
 //! `tests/corpus/er.json` holds every case (Mermaid's conformance corpus and its e2e
 //! fixtures) with what Mermaid 13's parser makes of it: rejected, or the model. This test
-//! parses each case with `diagrid`'s port of the grammar and compares. Regenerate the file
+//! parses each case with `eel`'s port of the grammar and compares. Regenerate the file
 //! with `scripts/mermaid_oracle.mjs` (see `tests/corpus/NOTICE.md`).
 
 use serde_json::Value;
 
-use diagrid::er;
+use eel::er;
 
 fn load() -> Vec<Value> {
-    // DIAGRID_CORPUS points the same comparison at another oracle dump (differential fuzzing)
-    let path = std::env::var("DIAGRID_CORPUS").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/er.json").to_string());
+    // EEL_CORPUS points the same comparison at another oracle dump (differential fuzzing)
+    let path = std::env::var("EEL_CORPUS").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/er.json").to_string());
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     serde_json::from_str(&text).expect("corpus parses")
 }
@@ -53,7 +53,7 @@ fn matches_mermaid_on_the_whole_corpus() {
     }
     eprintln!("checked {checked} cases, {} diverge on purpose, {} fail", known.len(), failures.len());
     if !failures.is_empty() {
-        let shown: Vec<_> = failures.iter().take(std::env::var("DIAGRID_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(40)).cloned().collect();
+        let shown: Vec<_> = failures.iter().take(std::env::var("EEL_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(40)).cloned().collect();
         panic!("{} of {checked} cases differ from Mermaid:\n{}", failures.len(), shown.join("\n"));
     }
 }

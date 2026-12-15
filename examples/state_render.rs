@@ -30,7 +30,7 @@ fn main() {
         std::process::exit(1)
     });
     let t = std::time::Instant::now();
-    let r = match diagrid::state::render(&src, &theme, fast) {
+    let r = match eel::state::render(&src, &theme, fast) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");

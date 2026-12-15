@@ -89,7 +89,7 @@ fn paint(fill: &Option<String>, stroke: &Option<String>, sw: f32) -> String {
 
 pub fn drawio(s: &Scene) -> String {
     let mut o = String::with_capacity(1024 + s.items.len() * 360);
-    let _ = write!(o, "<mxfile host=\"diagrid\" version=\"1\" type=\"device\"><diagram id=\"d\" name=\"{}\"><mxGraphModel dx=\"{}\" dy=\"{}\" grid=\"0\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"{}\" pageHeight=\"{}\" background=\"{}\" math=\"0\" shadow=\"0\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>", s.title, n1(s.w + 40.0), n1(s.h + 40.0), n1(s.w + 40.0), n1(s.h + 40.0), xml(&s.bg));
+    let _ = write!(o, "<mxfile host=\"eel\" version=\"1\" type=\"device\"><diagram id=\"d\" name=\"{}\"><mxGraphModel dx=\"{}\" dy=\"{}\" grid=\"0\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"{}\" pageHeight=\"{}\" background=\"{}\" math=\"0\" shadow=\"0\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>", s.title, n1(s.w + 40.0), n1(s.h + 40.0), n1(s.w + 40.0), n1(s.h + 40.0), xml(&s.bg));
     // a group cell per group, then the shapes in it at positions relative to it
     let mut origin = vec![(0.0f32, 0.0f32); s.groups];
     for g in 0..s.groups {
@@ -251,7 +251,7 @@ pub fn excalidraw(s: &Scene) -> String {
     }
     for (i, it) in s.items.iter().enumerate() {
         let id = format!("i{i}");
-        let meta = json!({"diagrid": {"role": it.role, "name": it.name}});
+        let meta = json!({"eel": {"role": it.role, "name": it.name}});
         let mut m = match &it.kind {
             Kind::Rect { x, y, w, h, radius, fill, stroke, sw, dash } => {
                 let mut m = ex_base(&id, "rectangle", *x, *y, *w, *h, stroke.as_deref().unwrap_or("transparent"), fill.as_deref().unwrap_or("transparent"), *sw, *dash, it.group);
@@ -323,7 +323,7 @@ pub fn excalidraw(s: &Scene) -> String {
         m.insert("customData".into(), meta);
         els.push(m);
     }
-    serde_json::to_string(&json!({"type": "excalidraw", "version": 2, "source": "diagrid", "elements": els, "appState": {"viewBackgroundColor": s.bg, "gridSize": null}, "files": {}})).expect("excalidraw json")
+    serde_json::to_string(&json!({"type": "excalidraw", "version": 2, "source": "eel", "elements": els, "appState": {"viewBackgroundColor": s.bg, "gridSize": null}, "files": {}})).expect("excalidraw json")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -404,10 +404,10 @@ pub fn tldraw(s: &Scene) -> String {
         // a group takes its place in the paint order when its first shape does
         if let Some(g) = it.group.filter(|&g| !emitted[g]) {
             emitted[g] = true;
-            records.push(tl_shape(&format!("shape:g{g}"), "group", tl::PAGE, ids.next(), origin[g].0, origin[g].1, json!({}), json!({"diagrid": {"role": "group"}})));
+            records.push(tl_shape(&format!("shape:g{g}"), "group", tl::PAGE, ids.next(), origin[g].0, origin[g].1, json!({}), json!({"eel": {"role": "group"}})));
         }
         let id = format!("shape:i{i}");
-        let meta = |extra: Value| json!({"diagrid": {"role": it.role, "name": it.name, "detail": extra}});
+        let meta = |extra: Value| json!({"eel": {"role": it.role, "name": it.name, "detail": extra}});
         let geo = |idx: String, kind: &str, x: f32, y: f32, w: f32, h: f32, fill: &Option<String>, stroke: &Option<String>, dash: Dash, sw: f32| {
             let base = stroke.as_deref().or(fill.as_deref()).unwrap_or("#000000");
             let solid = stroke.is_none() || fill.as_deref() == stroke.as_deref();

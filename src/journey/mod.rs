@@ -4,7 +4,7 @@
 //! (`tests/conformance_journey.rs`).
 //!
 //! ```
-//! let doc = diagrid::journey::parse("journey\n  title My day\n  section Work\n    Make tea: 5: Me, Cat\n").unwrap();
+//! let doc = eel::journey::parse("journey\n  title My day\n  section Work\n    Make tea: 5: Me, Cat\n").unwrap();
 //! assert_eq!(doc.tasks[0].people, ["Me", "Cat"]);
 //! assert_eq!(doc.actors, ["Cat", "Me"]);
 //! ```

@@ -4,7 +4,7 @@
 //! are kept, because a date is accepted only when formatting the parsed result gives back the
 //! input.
 //!
-//! Times are milliseconds since the epoch, in UTC: diagrid has no time zone database, so the
+//! Times are milliseconds since the epoch, in UTC: eel has no time zone database, so the
 //! "local time" Mermaid uses is UTC here (a browser in another zone draws the same chart, the
 //! tick labels of a chart with times shifted by its offset).
 //!

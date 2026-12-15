@@ -5,7 +5,7 @@
 //! Mermaid's parser on Mermaid's own test corpus (`tests/conformance_c4.rs`).
 //!
 //! ```
-//! let doc = diagrid::c4::parse("C4Context\n  Person(a, \"A\")\n  System(b, \"B\")\n  Rel(a, b, \"uses\")").unwrap();
+//! let doc = eel::c4::parse("C4Context\n  Person(a, \"A\")\n  System(b, \"B\")\n  Rel(a, b, \"uses\")").unwrap();
 //! assert_eq!(doc.elements.len(), 2);
 //! assert_eq!(doc.relations[0].f.label, "uses");
 //! ```

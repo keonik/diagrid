@@ -6,7 +6,7 @@
 //! Mermaid's own test corpus (`tests/conformance_railroad.rs`).
 //!
 //! ```
-//! let doc = diagrid::railroad::parse("railroad-beta\nexpr = sequence(nonterminal(\"term\"), zeroOrMore(terminal(\"+\"))) ;").unwrap();
+//! let doc = eel::railroad::parse("railroad-beta\nexpr = sequence(nonterminal(\"term\"), zeroOrMore(terminal(\"+\"))) ;").unwrap();
 //! assert_eq!(doc.rules[0].name, "expr");
 //! assert_eq!(doc.notation, "railroad");
 //! ```

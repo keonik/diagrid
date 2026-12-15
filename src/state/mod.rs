@@ -11,7 +11,7 @@
 //! drawing in Mermaid 13) as SVG on the layered layout engine, and lists what it leaves out.
 //!
 //! ```
-//! let r = diagrid::state::render("stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n  Busy --> [*]", "default", false).unwrap();
+//! let r = eel::state::render("stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n  Busy --> [*]", "default", false).unwrap();
 //! assert!(r.svg.starts_with("<svg"));
 //! ```
 //!

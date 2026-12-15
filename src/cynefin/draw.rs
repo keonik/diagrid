@@ -899,7 +899,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let t1 = std::time::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let fonts = Fonts::new(&metrics);
-    let lay = layout(&doc, opts, &fonts, "diagrid-cynefin");
+    let lay = layout(&doc, opts, &fonts, "eel-cynefin");
     let t2 = std::time::Instant::now();
     let _ = DOMAIN_NAMES;
     let svg = write_svg(&lay, &look, &doc.acc_title, &doc.acc_descr);

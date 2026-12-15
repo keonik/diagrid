@@ -1460,7 +1460,7 @@ fn today_style(marker: &str, notes: &mut Vec<String>) -> String {
         if ok_prop && ok_value {
             let _ = write!(out, " {k}=\"{v}\"");
         } else {
-            notes.push(format!("todayMarker `{}` is not a style diagrid draws, so it is ignored", pair.trim()));
+            notes.push(format!("todayMarker `{}` is not a style eel draws, so it is ignored", pair.trim()));
         }
     }
     out
@@ -1753,7 +1753,7 @@ pub fn render_at(src: &str, theme: &str, _fast: bool, now: Ms) -> Result<Rendere
     warnings(&doc, &plan, &mut notes);
     for c in &doc.clicks {
         if c.call.is_some() {
-            notes.push("`click … call` is ignored: diagrid draws a static chart.".into());
+            notes.push("`click … call` is ignored: eel draws a static chart.".into());
             break;
         }
     }

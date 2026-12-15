@@ -1,8 +1,8 @@
 //! The gantt chart's geometry against Mermaid 13's own SVG, on the corpus: the same bars, labels,
 //! ticks, excluded runs, section titles, today line and viewBox, at the same instant (2024-06-15
-//! 12:00 UTC) and in UTC. Colours are not compared (diagrid draws every colour from its theme).
+//! 12:00 UTC) and in UTC. Colours are not compared (eel draws every colour from its theme).
 //! `tests/corpus/gantt-render.json` is made by `scripts/mermaid_render_gantt.mjs`;
-//! `DIAGRID_RENDER` points the same comparison at another dump.
+//! `EEL_RENDER` points the same comparison at another dump.
 
 use serde_json::Value;
 
@@ -148,7 +148,7 @@ fn features(svg: &str) -> Vec<String> {
 }
 
 fn load() -> Vec<Value> {
-    let path = std::env::var("DIAGRID_RENDER").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/gantt-render.json").to_string());
+    let path = std::env::var("EEL_RENDER").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/gantt-render.json").to_string());
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).expect("corpus parses")
 }
 
@@ -168,7 +168,7 @@ fn draws_what_mermaid_draws() {
             continue;
         }
         let source = case["source"].as_str().unwrap();
-        let ours = diagrid::gantt::render_at(source, "default", false, NOW);
+        let ours = eel::gantt::render_at(source, "default", false, NOW);
         match (case["svg"].as_str(), &ours) {
             (Some(_), Err(e)) => failures.push(format!("{id}: Mermaid draws it, we fail ({e})")),
             (None, Ok(_)) => failures.push(format!("{id}: Mermaid fails ({}), we draw it", case["error"].as_str().unwrap_or(""))),
@@ -185,7 +185,7 @@ fn draws_what_mermaid_draws() {
     }
     eprintln!("{drawn} drawn, {errors} fail in both, {} diverge on purpose, {} differ", known.len(), failures.len());
     if !failures.is_empty() {
-        let shown = std::env::var("DIAGRID_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(25);
+        let shown = std::env::var("EEL_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(25);
         panic!("{} cases differ from Mermaid:\n{}", failures.len(), failures.iter().take(shown).cloned().collect::<Vec<_>>().join("\n"));
     }
 }

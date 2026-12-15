@@ -108,7 +108,7 @@ fn every_accepted_gitgraph_draws_a_valid_svg() {
     let (mut drawn, mut problems) = (0, vec![]);
     for (id, src) in cases() {
         for theme in THEMES {
-            match diagrid::gitgraph::render(&src, theme, false) {
+            match eel::gitgraph::render(&src, theme, false) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -133,7 +133,7 @@ fn every_direction_and_option_draws() {
             let flag = |k: u32, name: &str| format!("    {name}: {}\n", mask >> k & 1 == 1);
             let src = format!("---\ntitle: A title\nconfig:\n  gitGraph:\n{}{}{}{}---\ngitGraph {dir}:\n{body}", flag(0, "showBranches"), flag(1, "showCommitLabel"), flag(2, "rotateCommitLabel"), flag(3, "parallelCommits"));
             for theme in THEMES {
-                match diagrid::gitgraph::render(&src, theme, false) {
+                match eel::gitgraph::render(&src, theme, false) {
                     Err(e) => problems.push(format!("{dir} {mask} [{theme}]: {e}")),
                     Ok(r) => {
                         n += 1;
@@ -177,7 +177,7 @@ fn absurd_inputs_do_not_panic() {
     }
     for (name, src) in inputs {
         for theme in ["default", "forest"] {
-            match diagrid::gitgraph::render(&src, theme, false) {
+            match eel::gitgraph::render(&src, theme, false) {
                 Err(e) => problems.push(format!("{name} [{theme}]: {e}")),
                 Ok(r) => {
                     if non_finite(&r.svg) {

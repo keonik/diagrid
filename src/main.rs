@@ -1,4 +1,4 @@
-use diagrid::{generator, graph, parse, run};
+use eel::{generator, graph, parse, run};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -23,7 +23,7 @@ fn main() {
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        eprintln!("usage: diagrid <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       diagrid        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", diagrid::look::PRESETS.join(", "));
+        eprintln!("usage: eel <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       eel        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", eel::look::PRESETS.join(", "));
         std::process::exit(2);
     };
     job.output = output;
@@ -39,8 +39,8 @@ fn main() {
     // `.json` (or stdin starting with `{`) is the generic box-and-edge graph, anything else Mermaid text
     let is_graph = input.ends_with(".json") || (input == "-" && src.trim_start().starts_with('{'));
     if !is_graph {
-        match diagrid::flow::detect(&src) {
-            Ok(diagrid::flow::Kind::Flowchart) => {
+        match eel::flow::detect(&src) {
+            Ok(eel::flow::Kind::Flowchart) => {
                 return match run::run_flow(&src, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -49,12 +49,12 @@ fn main() {
                     }
                 };
             }
-            Ok(diagrid::flow::Kind::Class) => {
+            Ok(eel::flow::Kind::Class) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
-                if let Some(f) = diagrid::scene::ExportFormat::from_path(&job.output) {
-                    return export("class", diagrid::class::scene(&src, &theme, job.fast), f, &job);
+                if let Some(f) = eel::scene::ExportFormat::from_path(&job.output) {
+                    return export("class", eel::class::scene(&src, &theme, job.fast), f, &job);
                 }
-                let r = diagrid::class::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
+                let r = eel::class::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
                 return match run::run_svg("class", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -63,12 +63,12 @@ fn main() {
                     }
                 };
             }
-            Ok(diagrid::flow::Kind::State) => {
+            Ok(eel::flow::Kind::State) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
-                if let Some(f) = diagrid::scene::ExportFormat::from_path(&job.output) {
-                    return export("state", diagrid::state::scene(&src, &theme, job.fast), f, &job);
+                if let Some(f) = eel::scene::ExportFormat::from_path(&job.output) {
+                    return export("state", eel::state::scene(&src, &theme, job.fast), f, &job);
                 }
-                let r = diagrid::state::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
+                let r = eel::state::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
                 return match run::run_svg("state", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -77,9 +77,9 @@ fn main() {
                     }
                 };
             }
-            Ok(diagrid::flow::Kind::Other(name)) => {
+            Ok(eel::flow::Kind::Other(name)) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
-                return match run::run_svg(name, diagrid::diagrams::render(name, &src, &theme, job.fast), &job) {
+                return match run::run_svg(name, eel::diagrams::render(name, &src, &theme, job.fast), &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
                         eprintln!("{e}");
@@ -87,7 +87,7 @@ fn main() {
                     }
                 };
             }
-            Ok(diagrid::flow::Kind::Er) => {}
+            Ok(eel::flow::Kind::Er) => {}
             Err(e) => {
                 eprintln!("{e}");
                 std::process::exit(1);
@@ -117,12 +117,12 @@ fn main() {
 }
 
 /// a class or state diagram as a file for another drawing tool (`.excalidraw`, `.drawio`, `.tldr`)
-fn export(kind: &str, scene: Result<(diagrid::scene::Scene, Vec<String>), String>, format: diagrid::scene::ExportFormat, job: &run::Job) {
+fn export(kind: &str, scene: Result<(eel::scene::Scene, Vec<String>), String>, format: eel::scene::ExportFormat, job: &run::Job) {
     let done = scene.and_then(|(scene, notes)| {
         if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        std::fs::write(&job.output, diagrid::scene_export::write(&scene, format)).map_err(|e| format!("{}: {e}", job.output))?;
+        std::fs::write(&job.output, eel::scene_export::write(&scene, format)).map_err(|e| format!("{}: {e}", job.output))?;
         Ok((scene.items.len(), notes))
     });
     match done {

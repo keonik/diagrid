@@ -35,7 +35,7 @@ for name, (repo, prefix) in SPECS.items():
   provider = "{provider}"
   {rel.group(1) if rel else ''}
 }}
-generator diagrid {{
+generator eel {{
   provider = "node ./dist/index.cjs"
   output   = "{OUT}/{name}.mmd"
   previewFeatures = {json.dumps(["views","multiSchema","postgresqlExtensions"] if provider == "postgresql" else ["views"])}

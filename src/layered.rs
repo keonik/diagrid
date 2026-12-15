@@ -596,12 +596,12 @@ fn lca(cl: &[CInfo], depth: &[u32], mut x: u32, mut y: u32) -> u32 {
     x
 }
 
-/// Phase timing to stderr when `DIAGRID_LAYERED_PROF` is set (one `Instant` check otherwise).
+/// Phase timing to stderr when `EEL_LAYERED_PROF` is set (one `Instant` check otherwise).
 struct Prof(Option<std::time::Instant>, f64);
 impl Prof {
     fn new() -> Prof {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let on = *ON.get_or_init(|| std::env::var_os("DIAGRID_LAYERED_PROF").is_some());
+        let on = *ON.get_or_init(|| std::env::var_os("EEL_LAYERED_PROF").is_some());
         Prof(if on { Some(std::time::Instant::now()) } else { None }, 0.0)
     }
     /// ms since the last mark/lap (0 when profiling is off)

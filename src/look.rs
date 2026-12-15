@@ -7,7 +7,7 @@
 //! 3. the diagram's own `config` (front matter or `%%{init: …}%%`): `theme` and `themeVariables`
 //!
 //! The variables use Mermaid's names (`primaryColor`, `lineColor`, `background`, …), so a company's
-//! existing Mermaid config (`mmdc -c config.json`) works as a diagrid theme file unchanged. Anything
+//! existing Mermaid config (`mmdc -c config.json`) works as a eel theme file unchanged. Anything
 //! a theme leaves out is derived from what it does set: give `base` one brand colour and you get a
 //! whole, legible theme. Derived colours are checked against WCAG contrast and nudged until text
 //! reads; colours you set yourself are used as given.
@@ -255,7 +255,7 @@ fn preset(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
     })
 }
 
-/// the theme variables diagrid reads (Mermaid's names, plus `accents`, `entityAccents`,
+/// the theme variables eel reads (Mermaid's names, plus `accents`, `entityAccents`,
 /// `attributeHeaderColor` and `attributeMarkColor`)
 pub const VARIABLES: [&str; 27] = [
     "darkMode", "background", "primaryColor", "mainBkg", "primaryBorderColor", "nodeBorder", "primaryTextColor", "nodeTextColor", "textColor", "titleColor",
@@ -857,7 +857,7 @@ mod tests {
 
     #[test]
     fn theme_files_read_design_tokens() {
-        let dir = std::env::temp_dir().join(format!("diagrid-tokens-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("eel-tokens-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("brand.css"), ":root {\n  /* --brand-600: #000000; */\n  --brand-600: #1d4ed8;\n  --surface: var(--white);\n  --white: #ffffff;\n}\n").unwrap();
         std::fs::write(dir.join("tokens.json"), r##"{"color": {"accent": {"teal": {"$value": "#0d9488", "$type": "color"}, "alias": {"$value": "{color.accent.teal}"}}}}"##).unwrap();

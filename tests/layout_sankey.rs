@@ -10,14 +10,14 @@ fn close(a: f64, b: f64) -> bool {
 
 #[test]
 fn layout_equals_d3_sankey_as_mermaid_draws_it() {
-    // DIAGRID_LAYOUT points the same comparison at another dump (random graphs)
-    let path = std::env::var("DIAGRID_LAYOUT").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/sankey-layout.json").to_string());
+    // EEL_LAYOUT points the same comparison at another dump (random graphs)
+    let path = std::env::var("EEL_LAYOUT").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/sankey-layout.json").to_string());
     let text = std::fs::read_to_string(path).unwrap();
     let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
     let mut problems = vec![];
     for c in &cases {
         let id = c["id"].as_str().unwrap();
-        let (nodes, links) = match diagrid::sankey::layout_boxes(c["source"].as_str().unwrap()) {
+        let (nodes, links) = match eel::sankey::layout_boxes(c["source"].as_str().unwrap()) {
             Ok(x) => x,
             Err(e) => {
                 problems.push(format!("{id}: {e}"));

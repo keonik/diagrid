@@ -1,4 +1,4 @@
-//! Benchmark and comparison driver for `diagrid::layered`.
+//! Benchmark and comparison driver for `eel::layered`.
 //!
 //!   cargo run --release --example layered_bench -- time [sizes...]      timings over graph shapes
 //!   cargo run --release --example layered_bench -- gen SHAPE N OUT.json  write a graph (for the Mermaid comparison)
@@ -8,7 +8,7 @@
 
 use std::time::Instant;
 
-use diagrid::layered::{layout, Cluster, Direction, Edge, Layout, Node, Params};
+use eel::layered::{layout, Cluster, Direction, Edge, Layout, Node, Params};
 use serde_json::{json, Value};
 
 struct Rng(u64);

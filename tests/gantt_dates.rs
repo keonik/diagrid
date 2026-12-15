@@ -1,13 +1,13 @@
 //! The date and time code of the gantt chart against the real libraries Mermaid uses (dayjs,
 //! d3-time-format, d3-time, d3-scale and V8's `Date` parser), on random inputs:
 //! `tests/corpus/gantt-dates.json`, made by `scripts/mermaid_oracle_gantt_dates.mjs` (in UTC).
-//! `DIAGRID_DATES` points the same comparison at another dump (a different seed).
+//! `EEL_DATES` points the same comparison at another dump (a different seed).
 
-use diagrid::gantt::time;
+use eel::gantt::time;
 use serde_json::Value;
 
 fn load() -> Vec<Value> {
-    let path = std::env::var("DIAGRID_DATES").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/gantt-dates.json").to_string());
+    let path = std::env::var("EEL_DATES").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/gantt-dates.json").to_string());
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).expect("corpus parses")
 }
 
@@ -77,7 +77,7 @@ fn matches_the_real_libraries() {
     }
     eprintln!("{counts:?}: {} differences", fails.len());
     if !fails.is_empty() {
-        let shown = std::env::var("DIAGRID_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+        let shown = std::env::var("EEL_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
         panic!("{} differences:\n{}", fails.len(), fails.iter().take(shown).cloned().collect::<Vec<_>>().join("\n"));
     }
 }

@@ -4,7 +4,7 @@
 //! (`tests/conformance_eventmodeling.rs`).
 //!
 //! ```
-//! let doc = diagrid::eventmodeling::parse("eventmodeling\n tf 01 ui Cart\n tf 02 cmd AddItem ->> 01").unwrap();
+//! let doc = eel::eventmodeling::parse("eventmodeling\n tf 01 ui Cart\n tf 02 cmd AddItem ->> 01").unwrap();
 //! assert_eq!(doc.frames.len(), 2);
 //! assert_eq!(doc.frames[1].sources, ["01"]);
 //! ```

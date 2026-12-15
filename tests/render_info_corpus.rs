@@ -19,7 +19,7 @@ fn every_accepted_info_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::info::render(src, theme, false) {
+            match eel::info::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} ({theme}): {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -39,6 +39,6 @@ fn absurd_inputs_do_not_panic() {
     let many = format!("info\n{}", "title x\n".repeat(50_000));
     let long = format!("info\naccDescr {{ {} }}", "word ".repeat(20_000));
     for src in ["", "info", "\n\n\n", &many, &long, &"info ".repeat(10_000), &"%%".repeat(100_000), "info\u{0}\u{ffff}", "---\n---\ninfo"] {
-        let _ = diagrid::info::render(src, "default", false);
+        let _ = eel::info::render(src, "default", false);
     }
 }

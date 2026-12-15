@@ -1,4 +1,4 @@
-//! diagrid: Mermaid `erDiagram` text, Prisma schemas and box-and-edge graphs to SVG, PNG and
+//! eel: Mermaid `erDiagram` text, Prisma schemas and box-and-edge graphs to SVG, PNG and
 //! Excalidraw, with no browser. The binary (`src/main.rs`) is a thin command line over this.
 
 pub(crate) mod shared;

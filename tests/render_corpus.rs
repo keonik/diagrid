@@ -1,14 +1,14 @@
 //! Every case Mermaid's parser accepts must also draw: parse, lay out, route and write an SVG
 //! (and a PNG for a sample), with no table over another and no edge through a table.
 
-use diagrid::{parse, run};
+use eel::{parse, run};
 use serde_json::Value;
 
 #[test]
 fn every_accepted_case_draws_without_overlaps() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus/er.json")).unwrap();
     let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
-    let dir = std::env::temp_dir().join(format!("diagrid-corpus-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("eel-corpus-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (mut drawn, mut problems) = (0, vec![]);
     for (n, case) in cases.iter().enumerate() {

@@ -9,7 +9,7 @@ fn main() {
     let n: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(200);
     let t = std::time::Instant::now();
     for _ in 0..n {
-        let r = diagrid::state::render(&src, "default", false);
+        let r = eel::state::render(&src, "default", false);
         std::hint::black_box(&r.is_ok());
     }
     eprintln!("{:.2} ms per render", t.elapsed().as_secs_f64() * 1000.0 / n as f64);

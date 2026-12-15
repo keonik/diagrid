@@ -9,12 +9,12 @@ mod common;
 
 #[test]
 fn matches_mermaid_on_the_whole_corpus() {
-    common::conformance("timeline", |s| diagrid::timeline::parse(s).map(|d| serde_json::to_value(&d).unwrap()));
+    common::conformance("timeline", |s| eel::timeline::parse(s).map(|d| serde_json::to_value(&d).unwrap()));
 }
 
 #[test]
 fn never_panics_on_truncated_text() {
     common::truncations("timeline", |s| {
-        let _ = diagrid::timeline::parse(s);
+        let _ = eel::timeline::parse(s);
     });
 }

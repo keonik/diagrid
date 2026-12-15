@@ -1,4 +1,4 @@
-// Cold-process timing of diagrid's treeView renderer against node Mermaid 13, at several sizes.
+// Cold-process timing of eel's treeView renderer against node Mermaid 13, at several sizes.
 //   cargo build --release --example treeview_render
 //   MERMAID_NODE_DIR=<dir with node_modules/mermaid13> node scripts/treeview_bench.mjs [sizes=10,200,2000,8000] [runs=7]
 import fs from 'node:fs';
@@ -42,7 +42,7 @@ function gen(n) {
   while (k < n) walk(0);
   return lines.join('\n') + '\n';
 }
-console.log('nodes | diagrid cold ms | mermaid 13 cold ms | speedup');
+console.log('nodes | eel cold ms | mermaid 13 cold ms | speedup');
 for (const n of sizes) {
   const f = path.join(tmp, `t${n}.mmd`);
   fs.writeFileSync(f, gen(n));

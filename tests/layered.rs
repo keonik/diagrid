@@ -1,6 +1,6 @@
 //! Invariant tests for the layered layout engine on many generated graphs.
 
-use diagrid::layered::{layout, Cluster, Direction, Edge, Layout, Node, Params};
+use eel::layered::{layout, Cluster, Direction, Edge, Layout, Node, Params};
 
 // ---------------------------------------------------------------- generators
 

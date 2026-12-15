@@ -742,7 +742,7 @@ mod tests {
         let svg = draw(&flow, &sized, &placed, &Palette::by_name("default").unwrap(), &m);
         assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"));
         assert_eq!(svg.matches("class=\"node\"").count(), shapes.len());
-        if let Ok(dir) = std::env::var("DIAGRID_FLOW_OUT") {
+        if let Ok(dir) = std::env::var("EEL_FLOW_OUT") {
             std::fs::write(format!("{dir}/shapes.svg"), &svg).unwrap();
         }
     }

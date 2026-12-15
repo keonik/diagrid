@@ -21,7 +21,7 @@ fn every_accepted_packet_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for (k, theme) in THEMES.iter().enumerate() {
-            match diagrid::packet::render(src, theme, k % 2 == 1) {
+            match eel::packet::render(src, theme, k % 2 == 1) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -52,26 +52,26 @@ fn absurd_inputs_do_not_panic() {
     srcs.push(std::iter::once("packet".to_string()).chain((0..5000).map(|i| format!("{i}: \"b{i}\""))).collect::<Vec<_>>().join("\n"));
     for (k, src) in srcs.iter().enumerate() {
         for theme in THEMES {
-            let r = diagrid::packet::render(src, theme, false).unwrap_or_else(|e| panic!("case {k}: {e}"));
+            let r = eel::packet::render(src, theme, false).unwrap_or_else(|e| panic!("case {k}: {e}"));
             let p = flows_common::problems(&r.svg, &opt, 1.0);
             assert!(p.is_empty(), "case {k} [{theme}]: {p:?}");
         }
     }
     // a width no picture can have is an error
-    assert!(diagrid::packet::render("---\nconfig:\n  packet:\n    bitsPerRow: 1000000000000\n---\npacket\n0: \"x\"", "default", false).is_err());
+    assert!(eel::packet::render("---\nconfig:\n  packet:\n    bitsPerRow: 1000000000000\n---\npacket\n0: \"x\"", "default", false).is_err());
 }
 
 #[test]
 fn empty_and_broken_input_is_an_error_not_a_panic() {
     for src in ["", "x", "packet\n0: x", "packet\n5: \"a\""] {
-        assert!(diagrid::packet::render(src, "default", false).is_err(), "{src:?}");
+        assert!(eel::packet::render(src, "default", false).is_err(), "{src:?}");
     }
 }
 
 #[test]
 fn a_diagram_without_fields_draws() {
     for src in ["packet", "packet\n", "packet\ntitle only"] {
-        let r = diagrid::packet::render(src, "default", false).unwrap();
+        let r = eel::packet::render(src, "default", false).unwrap();
         assert!(flows_common::problems(&r.svg, &flows_common::options(), 1.0).is_empty(), "{src:?}");
     }
 }

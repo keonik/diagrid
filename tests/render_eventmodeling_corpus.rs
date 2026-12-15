@@ -41,7 +41,7 @@ fn every_accepted_event_model_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in ["default", "dark", "forest", "neutral", "paper", "midnight", "blueprint", "sage", "ember", "mono", "base"] {
-            match diagrid::eventmodeling::render(src, theme, false) {
+            match eel::eventmodeling::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} [{theme}]: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -86,7 +86,7 @@ fn absurd_inputs_draw_or_fail_cleanly() {
     ];
     for (id, src) in cases {
         for theme in ["default", "midnight"] {
-            match diagrid::eventmodeling::render(&src, theme, true) {
+            match eel::eventmodeling::render(&src, theme, true) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => check(id, &r.svg, &opt, &mut problems),
             }

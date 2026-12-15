@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold-process time to draw c4-beta diagrams: diagrid (examples/*_render) vs Mermaid 13
+"""Cold-process time to draw c4-beta diagrams: eel (examples/*_render) vs Mermaid 13
 (node), SVG output. MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/misc_bench.py"""
 import os, statistics, subprocess, sys, tempfile, time, json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,7 +36,7 @@ def gen(n):
             out.append(f'c{i} --> c{i // 2} : "back"')
     return '\n'.join(out)
 cases = [('c4beta', gen(8), 8), ('c4beta', gen(40), 40), ('c4beta', gen(152), 152), ('c4beta', gen(400), 400)]
-print(f'{"type":>8}{"size":>6}{"diagrid ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
+print(f'{"type":>8}{"size":>6}{"eel ms":>12}{"mermaid13 ms":>14}{"speedup":>9}')
 for kind, src, n in cases:
     f = f'{tmp}/in.mmd'; open(f, 'w').write(src)
     mod = 'c4beta'

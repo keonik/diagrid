@@ -36,7 +36,7 @@ fn every_accepted_agentflow_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for (fast, theme) in [(false, "default"), (true, "dark"), (false, "forest"), (true, "neutral")] {
-            match diagrid::agentflow::render(src, theme, fast) {
+            match eel::agentflow::render(src, theme, fast) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -82,7 +82,7 @@ fn absurd_inputs_draw_or_fail_cleanly() {
     cases.push(("nesting".into(), deep));
     for (name, src) in &cases {
         for (fast, theme) in [(false, "default"), (true, "dark")] {
-            match diagrid::agentflow::render(src, theme, fast) {
+            match eel::agentflow::render(src, theme, fast) {
                 Err(e) => problems.push(format!("{name}: {e}")),
                 Ok(r) => check(name, &r.svg, &opt, &mut problems),
             }

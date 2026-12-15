@@ -22,7 +22,7 @@ fn value_format_matches_d3_format() {
     for s in t["specifiers"].as_array().unwrap() {
         let spec = s.as_str().unwrap();
         let want = t["expected"][spec].as_array().unwrap();
-        let f = diagrid::treemap::Format::value_format(spec);
+        let f = eel::treemap::Format::value_format(spec);
         for (i, &v) in values.iter().enumerate() {
             n += 1;
             let got = f.format(v);

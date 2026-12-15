@@ -3,7 +3,7 @@
 //! tested against Mermaid's parser on Mermaid's own test corpus (`tests/conformance_block.rs`).
 //!
 //! ```
-//! let doc = diagrid::block::parse("block-beta\n  columns 2\n  a[\"A\"] b\n  a --> b").unwrap();
+//! let doc = eel::block::parse("block-beta\n  columns 2\n  a[\"A\"] b\n  a --> b").unwrap();
 //! assert_eq!(doc.blocks.len(), 2);
 //! assert_eq!(doc.edges[0].arrow_type_end, "arrow_point");
 //! ```

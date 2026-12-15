@@ -16,7 +16,7 @@ fn every_accepted_class_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for (fast, theme) in [(false, "default"), (true, "dark")] {
-            match diagrid::class::render(src, theme, fast) {
+            match eel::class::render(src, theme, fast) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
                     drawn += 1;

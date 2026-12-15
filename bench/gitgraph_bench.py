@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Cold-process time to draw generated git graphs: diagrid (examples/gitgraph_render) vs Mermaid 13
+"""Cold-process time to draw generated git graphs: eel (examples/gitgraph_render) vs Mermaid 13
 (node), SVG output.
    cargo build --release --example gitgraph_render
    MERMAID_NODE_DIR=<dir with node_modules/mermaid13> python3 bench/gitgraph_bench.py [sizes=10,100,1000,5000]
 Both are measured the same way: a fresh process per run, wall clock, median of REPS (5 by default;
 Mermaid runs REPS_MERMAID times, default 3, and once above 1000 commits). The Mermaid run lifts
-its size limits so the big graphs are accepted. Also prints diagrid's phases (parse+build, svg)
+its size limits so the big graphs are accepted. Also prints eel's phases (parse+build, svg)
 and the SVG sizes."""
 import os, statistics, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,7 +37,7 @@ def med(cmd, reps, cwd=None):
         if rc or ms is None: return None
         ts.append(ms)
     return statistics.median(ts)
-print(f'{"commits":>8}{"bytes":>9}{"diagrid ms":>12}{"mermaid13 ms":>14}{"speedup":>9}{"svg kB":>9}  direction')
+print(f'{"commits":>8}{"bytes":>9}{"eel ms":>12}{"mermaid13 ms":>14}{"speedup":>9}{"svg kB":>9}  direction')
 for direction in ('LR', 'TB'):
     for n in sizes:
         src = f'{tmp}/g{n}{direction}.mmd'

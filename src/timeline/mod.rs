@@ -4,7 +4,7 @@
 //! (`tests/conformance_timeline.rs`).
 //!
 //! ```
-//! let doc = diagrid::timeline::parse("timeline\n  title Social media\n  2002 : LinkedIn\n  2004 : Facebook : Google\n").unwrap();
+//! let doc = eel::timeline::parse("timeline\n  title Social media\n  2002 : LinkedIn\n  2004 : Facebook : Google\n").unwrap();
 //! assert_eq!(doc.periods[1].events.len(), 2);
 //! assert_eq!(doc.title.as_deref(), Some("Social media"));
 //! ```

@@ -19,7 +19,7 @@ fn every_accepted_yaml_diagram_draws_a_valid_svg() {
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
         for theme in THEMES {
-            match diagrid::yamldiagram::render(src, theme, false) {
+            match eel::yamldiagram::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id} ({theme}): {e}")),
                 Ok(r) => {
                     drawn += 1;
@@ -48,7 +48,7 @@ fn absurd_inputs_do_not_panic() {
     let anchors_only = "yaml\n&a\n";
     for src in ["", "yaml", "yaml\na: 1", "yaml\n[]", "yaml\n{}", "yaml\n- 1", "yaml\n\"x\"", "yaml\nnull", "yaml\n- []", "yaml\n- {}", "yaml\n\"\": \"\"", &flat, &wide, &flow_deep, &flow_deeper, &block_deep, &long, &unbroken, &aliases, cycle, anchors_only, "yaml\na: \"\\u0000\\t\"", "yaml\ndirection TB\n- 1", "yaml\na: &x 1\nb: *x\nc: &y\nd: *y", "yaml\nk: |\n  a\n\n  b\n\n\n", "yaml\nk: >+\n  a\n\n"] {
         for theme in ["default", "dark"] {
-            if let Ok(r) = diagrid::yamldiagram::render(src, theme, false) {
+            if let Ok(r) = eel::yamldiagram::render(src, theme, false) {
                 if let Some(p) = misc_common::check_svg(&r.svg) {
                     panic!("{p}");
                 }
@@ -63,7 +63,7 @@ fn every_direction_and_fold_draws() {
     for dir in ["LR", "RL", "TB", "BT", "TD"] {
         for extra in ["", "a@{ view: collapsed }", "a.e[0]@{ view: collapsed }", "a.b@{ view: collapsed }\ng@{ view: expanded }", "class a hot\nclassDef hot fill:#fff5ad,stroke:#ca8a04", "style a.e[1].x fill:#0f0,stroke:#f00,stroke-width:3px"] {
             let src = format!("---\ntitle: T\nconfig:\n  json:\n    collapseDepth: 1\n---\nyaml\ndirection {dir}\n{extra}\n{doc}");
-            let r = diagrid::yamldiagram::render(&src, "default", false).unwrap_or_else(|e| panic!("{src}: {e}"));
+            let r = eel::yamldiagram::render(&src, "default", false).unwrap_or_else(|e| panic!("{src}: {e}"));
             if let Some(p) = misc_common::check_svg(&r.svg) {
                 panic!("{dir} {extra}: {p}");
             }

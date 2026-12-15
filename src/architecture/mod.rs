@@ -5,7 +5,7 @@
 //! Mermaid's own corpus (`tests/conformance_architecture.rs`).
 //!
 //! ```
-//! let doc = diagrid::architecture::parse("architecture-beta\n  group api(cloud)[API]\n  service db(database)[Database] in api\n  service s(server)[Server] in api\n  db:L -- R:s").unwrap();
+//! let doc = eel::architecture::parse("architecture-beta\n  group api(cloud)[API]\n  service db(database)[Database] in api\n  service s(server)[Server] in api\n  db:L -- R:s").unwrap();
 //! assert_eq!(doc.services.len(), 2);
 //! assert_eq!(doc.edges[0].lhs_dir, 'L');
 //! ```

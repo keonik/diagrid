@@ -1,8 +1,8 @@
 //! Every flowchart Mermaid's parser accepts must also draw: parse, lay out and write an SVG that
 //! is finite (no NaN) and valid (resvg can read it), in both layout modes.
 
-use diagrid::{flow, flowchart};
-use diagrid::text::Metrics;
+use eel::{flow, flowchart};
+use eel::text::Metrics;
 use serde_json::Value;
 
 #[test]

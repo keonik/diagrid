@@ -24,8 +24,8 @@ fn main() {
         std::process::exit(1);
     });
     let r = match now {
-        Some(n) => diagrid::gantt::render_at(&src, &theme, false, n),
-        None => diagrid::gantt::render(&src, &theme, false),
+        Some(n) => eel::gantt::render_at(&src, &theme, false, n),
+        None => eel::gantt::render(&src, &theme, false),
     };
     match r {
         Ok(r) => {

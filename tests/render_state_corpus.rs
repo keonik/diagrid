@@ -2,7 +2,7 @@
 //! that is finite (no NaN) and valid (resvg can read it), in both layout modes, in every theme,
 //! and in all four directions.
 
-use diagrid::state;
+use eel::state;
 use serde_json::Value;
 
 #[test]

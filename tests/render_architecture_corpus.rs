@@ -2,7 +2,7 @@
 //! SVG that is finite (no NaN), valid (resvg can read it) and whose elements all lie inside its
 //! viewBox, in every theme; and absurd inputs must not panic.
 
-use diagrid::architecture;
+use eel::architecture;
 use serde_json::Value;
 
 const THEMES: [&str; 11] = ["paper", "midnight", "blueprint", "sage", "ember", "mono", "base", "default", "forest", "dark", "neutral"];

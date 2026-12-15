@@ -4,7 +4,7 @@
 //! tested against Mermaid's parser on Mermaid's own corpus (`tests/conformance_cynefin.rs`).
 //!
 //! ```
-//! let d = diagrid::cynefin::parse("cynefin-beta\n  complex\n    \"Probe\"\n  clear\n  complex --> clear : \"settled\"").unwrap();
+//! let d = eel::cynefin::parse("cynefin-beta\n  complex\n    \"Probe\"\n  clear\n  complex --> clear : \"settled\"").unwrap();
 //! assert_eq!(d.domains.len(), 2);
 //! assert_eq!(d.transitions[0].label.as_deref(), Some("settled"));
 //! ```

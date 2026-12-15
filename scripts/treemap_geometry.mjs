@@ -1,6 +1,6 @@
 // Renders every accepted case of tests/corpus/treemap.json with Mermaid 13 and writes the boxes
 // and texts it drew (rects of sections and leaves, their label/value texts with sizes and
-// positions), for scripts/treemap_geometry.py to compare with diagrid's drawing.
+// positions), for scripts/treemap_geometry.py to compare with eel's drawing.
 //   MERMAID_NODE_DIR=<dir with node_modules/mermaid13> node scripts/treemap_geometry.mjs out.json
 import fs from 'node:fs';
 import path from 'node:path';
