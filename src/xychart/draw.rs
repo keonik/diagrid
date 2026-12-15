@@ -202,6 +202,8 @@ struct Axis<'a> {
     nums: Vec<f64>,
     label_max: (f32, f32),
     title_w: f32,
+    /// each distinct category's position among them, and how many there are
+    uniq: std::collections::HashMap<&'a str, usize>,
 }
 
 impl<'a> Axis<'a> {
@@ -239,6 +241,14 @@ impl<'a> Axis<'a> {
             nums,
             label_max: (w, o.label_font * LH),
             title_w,
+            uniq: {
+                let mut m = std::collections::HashMap::new();
+                for c in band.unwrap_or(&[]) {
+                    let n = m.len();
+                    m.entry(c.as_str()).or_insert(n);
+                }
+                m
+            },
         }
     }
 
@@ -323,20 +333,13 @@ impl<'a> Axis<'a> {
     }
 
     fn scale_band(&self, v: &str) -> f32 {
-        let cats = self.band.unwrap_or(&[]);
-        let mut uniq: Vec<&String> = Vec::new();
-        for c in cats {
-            if !uniq.contains(&c) {
-                uniq.push(c);
-            }
-        }
-        let n = uniq.len();
+        let n = self.uniq.len();
         let (r0, r1) = self.padded();
         let reverse = r1 < r0;
         let (mut start, stop) = if reverse { (r1, r0) } else { (r0, r1) };
         let step = (stop - start) / (n.saturating_sub(1)).max(1) as f32;
         start += (stop - start - step * (n.saturating_sub(1)) as f32) * 0.5;
-        let i = uniq.iter().position(|c| c.as_str() == v).unwrap_or(0);
+        let i = self.uniq.get(v).copied().unwrap_or(0);
         let i = if reverse { n - 1 - i } else { i };
         start + step * i as f32
     }
