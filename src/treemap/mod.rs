@@ -1,0 +1,1 @@
+//! Mermaid `treemap-beta` (stub).
