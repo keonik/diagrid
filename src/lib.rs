@@ -11,6 +11,7 @@ pub mod flow;
 pub mod flow_export;
 pub mod flowchart;
 pub mod flowdraw;
+pub mod gantt;
 pub mod generator;
 pub mod graph;
 pub mod layered;

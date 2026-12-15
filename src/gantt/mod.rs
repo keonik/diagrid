@@ -1,0 +1,49 @@
+//! Mermaid `gantt` text to a model, without a browser: a port of Mermaid 13's own gantt front
+//! end (its lexer, which keeps the rules and start conditions of Mermaid 12's jison lexer, its
+//! recursive-descent parser and the model v12's gantt DB built), tested against Mermaid's parser
+//! on Mermaid's own test corpus (`tests/conformance_gantt.rs`).
+//!
+//! [`parse`] returns the same accept/reject decision and the same model as Mermaid's `prepare()`
+//! (a [`Document`] serialized with `serde` is the JSON Mermaid builds, minus the source text, AST
+//! ids, warnings and source ranges). The error is a message, not Mermaid's wording.
+
+mod lex;
+mod model;
+mod parse;
+mod prep;
+mod yaml;
+
+pub use model::{Call, Click, Document, Section, Task};
+
+/// The limits Mermaid puts on a diagram: the text's length in UTF-16 units, and sections plus
+/// tasks.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub max_source_length: usize,
+    pub max_nodes: usize,
+}
+
+impl Limits {
+    /// Mermaid's defaults: 50,000 characters, 10,000 sections and tasks.
+    pub const MERMAID: Limits = Limits { max_source_length: 50_000, max_nodes: 10_000 };
+    /// no limits
+    pub const NONE: Limits = Limits { max_source_length: usize::MAX, max_nodes: usize::MAX };
+}
+
+/// Parse a Mermaid `gantt` chart with Mermaid's default [`Limits`].
+pub fn parse(src: &str) -> Result<Document, String> {
+    parse_with(src, &Limits::MERMAID)
+}
+
+/// [`parse`] with other limits.
+pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
+    if src.len() > limits.max_source_length {
+        let n = src.encode_utf16().count();
+        if n > limits.max_source_length {
+            return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
+        }
+    }
+    let prepared = prep::prepare(src)?;
+    let toks = lex::lex(&prepared.text);
+    parse::parse(&prepared.text, &toks, limits, prepared.title)
+}
