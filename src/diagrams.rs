@@ -41,6 +41,10 @@ static TABLE: &[Entry] = &[
     entry!("journey", journey, |h| h.starts_with("journey")),
     entry!("timeline", timeline, |h| h.starts_with("timeline")),
     entry!("kanban", kanban, |h| h.starts_with("kanban")),
+    entry!("pie", pie, |h| word(h, "pie")),
+    entry!("quadrant", quadrant, |h| h.starts_with("quadrantChart")),
+    entry!("xychart", xychart, |h| h.starts_with("xychart")),
+    entry!("radar", radar, |h| word(h, "radar-beta")),
     entry!("usecase", usecase, |h| word(h, "usecase-beta")),
 ];
 
