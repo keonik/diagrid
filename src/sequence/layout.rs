@@ -158,12 +158,6 @@ impl Placed {
     pub fn h(&self) -> f64 {
         self.label.height
     }
-    pub fn cx(&self) -> f64 {
-        self.x + self.label.width / 2.0
-    }
-    pub fn cy(&self) -> f64 {
-        self.y + self.label.height / 2.0
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -176,7 +170,6 @@ pub struct GlyphBand {
 }
 
 pub struct PLay {
-    pub id: String,
     pub kind: String,
     pub label: Label,
     pub x: f64,
@@ -1467,7 +1460,6 @@ pub fn layout(doc: &Document, cfg: &Cfg, tm: &Tms) -> Layout {
         }
         let (label_y, bottom_label_y, band, inset) = labels_of(cfg, c);
         parts.push(PLay {
-            id: doc.participants[c.idx].id.clone(),
             kind: c.kind.clone(),
             label: c.label.clone(),
             x: c.x,

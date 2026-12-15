@@ -2,7 +2,7 @@
 """Mutated copies of the sequence diagram corpus sources (or, with kind=structure, random sequence
 diagram statements), for differential fuzzing against Mermaid's parser.
    usage: fuzz_sources_sequence.py [per_case=8] [seed=1] [max_edits=3] [kind=mutate|structure] > sources.json"""
-import json, random, sys
+import json, random, re, sys
 per = int(sys.argv[1]) if len(sys.argv) > 1 else 8
 random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
 max_edits = int(sys.argv[3]) if len(sys.argv) > 3 else 3
@@ -43,6 +43,13 @@ if kind == 'structure':
         out.append(head + '\n' + '\n'.join(body) + random.choice(['', '\n', '\n\n']))
     json.dump(out, sys.stdout)
     sys.exit(0)
+# Two quirks of Mermaid 13 that diagrid does not copy (see the module docs of `src/sequence/mod.rs`):
+# a `links`/`link`/`properties` line reads its JSON from the source as written, so an inline
+# `%%{...}%%` directive or an HTML attribute quote stays in it; and the `title` rules take a lone CR
+# for a CRLF. Mutants with either are not compared.
+KNOWN = [re.compile(r'(?im)^[ \t]*(links?|properties)\b[^\n]*(%%\{|=")'), re.compile(r'(?i)title:?\r(?!\n)')]
+def known(src):
+    return any(k.search(src) for k in KNOWN)
 corpus = json.load(open('tests/corpus/sequence.json'))
 srcs = [c['source'] for c in corpus if len(c['source']) < 3000]
 out = []
@@ -67,5 +74,6 @@ for src in srcs:
                 s = s[:i]
             else:
                 s = s[:i] + random.choice(pool) + s[i + 1:]
-        out.append(s)
+        if not known(s):
+            out.append(s)
 json.dump(out, sys.stdout)

@@ -301,11 +301,73 @@ struct Tone {
     stroke: String,
 }
 
-fn tones(doc: &Document, look: &Look, classic: bool) -> Vec<Tone> {
+/// every colour the drawing uses: the look's, with Mermaid's sequence `themeVariables` applied
+struct Colors {
+    /// message lines, heads and number badges
+    line: String,
+    msg_text: String,
+    lifeline: String,
+    actor_text: String,
+    actor_fill: Option<String>,
+    actor_stroke: Option<String>,
+    note_fill: String,
+    note_stroke: String,
+    note_text: String,
+    tab_fill: String,
+    tab_text: String,
+    frame_stroke: String,
+    loop_text: String,
+    act_fill: Option<String>,
+    act_stroke: Option<String>,
+    number_text: String,
+}
+
+fn colors(look: &Look, src: &str) -> Colors {
+    let mut tv: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    if src.contains("themeVariables") {
+        for c in crate::flowchart::configs(src) {
+            for v in [c.get("config"), Some(&c)].into_iter().flatten() {
+                if let Some(m) = v.get("themeVariables").and_then(Value::as_object) {
+                    for (k, val) in m {
+                        if let Some(c) = val.as_str().and_then(crate::look::parse_color) {
+                            tv.insert(k.clone(), c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let get = |k: &str| tv.get(k).cloned();
+    let line = get("signalColor").unwrap_or_else(|| look.line.clone());
+    let frame_stroke = get("labelBoxBorderColor").unwrap_or_else(|| if look.dark { look.line.clone() } else { crate::look::readable(&look.node_stroke, &look.bg, 3.0) });
+    let tab_set = get("labelBoxBkgColor");
+    let tab_fill = tab_set.clone().unwrap_or_else(|| look.node_fill.clone());
+    Colors {
+        msg_text: get("signalTextColor").unwrap_or_else(|| look.text.clone()),
+        lifeline: get("actorLineColor").unwrap_or_else(|| line.clone()),
+        actor_text: get("actorTextColor").unwrap_or_else(|| look.node_text.clone()),
+        actor_fill: get("actorBkg"),
+        actor_stroke: get("actorBorder"),
+        note_fill: get("noteBkgColor").unwrap_or_else(|| look.note_fill.clone()),
+        note_stroke: get("noteBorderColor").unwrap_or_else(|| look.note_stroke.clone()),
+        note_text: get("noteTextColor").unwrap_or_else(|| look.note_text.clone()),
+        tab_text: get("labelTextColor").unwrap_or_else(|| if tab_set.is_some() { look.on(&tab_fill) } else { look.node_text.clone() }),
+        tab_fill,
+        frame_stroke,
+        loop_text: get("loopTextColor").unwrap_or_else(|| look.text.clone()),
+        act_fill: get("activationBkgColor"),
+        act_stroke: get("activationBorderColor"),
+        number_text: get("sequenceNumberColor").unwrap_or_else(|| look.on(&line)),
+        line,
+    }
+}
+
+fn tones(doc: &Document, look: &Look, classic: bool, c: &Colors) -> Vec<Tone> {
     doc.participants
         .iter()
         .enumerate()
         .map(|(i, p)| match &look.accents {
+            _ if c.actor_fill.is_some() || c.actor_stroke.is_some() => Tone { fill: c.actor_fill.clone().unwrap_or_else(|| look.node_fill.clone()), stroke: c.actor_stroke.clone().unwrap_or_else(|| look.node_stroke.clone()) },
             Accents::None => Tone { fill: look.node_fill.clone(), stroke: look.node_stroke.clone() },
             _ if classic => Tone { fill: look.node_fill.clone(), stroke: look.node_stroke.clone() },
             a => {
@@ -388,11 +450,9 @@ fn head(o: &mut String, name: &str, at: Pt, angle: f64, color: &str) {
 // the svg
 
 struct Paint<'a> {
-    look: &'a Look,
     cfg: &'a Cfg,
     tones: Vec<Tone>,
-    /// colour of the number badge's text
-    badge: String,
+    c: Colors,
 }
 
 fn line(o: &mut String, class: &str, x1: f64, y1: f64, x2: f64, y2: f64, stroke: &str, sw: f64, dash: Option<&str>) {
@@ -552,7 +612,7 @@ fn symbol(o: &mut String, p: &PLay, y: f64, bottom: bool, tone: &Tone, paint: &P
             o.push_str("<path");
             box_attrs(o);
             o.push_str(" d=\"");
-            let mut pt = |o: &mut String, cmd: &str, a: f64, b: f64| {
+            let pt = |o: &mut String, cmd: &str, a: f64, b: f64| {
                 o.push_str(cmd);
                 n(o, a);
                 o.push(',');
@@ -627,7 +687,7 @@ fn symbol(o: &mut String, p: &PLay, y: f64, bottom: bool, tone: &Tone, paint: &P
     let dx = if p.kind == "collections" { -layout::STACK_OFFSET } else { 0.0 };
     let label_y = if bottom { p.bottom_label_y.unwrap_or(p.label_y) } else { p.label_y };
     let ly = y + label_y - p.label.height / 2.0;
-    text_at(o, &p.label, p.x + dx + p.width / 2.0 - p.label.width / 2.0, ly, if figure { "actor actor-man" } else { "actor actor-box" }, &paint.look.node_text, None, cfg.font_size);
+    text_at(o, &p.label, p.x + dx + p.width / 2.0 - p.label.width / 2.0, ly, if figure { "actor actor-man" } else { "actor actor-box" }, &paint.c.actor_text, None, cfg.font_size);
     o.push_str("</g>");
 }
 
@@ -641,8 +701,8 @@ fn frame_lines(o: &mut String, f: &FLay, stroke: &str) {
 
 fn message(o: &mut String, m: &MLay, lifeline_x: &[f64], paint: &Paint) {
     let cfg = paint.cfg;
-    let color = &paint.look.line;
-    let text_color = &paint.look.text;
+    let color = &paint.c.line;
+    let text_color = &paint.c.msg_text;
     o.push_str("<g class=\"message\">");
     if let Some(l) = &m.label {
         text(o, l, "messageText", text_color, Some(cfg.message_align), cfg.font_size);
@@ -797,7 +857,7 @@ fn message(o: &mut String, m: &MLay, lifeline_x: &[f64], paint: &Paint) {
         attr(o, "y", m.y + 4.0);
         attr(o, "font-size", size);
         o.push_str(" text-anchor=\"middle\"");
-        sattr(o, "fill", &paint.badge);
+        sattr(o, "fill", &paint.c.number_text);
         o.push('>');
         o.push_str(&t);
         o.push_str("</text>");
@@ -810,7 +870,7 @@ fn fmt_number(v: f64) -> String {
     if v == v.trunc() && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") }
 }
 
-fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look) -> String {
+fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look, src: &str) -> String {
     let b = lay.bounds;
     let mut o = String::with_capacity(2048 + lay.msgs.len() * 520 + lay.parts.len() * 1400 + lay.notes.len() * 420);
     o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"");
@@ -837,7 +897,9 @@ fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look) -> String {
         o.push_str("</desc>");
     }
     rect_el(&mut o, "", b, &look.bg, None, 0.0);
-    let paint = Paint { look, cfg, tones: tones(doc, look, cfg.glyph_band == 0.0), badge: look.on(&look.line) };
+    let c = colors(look, src);
+    let paint = Paint { cfg, tones: Vec::new(), c };
+    let paint = Paint { tones: tones(doc, look, cfg.glyph_band == 0.0, &paint.c), ..paint };
 
     // `box` groups behind their participants
     for bx in &lay.boxes {
@@ -882,7 +944,7 @@ fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look) -> String {
         o.push_str("\">");
         let (x, y1, y2) = p.lifeline;
         if y2 > y1 {
-            line(&mut o, "actor-line", x, y1, x, y2, &look.line, 2.0, None);
+            line(&mut o, "actor-line", x, y1, x, y2, &paint.c.lifeline, 2.0, None);
         }
         symbol(&mut o, p, p.top, false, tone, &paint);
         if let Some(bot) = p.bottom {
@@ -893,10 +955,11 @@ fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look) -> String {
     // activation bars
     for a in &lay.acts {
         let tone = &paint.tones[a.participant];
-        rect_el(&mut o, &format!("activation{}", a.depth % 3), Rect { x: a.x, y: a.y, w: a.w, h: a.h }, &tone.fill, Some((&tone.stroke, 1.0)), 0.0);
+        let (fill, stroke) = (paint.c.act_fill.as_ref().unwrap_or(&tone.fill), paint.c.act_stroke.as_ref().unwrap_or(&tone.stroke));
+        rect_el(&mut o, &format!("activation{}", a.depth % 3), Rect { x: a.x, y: a.y, w: a.w, h: a.h }, fill, Some((stroke, 1.0)), 0.0);
     }
     // fragment frames: a border that reads on the canvas and on the boxes and blocks behind it
-    let frame_stroke = if look.dark { look.line.clone() } else { crate::look::readable(&look.node_stroke, &look.bg, 3.0) };
+    let frame_stroke = paint.c.frame_stroke.clone();
     for f in &lay.frags {
         o.push_str("<g class=\"fragment fragment-");
         o.push_str(f.kind);
@@ -906,18 +969,18 @@ fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look) -> String {
         let cut = 7.0f64.min(t.h).min(t.w / 1.2);
         o.push_str("<polygon class=\"labelBox\"");
         points_attr(&mut o, &[(t.x, t.y), (t.x + t.w, t.y), (t.x + t.w, t.y + t.h - cut), (t.x + t.w - cut * 1.2, t.y + t.h), (t.x, t.y + t.h)]);
-        sattr(&mut o, "fill", &look.node_fill);
+        sattr(&mut o, "fill", &paint.c.tab_fill);
         sattr(&mut o, "stroke", &frame_stroke);
         o.push_str("/>");
-        text(&mut o, &f.tab_label, "labelText", &look.node_text, None, cfg.font_size);
+        text(&mut o, &f.tab_label, "labelText", &paint.c.tab_text, None, cfg.font_size);
         if let Some(l) = &f.title {
-            text(&mut o, l, "loopText", &look.text, None, cfg.font_size);
+            text(&mut o, l, "loopText", &paint.c.loop_text, None, cfg.font_size);
         }
         for s in &f.sections {
             o.push_str("<g class=\"loopSection\">");
             line(&mut o, "loopLine", f.rect.x, s.y, f.rect.x + f.rect.w, s.y, &frame_stroke, 2.0, Some("3, 3"));
             if let Some(l) = &s.label {
-                text(&mut o, l, "sectionTitle", &look.text, None, cfg.font_size);
+                text(&mut o, l, "sectionTitle", &paint.c.loop_text, None, cfg.font_size);
             }
             o.push_str("</g>");
         }
@@ -928,8 +991,8 @@ fn write_svg(doc: &Document, lay: &Layout, cfg: &Cfg, look: &Look) -> String {
         o.push_str("<g class=\"note-");
         o.push_str(nt.placement);
         o.push_str("\">");
-        rect_el(&mut o, "note", nt.rect, &look.note_fill, Some((&look.note_stroke, 1.0)), 0.0);
-        text(&mut o, &nt.label, "noteText", &look.note_text, Some(cfg.note_align), cfg.font_size);
+        rect_el(&mut o, "note", nt.rect, &paint.c.note_fill, Some((&paint.c.note_stroke, 1.0)), 0.0);
+        text(&mut o, &nt.label, "noteText", &paint.c.note_text, Some(cfg.note_align), cfg.font_size);
         o.push_str("</g>");
     }
     // messages
@@ -953,7 +1016,8 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let name = theme_name(theme, src);
     // a theme named in the text that is not one of diagrid's presets draws with its nearest one
     let look = if crate::look::PRESETS.contains(&name.as_str()) || name == theme { Look::resolve(Some(theme), Some(src), "paper")? } else { Look::resolve(Some(preset_for(&name)), Some(src), "paper").or_else(|_| Look::resolve(Some(theme), Some(src), "paper"))? };
-    let doc = parse_with(src, &Limits::NONE)?;
+    // Mermaid's nesting limit stays: layout recurses through blocks
+    let doc = parse_with(src, &Limits { max_depth: Limits::MERMAID.max_depth, ..Limits::NONE })?;
     let mut cfg = config(src);
     if is_classic(&name) {
         cfg.glyph_band = 0.0;
@@ -975,7 +1039,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let t1 = t0.elapsed();
     let lay = layout::layout(&doc, &cfg, &tm);
     let t2 = t0.elapsed();
-    let svg = write_svg(&doc, &lay, &cfg, &look);
+    let svg = write_svg(&doc, &lay, &cfg, &look, src);
     let t3 = t0.elapsed();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
     Ok(Rendered { svg, notes, phases: (ms(t1), ms(t2 - t1), ms(t3 - t2)) })

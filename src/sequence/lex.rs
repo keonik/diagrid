@@ -384,7 +384,8 @@ impl<'a> Lexer<'a> {
             return true;
         }
         // comments: `#[^\n]*`, `%(?!\{)[^\n]*`, `[^\}]%%[^\n]*`
-        if c == b'#' || (c == b'%' && self.at(p + 1) != b'{') || (c != b'}' && self.at(p + 1) == b'%' && self.at(p + 2) == b'%') {
+        let clen = self.s[p..].chars().next().map_or(1, |c| c.len_utf8());
+        if c == b'#' || (c == b'%' && self.at(p + 1) != b'{') || (c != b'}' && self.at(p + clen) == b'%' && self.at(p + clen + 1) == b'%') {
             self.p = self.line_end(p);
             return true;
         }
