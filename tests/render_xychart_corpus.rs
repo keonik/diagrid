@@ -65,7 +65,7 @@ fn every_accepted_xychart_draws_a_valid_svg() {
 /// when the text is accepted.
 #[test]
 fn absurd_inputs_do_not_break_the_drawing() {
-    let mut sources: Vec<String> = vec!["xychart-beta".into()];
+    let mut sources: Vec<String> = vec!["xychart-beta\nbar [1]".into(), "xychart-beta\nbar [0]".into(), "xychart-beta\nline [5, 5, 5]".into(), "xychart-beta horizontal\ntitle t\nx-axis [a, b, c]\ny-axis y 0 --> 10\nbar n [1, 2, 3]\nline m [3, 2, 1]".into(), "xychart-beta\nx-axis [a, b]\nbar [1, 2, 3, 4]\nline [1]".into(), "xychart-beta\nbar [-5, 3, -2]\nline [1]".into(), "xychart-beta\nx-axis 5 --> 5\ny-axis 3 --> 3\nbar [3, 3]".into(), "xychart-beta\ny-axis 10 --> 0\nbar [1, 5]\nx-axis 9 --> 1".into(), "xychart-beta\nbar [99999999999999999999999999999999999999999999999999999999, 1]".into(), "xychart-beta\nbar [1, 2, 3]\nline [0.0000001, 0.0000002, 0.0000003]".into(), format!("xychart-beta\ntitle {}\nx-axis {} [{}]\nbar {} [1, 2, 3, 4, 5]", "long ".repeat(100), "axis ".repeat(50), (0..30).map(|i| format!("category number {i}")).collect::<Vec<_>>().join(", "), "legend ".repeat(60)), "%%{init: {\"xyChart\": {\"width\": 30, \"height\": 20, \"showDataLabel\": true, \"xAxis\": {\"labelRotation\": 45}}}}%%\nxychart-beta\nx-axis [aaaaaaaaaa, bbbbbbbbbbb]\nbar [1, 2]".into(), "xychart-beta\nx-axis a<br>b [c<br>d, e]\ny-axis y<br>z 0 --> 5\nline n<br>m [1 \"p<br>q\", 2]\ntitle t<br>u".into()];
     sources.extend(huge());
     let mut problems = vec![];
     let mut drawn = 0;
@@ -83,7 +83,14 @@ fn absurd_inputs_do_not_break_the_drawing() {
 }
 
 fn huge() -> Vec<String> {
-    vec![]
+    let mut s = String::from("xychart-beta\ntitle big\nx-axis [");
+    s.push_str(&(0..2000).map(|i| format!("c{i}")).collect::<Vec<_>>().join(", "));
+    s.push_str("]\nbar [");
+    s.push_str(&(0..2000).map(|i| ((i * 37) % 101).to_string()).collect::<Vec<_>>().join(", "));
+    s.push_str("]\nline [");
+    s.push_str(&(0..2000).map(|i| ((i * 53) % 97).to_string()).collect::<Vec<_>>().join(", "));
+    s.push_str("]\n");
+    vec![s]
 }
 
 /// a number written as NaN or inf (a standalone word whose neighbours are not letters, so labels

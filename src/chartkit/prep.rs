@@ -262,6 +262,49 @@ fn directive_end(text: &str, at: usize) -> Option<usize> {
     })
 }
 
+/// The spans Mermaid 12's directive regex removed:
+/// `%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?`, global.
+fn remove_directives_v12(text: &str) -> Cow<'_, str> {
+    if !text.contains("%%{") {
+        return Cow::Borrowed(text);
+    }
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut from = 0;
+    while let Some(p) = text[from..].find("%%{") {
+        let at = from + p;
+        let name_start = spaces(text, at + 3);
+        let name_end = word_end(text, name_start);
+        if name_end == name_start {
+            from = at + 1;
+            continue;
+        }
+        let colon = spaces(text, name_end);
+        let mut i = spaces(text, if b.get(colon) == Some(&b':') { colon + 1 } else { name_end });
+        let word = word_end(text, i);
+        if word > i {
+            i = word;
+        } else {
+            while i < b.len() {
+                if text[i..].starts_with(['\u{2028}', '\u{2029}']) || (b[i] == b'}' && text[i + 1..].starts_with("%%")) {
+                    break;
+                }
+                i += char_at(text, i).map_or(1, char::len_utf8);
+            }
+        }
+        i = spaces(text, i);
+        if b.get(i) == Some(&b'}') && text[i + 1..].starts_with("%%") {
+            i += 3;
+        }
+        out.push_str(&text[copied..at]);
+        copied = i;
+        from = i;
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}
+
 fn remove_directives(text: &str) -> Cow<'_, str> {
     if !text.contains("%%{") {
         return Cow::Borrowed(text);
@@ -435,13 +478,19 @@ fn entities_to_placeholders(text: &str) -> Cow<'_, str> {
 /// `placeholders`: `#name;` entities become Mermaid 12's placeholders (for the lexers that run
 /// jison's rules on them), else they stay as written
 pub(crate) fn prepare(src: &str, placeholders: bool) -> Result<Prepared, String> {
+    prepare_with(src, placeholders, false)
+}
+
+/// [`prepare`], with `v12_directives`: directives are cut as Mermaid 12's regex read them (a
+/// word argument ends one, even where a later `}%%` follows)
+pub(crate) fn prepare_with(src: &str, placeholders: bool, v12_directives: bool) -> Result<Prepared, String> {
     let (body_start, title, front, _fence) = front_matter(src)?;
     let body = &src[body_start..];
     // 1. CRLF and CR read as LF; `="x"` inside a tag becomes `='x'`
     let mut text: Cow<str> = if body.contains('\r') { Cow::Owned(body.replace("\r\n", "\n").replace('\r', "\n")) } else { Cow::Borrowed(body) };
     text = step(text, tag_quotes);
     // 2. directives, then whole-line comments
-    text = step(text, remove_directives);
+    text = if v12_directives { step(text, remove_directives_v12) } else { step(text, remove_directives) };
     text = step(text, remove_comments);
     // 3. `style …:…#…;` loses its last `;` (entities stay as written)
     text = step(text, drop_style_semicolons);
