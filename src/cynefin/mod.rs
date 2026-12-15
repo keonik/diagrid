@@ -22,6 +22,7 @@
 //! * Only the front matter's `title` and the theme and `cynefin` settings are read.
 
 mod draw;
+mod label;
 mod lex;
 mod model;
 mod parse;
