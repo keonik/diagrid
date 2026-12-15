@@ -52,7 +52,7 @@ pub(crate) fn parse_unlimited(src: &str) -> R<Document> {
         }
     }
     let start = diagram_start(src, body_start, &directives);
-    if !detect(src, start) {
+    if !detect(src, start, &directives) {
         return Err("No diagram type detected: a yaml diagram starts with `yaml` or `yaml-beta`.".into());
     }
     let header = scan_header(src, start, &directives)?;
@@ -92,11 +92,52 @@ fn diagram_start(src: &str, body_start: usize, directives: &HashMap<usize, usize
     i
 }
 
-/// Mermaid's detector: `^\s*yaml(?:-beta)?(?![\w-])` where the diagram starts
-fn detect(src: &str, start: usize) -> bool {
-    let rest = &src[prep::spaces(src, start)..];
-    let wordish = |s: &str| s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    (rest.starts_with("yaml-beta") && !wordish(&rest[9..])) || (rest.starts_with("yaml") && !wordish(&rest[4..]))
+/// Mermaid's detector, `^\s*yaml(?:-beta)?(?![\w-])`, tried on the text from where the diagram
+/// starts and, when that holds a `%%`, on the same text with its directives and `%%` comments cut
+/// (`firstPartyDetects`)
+fn detect(src: &str, start: usize, directives: &HashMap<usize, usize>) -> bool {
+    let test = |t: &str| {
+        let rest = &t[prep::spaces(t, 0)..];
+        let wordish = |s: &str| s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        (rest.starts_with("yaml-beta") && !wordish(&rest[9..])) || (rest.starts_with("yaml") && !wordish(&rest[4..]))
+    };
+    let body = &src[start..];
+    test(body) || (body.contains("%%") && test(&detect_text(src, start, directives)))
+}
+
+/// the text from `start` with directives removed by their ranges and each `%%` comment cut from
+/// its line, a comment on the last line (with no line break after it) kept (`detectText`)
+fn detect_text(src: &str, start: usize, directives: &HashMap<usize, usize>) -> String {
+    let mut ds: Vec<(usize, usize)> = directives.iter().map(|(&s, &e)| (s, e)).collect();
+    ds.sort_unstable();
+    let mut text = String::new();
+    let mut at = start;
+    for (s, e) in ds {
+        if e <= at {
+            continue;
+        }
+        text.push_str(&src[at..s.max(at)]);
+        at = e;
+    }
+    text.push_str(&src[at..]);
+    let mut out = String::new();
+    let mut from = 0;
+    let mut search = 0;
+    while let Some(p) = text[search..].find("%%") {
+        let c = search + p;
+        let Some(eol) = text[c..].find('\n').map(|x| c + x) else { break };
+        let line = text[..c].rfind('\n').map_or(0, |x| x + 1);
+        out.push_str(&text[from..line]);
+        out.push_str(text[line..c].trim_end_matches(yaml::is_js_space));
+        from = eol;
+        search = from;
+    }
+    if from == 0 {
+        text
+    } else {
+        out.push_str(&text[from..]);
+        out
+    }
 }
 
 fn is_blank(c: char) -> bool {
