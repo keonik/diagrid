@@ -23,6 +23,7 @@
 //! * Text is drawn plain: markdown and inline markup are not styled.
 
 mod draw;
+mod label;
 mod lex;
 mod model;
 mod parse;
