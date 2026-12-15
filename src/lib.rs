@@ -20,6 +20,7 @@ pub mod layout_io;
 pub mod parse;
 pub mod render;
 pub mod run;
+pub mod sequence;
 pub mod state;
 pub mod text;
 pub mod theme;
