@@ -29,11 +29,12 @@
 mod draw;
 mod layout;
 mod model;
+pub(crate) mod util;
 mod parse;
 pub(crate) mod prep;
 pub(crate) mod yaml;
 
-pub use draw::{Rendered, render};
+pub use draw::{Rendered, layout_boxes, render};
 pub use model::{Document, Link, Node};
 
 /// The limits Mermaid puts on a diagram: the text's length in UTF-16 units, links and nodes.
