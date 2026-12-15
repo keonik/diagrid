@@ -455,37 +455,6 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
     Ok(Prepared { text: s, title, inherit_dir })
 }
 
-/// every Mermaid config the diagram carries, in the order Mermaid applies them: the front
-/// matter's `config`, then each `init` directive (above the front matter and in the body)
-pub(crate) fn configs(src: &str) -> Vec<serde_json::Value> {
-    let Ok((body_start, _, fm, fence_start)) = front_matter(src) else { return Vec::new() };
-    let mut out: Vec<serde_json::Value> = fm.as_ref().and_then(|v| v.get("config")).cloned().into_iter().collect();
-    for region in [&src[..fence_start], &src[body_start..]] {
-        let mut i = 0;
-        while let Some(p) = region[i..].find("%%{") {
-            let at = i + p;
-            i = at + 3;
-            let name_start = spaces(region, at + 3);
-            let name_end = word_end(region, name_start);
-            if name_end == name_start || !matches!(&region[name_start..name_end], "init" | "initialize") {
-                continue;
-            }
-            let mut a = spaces(region, name_end);
-            if region.as_bytes().get(a) == Some(&b':') {
-                a = spaces(region, a + 1);
-            }
-            let Some(close) = region[i..].find("}%%").map(|c| c + i) else { continue };
-            if close <= a {
-                continue;
-            }
-            if let Some(v) = super::json::read(region[a..close].trim_matches(is_js_space)) {
-                out.push(v);
-            }
-        }
-    }
-    out
-}
-
 fn truthy_inherit(config: &serde_json::Value) -> Option<bool> {
     let v = config.get("flowchart")?.get("inheritDir")?;
     Some(yaml::js_truthy(v))

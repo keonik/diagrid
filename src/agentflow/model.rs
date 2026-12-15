@@ -992,13 +992,9 @@ impl Builder {
         id
     }
 
-    pub fn has_flow(&self, id: &str) -> bool {
-        self.flow_idx.contains_key(id)
-    }
-
     /// v12 `addGlobal`: the ids written in the block belong to no flow
     pub fn add_global(&mut self, list: &[DocItem]) {
-        let mut add = |s: &str, me: &mut Builder| {
+        let add = |s: &str, me: &mut Builder| {
             let id = trim(s);
             if !id.is_empty() && me.global_set.insert(id.to_string()) {
                 me.global_nodes.push(id.to_string());
@@ -1015,14 +1011,6 @@ impl Builder {
                 DocItem::Dir(_) => {}
             }
         }
-    }
-
-    pub fn is_connector(&self, id: &str) -> bool {
-        self.vidx.get(id).is_some_and(|&vi| self.vertices[vi].connector)
-    }
-
-    pub fn has_vertex(&self, id: &str) -> bool {
-        self.vidx.contains_key(id)
     }
 
     /// v12 `addConnector`: a connector record, which replaces a vertex of the same id (in its
