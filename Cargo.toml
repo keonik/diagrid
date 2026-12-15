@@ -1,12 +1,12 @@
 [package]
 name = "eel"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "Small, fast entity-relationship diagrams from Prisma schemas or Mermaid erDiagram text. No browser."
+description = "A small, fast renderer for Mermaid syntax: every Mermaid 13 diagram type to SVG, PNG, Excalidraw, draw.io and tldraw. No browser."
 license = "MIT"
 repository = "https://github.com/keonik/eel"
 readme = "README.md"
-keywords = ["erd", "layout", "prisma", "mermaid", "diagram", "svg"]
+keywords = ["mermaid", "diagram", "svg", "erd", "prisma"]
 categories = ["command-line-utilities", "visualization"]
 
 [[bin]]

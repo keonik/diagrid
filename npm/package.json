@@ -1,0 +1,14 @@
+{
+  "name": "@keonik/eel",
+  "version": "0.3.0",
+  "description": "A small, fast renderer for Mermaid syntax: every Mermaid 13 diagram type to SVG, PNG, Excalidraw, draw.io and tldraw. No browser.",
+  "license": "MIT",
+  "repository": "github:keonik/eel",
+  "homepage": "https://github.com/keonik/eel",
+  "keywords": ["mermaid", "diagram", "svg", "erd", "prisma", "excalidraw"],
+  "bin": { "eel": "bin/eel.js" },
+  "scripts": { "postinstall": "node install.js" },
+  "files": ["bin/eel.js", "install.js", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public" }
+}
