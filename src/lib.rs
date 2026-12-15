@@ -52,3 +52,8 @@ pub mod tldraw;
 pub mod treemap;
 pub mod treeview;
 pub mod xychart;
+pub mod cynefin;
+pub mod ishikawa;
+pub mod railroad;
+pub mod venn;
+pub mod wardley;

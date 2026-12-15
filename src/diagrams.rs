@@ -49,6 +49,14 @@ static TABLE: &[Entry] = &[
     entry!("packet", packet, |h| h.starts_with("packet")),
     entry!("block", block, |h| h.starts_with("block")),
     entry!("gantt", gantt, |h| h.starts_with("gantt")),
+    entry!("venn", venn, |h| h.starts_with("venn-beta")),
+    entry!("ishikawa", ishikawa, |h| word(h, "ishikawa") || word(h, "ishikawa-beta")),
+    entry!("wardley", wardley, |h| h.to_ascii_lowercase().starts_with("wardley-beta")),
+    entry!("railroad", railroad, |h| {
+        let l = h.to_ascii_lowercase();
+        ["railroad-beta", "railroad-ebnf-beta", "railroad-abnf-beta", "railroad-peg-beta"].iter().any(|w| word(&l, w))
+    }),
+    entry!("cynefin", cynefin, |h| h.strip_prefix("cynefin-beta").is_some_and(|r| r.chars().next().is_none_or(|c| c.is_whitespace() || c == ':'))),
     entry!("usecase", usecase, |h| word(h, "usecase-beta")),
 ];
 
