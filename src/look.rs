@@ -469,6 +469,24 @@ impl Look {
         })
     }
 
+    /// The `index`th colour of a categorical series (pie slices, chart lines, git branches, …):
+    /// the theme's `accents` when it has them, otherwise a built-in set that reads on this
+    /// theme's canvas. Cycles. Pair it with [`Look::series_fill`] for text that sits on it.
+    pub fn series(&self, index: usize) -> String {
+        const LIGHT: [&str; 10] = ["#4f63e0", "#0e9384", "#dc6a2c", "#9b4dd1", "#c99400", "#d6407a", "#2a8fd0", "#5f8a1c", "#b4442f", "#6b7589"];
+        const DARK: [&str; 10] = ["#7c95ff", "#34d3b0", "#ff9f5a", "#cf8bff", "#f2cc4d", "#ff79a6", "#5ac3ff", "#a6d65a", "#ff8a73", "#a3adc2"];
+        match &self.accents {
+            Accents::List(l) if !l.is_empty() => l[index % l.len()].clone(),
+            _ => (if self.dark { DARK } else { LIGHT })[index % 10].to_string(),
+        }
+    }
+
+    /// text colour for something drawn in `fill` (a series colour, say): black or white,
+    /// whichever reads better
+    pub fn on(&self, fill: &str) -> String {
+        if contrast("#ffffff", fill) >= contrast("#111111", fill) { "#ffffff".into() } else { "#111111".into() }
+    }
+
     /// the colour the `index`th box, named `name`, gets from `accents` (class boxes use `accents`,
     /// ER tables `entity_accents`): its fill or header, outline, stripe and mark. A list is dealt
     /// out in diagram order, so neighbours rarely match; hues come from the name. `ink` is the
@@ -851,6 +869,20 @@ mod tests {
         let e = Look::resolve(Some(dir.join("bad.json").to_str().unwrap()), None, "paper").unwrap_err();
         assert!(e.contains("--nope"), "{e}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn series_cycle_and_read() {
+        for n in ["paper", "midnight", "blueprint", "mono"] {
+            let l = Look::preset(n).unwrap();
+            assert_ne!(l.series(0), l.series(1));
+            assert_eq!(l.series(0), l.series(2520));
+            for i in 0..10 {
+                let c = l.series(i);
+                assert!(contrast(&c, &l.bg) >= 1.8 || matches!(l.accents, Accents::None), "{n}/{i}: {c} on {}", l.bg);
+                assert!(contrast(&l.on(&c), &c) >= 3.0);
+            }
+        }
     }
 
     #[test]
