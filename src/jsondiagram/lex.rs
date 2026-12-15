@@ -59,7 +59,7 @@ enum Mode {
     FoldEnd,
 }
 
-fn is_blank(c: u8) -> bool {
+pub(crate) fn is_blank(c: u8) -> bool {
     c == b' ' || c == b'\t'
 }
 
@@ -67,11 +67,11 @@ fn is_json_space(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\n' | b'\r')
 }
 
-fn is_number_char(c: u8) -> bool {
+pub(crate) fn is_number_char(c: u8) -> bool {
     c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.' | b'E' | b'e')
 }
 
-fn is_gap(c: u8) -> bool {
+pub(crate) fn is_gap(c: u8) -> bool {
     is_blank(c) || c == b'\n' || c == b'\r'
 }
 
@@ -83,14 +83,14 @@ fn is_path_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$' | b'.' | b'[' | b']')
 }
 
-fn line_end(b: &[u8], mut i: usize) -> usize {
+pub(crate) fn line_end(b: &[u8], mut i: usize) -> usize {
     while i < b.len() && b[i] != b'\n' && b[i] != b'\r' {
         i += 1;
     }
     i
 }
 
-fn newline_at(b: &[u8], i: usize) -> usize {
+pub(crate) fn newline_at(b: &[u8], i: usize) -> usize {
     match b.get(i) {
         Some(b'\n') => 1,
         Some(b'\r') => 1 + usize::from(b.get(i + 1) == Some(&b'\n')),
@@ -98,12 +98,12 @@ fn newline_at(b: &[u8], i: usize) -> usize {
     }
 }
 
-fn char_len(s: &str, i: usize) -> usize {
+pub(crate) fn char_len(s: &str, i: usize) -> usize {
     s[i..].chars().next().map_or(1, |c| c.len_utf8())
 }
 
 /// the end of the double-quoted string that opens at `i`: after its closing quote, or the line end
-fn quoted_string_end(b: &[u8], i: usize) -> usize {
+pub(crate) fn quoted_string_end(b: &[u8], i: usize) -> usize {
     let mut j = i + 1;
     while j < b.len() {
         match b[j] {
@@ -122,7 +122,7 @@ fn quoted_string_end(b: &[u8], i: usize) -> usize {
 }
 
 /// where the path at `i` ends when `@{` follows it right away; None when no fold starts at `i`
-fn fold_path_end(b: &[u8], i: usize) -> Option<usize> {
+pub(crate) fn fold_path_end(b: &[u8], i: usize) -> Option<usize> {
     let mut j = i;
     while j < b.len() {
         if b[j] == b'"' {
@@ -137,7 +137,7 @@ fn fold_path_end(b: &[u8], i: usize) -> Option<usize> {
 }
 
 /// where a `%%` comment starts on the line of `i`, from `i`; or the end of the line
-fn comment_or_line_end(b: &[u8], i: usize) -> usize {
+pub(crate) fn comment_or_line_end(b: &[u8], i: usize) -> usize {
     let stop = line_end(b, i);
     let index_before = |c: u8, from: usize| b[from.min(stop)..stop].iter().position(|&x| x == c).map_or(stop, |p| from.min(stop) + p);
     let mut j = index_before(b'%', i);
@@ -147,7 +147,7 @@ fn comment_or_line_end(b: &[u8], i: usize) -> usize {
     j
 }
 
-fn styles_end(b: &[u8], i: usize) -> usize {
+pub(crate) fn styles_end(b: &[u8], i: usize) -> usize {
     let mut end = comment_or_line_end(b, i);
     while end > i && is_blank(b[end - 1]) {
         end -= 1;
@@ -155,7 +155,7 @@ fn styles_end(b: &[u8], i: usize) -> usize {
     end
 }
 
-fn word_end(b: &[u8], mut i: usize) -> usize {
+pub(crate) fn word_end(b: &[u8], mut i: usize) -> usize {
     while i < b.len() && !is_gap(b[i]) {
         i += 1;
     }
@@ -163,7 +163,7 @@ fn word_end(b: &[u8], mut i: usize) -> usize {
 }
 
 /// the end of the path at `i`: the next blank or line break outside a quoted key
-fn path_end(b: &[u8], i: usize) -> usize {
+pub(crate) fn path_end(b: &[u8], i: usize) -> usize {
     let mut j = i;
     while j < b.len() {
         if is_gap(b[j]) {
@@ -177,7 +177,7 @@ fn path_end(b: &[u8], i: usize) -> usize {
 /// where the `accTitle` or `accDescr` whose keyword ends at `i` ends: `: ...` runs to a `%%`
 /// comment or the end of the line, `accDescr { ... }` to its `}`, or the end of the text when it
 /// is not closed. None when neither form follows the keyword.
-fn accessibility_end(b: &[u8], i: usize, descr: bool) -> Option<usize> {
+pub(crate) fn accessibility_end(b: &[u8], i: usize, descr: bool) -> Option<usize> {
     let mut j = i;
     while j < b.len() && is_blank(b[j]) {
         j += 1;
