@@ -261,3 +261,42 @@ pub(crate) fn cook(s: &str) -> std::borrow::Cow<'_, str> {
     out.push_str(&s[done..]);
     std::borrow::Cow::Owned(out)
 }
+
+/// Undo the entity placeholders: `ﬂ°name¶ß` is `&name;` when the name is a known reference and
+/// `#name;` otherwise, `ﬂ°°123¶ß` is `&#123;`
+pub(crate) fn decode_placeholders(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('ﬂ') && !text.contains("¶ß") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(p) = rest.find("ﬂ°") {
+        out.push_str(&rest[..p]);
+        let after = &rest[p + "ﬂ°".len()..];
+        if let Some(digits) = after.strip_prefix('°') {
+            out.push_str("&#");
+            rest = digits;
+            continue;
+        }
+        // `ﬂ°(\w+)¶ß` with a name core knows stays a reference; with one it does not, `#name;`
+        let n = after.bytes().take_while(|c| c.is_ascii_alphanumeric() || *c == b'_').count();
+        if n > 0 && after[n..].starts_with("¶ß") {
+            let name = &after[..n];
+            if known_entity(name) {
+                out.push('&');
+                out.push_str(name);
+                out.push(';');
+            } else {
+                out.push('#');
+                out.push_str(name);
+                out.push(';');
+            }
+            rest = &after[n + "¶ß".len()..];
+        } else {
+            out.push('&');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out.replace("¶ß", ";"))
+}

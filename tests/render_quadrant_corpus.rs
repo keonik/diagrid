@@ -65,7 +65,7 @@ fn every_accepted_quadrant_draws_a_valid_svg() {
 /// when the text is accepted.
 #[test]
 fn absurd_inputs_do_not_break_the_drawing() {
-    let mut sources: Vec<String> = vec!["quadrantChart".into()];
+    let mut sources: Vec<String> = vec!["quadrantChart".into(), "quadrantChart\nA: [0.5, 0.5]".into(), "quadrantChart\nx-axis a --> b\ny-axis c --> d\nquadrant-1 q1\nquadrant-2 q2\ntitle t".into(), "quadrantChart\ntitle t\nA: [0.5, 0.5] radius: 99999, stroke-width: 99999px, stroke-color: #fff".into(), "quadrantChart\nA: [2, 3]\nB: [0x1, 0.5]".into(), format!("quadrantChart\ntitle {}\nx-axis {} --> {}\nA: [0.5, 0.5]", "long title ".repeat(80), "wide ".repeat(100), "wider ".repeat(100)), "quadrantChart\nx-axis a<br>b<br>c --> d<br>e\ny-axis f<br>g --> h\ntitle x<br>y\nquadrant-1 a<br>b\nA<br>B: [0.9, 0.9]".into(), "%%{init: {\"quadrantChart\": {\"chartWidth\": 20, \"chartHeight\": 10, \"pointRadius\": 400}}}%%\nquadrantChart\nA: [0.5, 0.5]\nx-axis a --> b".into(), "quadrantChart\nA: [0.00000000000000000000001, 1]".into()];
     sources.extend(huge());
     let mut problems = vec![];
     let mut drawn = 0;
@@ -83,7 +83,11 @@ fn absurd_inputs_do_not_break_the_drawing() {
 }
 
 fn huge() -> Vec<String> {
-    vec![]
+    let mut s = String::from("quadrantChart\ntitle big\n");
+    for i in 0..5000 {
+        s.push_str(&format!("P{i}: [0.{}, 0.{}]\n", i % 97 + 1, (i * 7) % 89 + 1));
+    }
+    vec![s]
 }
 
 /// a number written as NaN or inf (a standalone word whose neighbours are not letters, so labels

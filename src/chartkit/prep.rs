@@ -395,7 +395,46 @@ fn step<'a>(text: Cow<'a, str>, f: impl for<'b> Fn(&'b str) -> Cow<'b, str>) -> 
     }
 }
 
-pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
+const PH_OPEN: &str = "ﬂ°";
+const PH_OPEN_DIGITS: &str = "ﬂ°°";
+const PH_CLOSE: &str = "¶ß";
+
+/// `#name;` -> `ﬂ°name¶ß`, `#123;` -> `ﬂ°°123¶ß`
+fn entities_to_placeholders(text: &str) -> Cow<'_, str> {
+    if !text.contains('#') {
+        return Cow::Borrowed(text);
+    }
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut done = 0;
+    let mut changed = false;
+    let mut i = 0;
+    while let Some(p) = b[i..].iter().position(|&c| c == b'#') {
+        let at = i + p;
+        let j = word_end(text, at + 1);
+        if j > at + 1 && b.get(j) == Some(&b';') {
+            out.push_str(&text[done..at]);
+            let digits = b[at + 1..j].iter().all(|c| c.is_ascii_digit());
+            out.push_str(if digits { PH_OPEN_DIGITS } else { PH_OPEN });
+            out.push_str(&text[at + 1..j]);
+            out.push_str(PH_CLOSE);
+            done = j + 1;
+            changed = true;
+            i = j + 1;
+        } else {
+            i = at + 1;
+        }
+    }
+    if !changed {
+        return Cow::Borrowed(text);
+    }
+    out.push_str(&text[done..]);
+    Cow::Owned(out)
+}
+
+/// `placeholders`: `#name;` entities become Mermaid 12's placeholders (for the lexers that run
+/// jison's rules on them), else they stay as written
+pub(crate) fn prepare(src: &str, placeholders: bool) -> Result<Prepared, String> {
     let (body_start, title, front, _fence) = front_matter(src)?;
     let body = &src[body_start..];
     // 1. CRLF and CR read as LF; `="x"` inside a tag becomes `='x'`
@@ -406,6 +445,9 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
     text = step(text, remove_comments);
     // 3. `style …:…#…;` loses its last `;` (entities stay as written)
     text = step(text, drop_style_semicolons);
+    if placeholders {
+        text = step(text, entities_to_placeholders);
+    }
     // 4. leading blanks trimmed, a line break appended
     let lead = spaces(&text, 0);
     let mut s = String::with_capacity(text.len() - lead + 1);

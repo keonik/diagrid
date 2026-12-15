@@ -38,7 +38,7 @@ pub fn parse(src: &str) -> Result<Document, String> {
 /// [`parse`] with another cap on the sections (`usize::MAX` for none).
 pub fn parse_with(src: &str, max_nodes: usize) -> Result<Document, String> {
     crate::chartkit::check_source(src)?;
-    let prepared = crate::chartkit::prep::prepare(src)?;
+    let prepared = crate::chartkit::prep::prepare(src, false)?;
     parse::parse(&prepared, max_nodes)
 }
 

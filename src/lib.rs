@@ -21,6 +21,7 @@ pub mod layout_io;
 pub mod parse;
 pub mod render;
 pub mod pie;
+pub mod quadrant;
 pub mod run;
 pub mod state;
 pub mod text;
