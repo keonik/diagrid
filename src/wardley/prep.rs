@@ -495,44 +495,53 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, PrepError> {
     Ok(Prepared { text: buf.text, title, map: buf.map, len, body_start, src_len: src.len() })
 }
 
-/// Whether Mermaid's detector (`/^\s*wardley-beta/i`) sees a Wardley map: after the front matter,
-/// directives and `%%` comments are skipped (core's `diagramStart`).
+/// Whether Mermaid's detector sees a Wardley map: v12's `detectType` took the text after the
+/// front matter, removed directives (`%%{name…}%%`) and then every `\s*%%.*\n`, and tested
+/// `/^\s*wardley-beta/i`.
 pub(crate) fn detects(src: &str, body_start: usize) -> bool {
-    // the directives from the body on: each ends at the first `}%%`
-    let mut dirs: Vec<(usize, usize)> = Vec::new();
-    let mut at = src[body_start..].find("%%{").map(|p| p + body_start);
-    while let Some(a) = at {
-        let next = match directive_end(src, a) {
-            Some(end) => {
-                dirs.push((a, end.min(src.len())));
-                end.min(src.len())
-            }
-            None => a + 3,
-        };
-        at = src.get(next..).and_then(|r| r.find("%%{")).map(|p| p + next);
+    let body = &src[body_start..];
+    let mut buf = Buf { text: body.to_string(), map: vec![(0, 0)] };
+    if body.contains('\r') {
+        let e = crlf_edits(&buf.text);
+        buf.apply(&e);
     }
-    let skip_trivia = |from: usize| -> usize {
-        let mut i = from;
-        loop {
-            i = spaces(src, i);
-            if !src[i.min(src.len())..].starts_with("%%") || (src.as_bytes().get(i + 2) == Some(&b'{') && dirs.iter().any(|d| d.0 == i)) {
-                return i;
-            }
-            match src[i..].find('\n') {
-                Some(p) => i += p,
-                None => return src.len(),
-            }
-        }
-    };
-    let mut i = skip_trivia(body_start);
-    for &(s, e) in &dirs {
-        if e <= i {
-            continue;
-        }
-        if s > i {
-            break;
-        }
-        i = skip_trivia(e);
+    let e = directive_edits(&buf.text);
+    buf.apply(&e);
+    let t = &buf.text;
+    if !t.contains("%%") {
+        return starts_wardley(t);
     }
-    src.as_bytes().get(i..i + 12).is_some_and(|h| h.eq_ignore_ascii_case(b"wardley-beta"))
+    // `\s*%%.*\n`, globally: a comment to the end of its line, with the blanks before it
+    let mut out = String::with_capacity(t.len());
+    let mut i = 0;
+    let mut from = 0;
+    while let Some(p) = t[i..].find("%%") {
+        let at = i + p;
+        // the end of the line: `.` stops at a line or paragraph separator, which then fails
+        let eol = t[at..].find(['\n', '\r', '\u{2028}', '\u{2029}']).map(|x| x + at);
+        match eol {
+            Some(e) if t.as_bytes()[e] == b'\n' => {
+                // the whitespace run before the `%%`
+                let mut start = at;
+                for (k, c) in t[from..at].char_indices().rev() {
+                    if super::yaml::is_js_space(c) {
+                        start = from + k;
+                    } else {
+                        break;
+                    }
+                }
+                out.push_str(&t[from..start]);
+                from = e + 1;
+                i = from;
+            }
+            _ => i = at + 2,
+        }
+    }
+    out.push_str(&t[from..]);
+    starts_wardley(&out)
+}
+
+fn starts_wardley(t: &str) -> bool {
+    let i = spaces(t, 0);
+    t.as_bytes().get(i..i + 12).is_some_and(|h| h.eq_ignore_ascii_case(b"wardley-beta"))
 }
