@@ -417,12 +417,12 @@ struct Colours {
 impl Writer<'_, '_> {
     /// a track path, in the coordinates of the group it is in (at `gx`, `gy` in the diagram)
     fn path(&mut self, gx: f64, gy: f64, d: impl FnOnce(&mut Pen<'_>)) {
-        let mut pen = Pen { o: String::with_capacity(96), gx, gy, ext: &mut self.ext, half: self.half };
-        d(&mut pen);
-        let d = pen.o;
         self.o.push_str("<path class=\"railroad-line\" d=\"");
-        self.o.push_str(&d);
-        let _ = write!(self.o, "\" fill=\"none\" stroke=\"{}\"/>", self.c.line);
+        let mut pen = Pen { o: &mut self.o, gx, gy, ext: &mut self.ext, half: self.half };
+        d(&mut pen);
+        self.o.push_str("\" fill=\"none\" stroke=\"");
+        self.o.push_str(&self.c.line);
+        self.o.push_str("\"/>");
     }
 
     /// expression `i`, whose top left is (`x`, `y`) in its parent; `gx`, `gy` is its parent's
@@ -610,7 +610,7 @@ impl Writer<'_, '_> {
 
 /// writes one path's data, and reaches the viewBox over each point
 struct Pen<'a> {
-    o: String,
+    o: &'a mut String,
     gx: f64,
     gy: f64,
     ext: &'a mut Extent,
@@ -619,9 +619,9 @@ struct Pen<'a> {
 
 impl Pen<'_> {
     fn pt(&mut self, x: f64, y: f64) {
-        num(&mut self.o, x);
+        num(self.o, x);
         self.o.push(',');
-        num(&mut self.o, y);
+        num(self.o, y);
         let h = self.half;
         self.ext.add(self.gx + x - h, self.gy + y - h);
         self.ext.add(self.gx + x + h, self.gy + y + h);
@@ -640,9 +640,9 @@ impl Pen<'_> {
     /// a quarter-circle corner to (`x`, `y`); `sweep` is SVG's sweep flag
     fn a(&mut self, r: f64, sweep: bool, x: f64, y: f64) {
         self.o.push('A');
-        num(&mut self.o, r);
+        num(self.o, r);
         self.o.push(',');
-        num(&mut self.o, r);
+        num(self.o, r);
         self.o.push_str(if sweep { " 0 0,1 " } else { " 0 0,0 " });
         self.pt(x, y);
     }
