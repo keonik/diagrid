@@ -2,6 +2,7 @@
 //! Excalidraw, with no browser. The binary (`src/main.rs`) is a thin command line over this.
 
 pub mod c4;
+pub mod c4beta;
 pub mod agentflow;
 pub mod architecture;
 mod boardkit;
