@@ -10,7 +10,7 @@
 //! The YAML diagram (`yaml`, which Mermaid ships in the same package) is a different language and
 //! is not part of this module.
 
-mod draw;
+pub(crate) mod draw;
 pub(crate) mod lex;
 pub(crate) mod model;
 pub(crate) mod parse;

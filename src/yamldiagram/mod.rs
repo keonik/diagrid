@@ -7,10 +7,12 @@
 //! [`parse`] gives the same accept/reject decision and the same model as Mermaid's `prepare()`
 //! (a [`Document`] serialized with `serde`, minus source ranges and warnings).
 
+mod draw;
 mod lex;
 mod model;
 mod parse;
 mod reader;
 
 pub use model::{ClassDef, Document, Member, Styled, Value};
+pub use draw::{Rendered, render};
 pub use parse::parse;

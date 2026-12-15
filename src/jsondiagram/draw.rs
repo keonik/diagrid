@@ -58,7 +58,50 @@ enum Kind {
     Null,
     Summary,
     Empty,
+    /// a YAML alias to a box: `*name`, joined to the box by a dashed edge
+    Alias,
 }
+
+/// what the YAML diagram says a row draws, where it is not what the value alone would give:
+/// an alias (`*name`, or the anchored scalar with `(*name)` after it), a literal block (its text
+/// has one line per `\n`)
+#[derive(Clone, Debug)]
+pub(crate) struct RowCell {
+    pub text: String,
+    pub kind: CellKind,
+    /// the AST ids of the boxes an alias row points at: the target, then the items of an array
+    /// that fans out, used when the target itself has no box
+    pub targets: Vec<String>,
+    /// the colour a string row shows a swatch of
+    pub swatch: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CellKind {
+    String,
+    Number,
+    Boolean,
+    Null,
+    Summary,
+    Empty,
+    Alias,
+}
+
+impl From<CellKind> for Kind {
+    fn from(k: CellKind) -> Kind {
+        match k {
+            CellKind::String => Kind::String,
+            CellKind::Number => Kind::Number,
+            CellKind::Boolean => Kind::Boolean,
+            CellKind::Null => Kind::Null,
+            CellKind::Summary => Kind::Summary,
+            CellKind::Empty => Kind::Empty,
+            CellKind::Alias => Kind::Alias,
+        }
+    }
+}
+
+type Cells = HashMap<String, RowCell>;
 
 struct Row {
     ast: String,
@@ -71,6 +114,10 @@ struct Row {
     child_asts: Vec<String>,
     /// the value has boxes, and every one of them is folded
     folded: bool,
+    /// an alias row: the boxes it points at, once resolved
+    alias_to: Vec<usize>,
+    alias_asts: Vec<String>,
+    swatch: Option<String>,
 }
 
 struct JBox {
@@ -96,7 +143,7 @@ fn count(n: usize, one: &str) -> String {
 }
 
 /// a string as drawn: each character a line of text cannot hold written as its JSON escape
-fn drawn(text: &str) -> String {
+pub(crate) fn drawn(text: &str) -> String {
     if !text.chars().any(|c| (c as u32) <= 0x1f || c == '\u{7f}') {
         return text.to_string();
     }
@@ -178,9 +225,8 @@ impl Folds<'_> {
 }
 
 /// the row for `value`, and its boxes that are kept (pushed to `next`)
-fn joined<'a>(value: &'a Value, key: Option<String>, index: bool, all: Vec<Pending<'a>>, b: &Pending<'a>, f: &Folds, next: &mut Vec<Pending<'a>>) -> Row {
-    let (text, kind) = cell(value);
-    let mut row = Row { ast: value.ast().to_string(), key, index, text, kind, children: Vec::new(), child_asts: Vec::new(), folded: false };
+fn joined<'a>(value: &'a Value, key: Option<String>, index: bool, all: Vec<Pending<'a>>, b: &Pending<'a>, f: &Folds, next: &mut Vec<Pending<'a>>, cells: &Cells) -> Row {
+    let mut row = plain_row(value, key, index, cells);
     let had = !all.is_empty();
     let kept: Vec<Pending> = all
         .into_iter()
@@ -197,8 +243,20 @@ fn joined<'a>(value: &'a Value, key: Option<String>, index: bool, all: Vec<Pendi
     row
 }
 
+/// the row of `value`, as its cell says (`cells` has what the YAML diagram says for a value)
+fn plain_row(value: &Value, key: Option<String>, index: bool, cells: &Cells) -> Row {
+    let (text, kind, alias_asts, swatch) = match cells.get(value.ast()) {
+        Some(c) => (c.text.clone(), Kind::from(c.kind), c.targets.clone(), c.swatch.clone()),
+        None => {
+            let (t, k) = cell(value);
+            (t, k, Vec::new(), None)
+        }
+    };
+    Row { ast: value.ast().to_string(), key, index, text, kind, children: Vec::new(), child_asts: Vec::new(), folded: false, alias_to: Vec::new(), alias_asts, swatch }
+}
+
 /// the boxes of the document in document order, the root first, each box before its children
-fn json_boxes(doc: &Document, collapse_depth: Option<usize>) -> Vec<JBox> {
+fn json_boxes(doc: &Document, collapse_depth: Option<usize>, cells: &Cells) -> Vec<JBox> {
     let Some(root) = &doc.root else { return Vec::new() };
     let f = Folds { folded: doc.folded.iter().map(String::as_str).collect(), expanded: doc.expanded.iter().map(String::as_str).collect(), depth: collapse_depth };
     let mut out: Vec<JBox> = Vec::new();
@@ -212,19 +270,16 @@ fn json_boxes(doc: &Document, collapse_depth: Option<usize>) -> Vec<JBox> {
                     for m in members {
                         let key = drawn(&m.key);
                         let all = boxes_of(&m.value, b.depth + 1, &key, &key);
-                        rows.push(joined(&m.value, Some(key), false, all, &b, &f, &mut next));
+                        rows.push(joined(&m.value, Some(key), false, all, &b, &f, &mut next, cells));
                     }
                 }
                 Value::Array { items, .. } => {
                     for (i, item) in items.iter().enumerate() {
                         let all = boxes_of(item, b.depth + 1, &i.to_string(), &format!("{}[{i}]", b.name));
-                        rows.push(joined(item, Some(i.to_string()), true, all, &b, &f, &mut next));
+                        rows.push(joined(item, Some(i.to_string()), true, all, &b, &f, &mut next, cells));
                     }
                 }
-                v => {
-                    let (text, kind) = cell(v);
-                    rows.push(Row { ast: v.ast().to_string(), key: None, index: false, text, kind, children: Vec::new(), child_asts: Vec::new(), folded: false });
-                }
+                v => rows.push(plain_row(v, None, false, cells)),
             }
         }
         out.push(JBox { ast: b.value.ast().to_string(), depth: b.depth, header: b.header, rows, stub: b.stub });
@@ -234,9 +289,26 @@ fn json_boxes(doc: &Document, collapse_depth: Option<usize>) -> Vec<JBox> {
     // the rows' children as indices
     let at: HashMap<&str, usize> = out.iter().enumerate().map(|(i, b)| (b.ast.as_str(), i)).collect();
     let resolved: Vec<Vec<Vec<usize>>> = out.iter().map(|b| b.rows.iter().map(|r| r.child_asts.iter().filter_map(|a| at.get(a.as_str()).copied()).collect()).collect()).collect();
-    for (b, rs) in out.iter_mut().zip(resolved) {
-        for (r, c) in b.rows.iter_mut().zip(rs) {
+    // an alias points at the box of its target, or at the boxes of the items of an array that fans out
+    let aliased: Vec<Vec<Vec<usize>>> = out
+        .iter()
+        .map(|b| {
+            b.rows
+                .iter()
+                .map(|r| match r.alias_asts.first() {
+                    None => Vec::new(),
+                    Some(first) => match at.get(first.as_str()) {
+                        Some(&k) => vec![k],
+                        None => r.alias_asts[1..].iter().filter_map(|a| at.get(a.as_str()).copied()).collect(),
+                    },
+                })
+                .collect()
+        })
+        .collect();
+    for ((b, rs), al) in out.iter_mut().zip(resolved).zip(aliased) {
+        for ((r, c), a) in b.rows.iter_mut().zip(rs).zip(al) {
             r.children = c;
+            r.alias_to = a;
         }
     }
     out
@@ -340,7 +412,7 @@ struct BoxView {
 
 /// `#rgb` or `#rrggbb`
 fn swatch_of(r: &Row) -> Option<String> {
-    let t = r.text.as_str();
+    let t = r.swatch.as_deref().unwrap_or(r.text.as_str());
     let hex = t.strip_prefix('#')?;
     (r.kind == Kind::String && (hex.len() == 3 || hex.len() == 6) && hex.bytes().all(|c| c.is_ascii_hexdigit())).then(|| t.to_string())
 }
@@ -407,7 +479,7 @@ fn measure(b: &JBox, boxed: &HashSet<&str>, tm: &Tm, max_value: f32, styles: &mu
         // a class on a box does not reach the box's summary row in its parent
         let own = if boxed.contains(r.ast.as_str()) { None } else { styles.of_row(&r.ast) };
         let key_wd = r.key.as_deref().map_or(0.0, |k| tm.w(k));
-        let lines = wrapped(&r.text, max_value, tm);
+        let lines: Vec<String> = if r.text.contains('\n') { r.text.split('\n').flat_map(|l| wrapped(l, max_value, tm)).collect() } else { wrapped(&r.text, max_value, tm) };
         let vw = lines.iter().map(|l| tm.w(l)).fold(0.0, f32::max);
         let swatch = swatch_of(r);
         let after = if r.folded { FOLD_AFTER } else { 0.0 };
@@ -560,6 +632,8 @@ fn place(boxes: &[JBox], views: &[BoxView], dir: Dir) -> (Vec<Placed>, f32, f32)
 
 struct Route {
     pts: Vec<(f32, f32)>,
+    /// a YAML alias's edge
+    dashed: bool,
 }
 
 /// the edges of every port, with the side each port is drawn on (true: the left of its box)
@@ -616,13 +690,13 @@ fn route(boxes: &[JBox], views: &[BoxView], at: &[Placed], dir: Dir) -> (Vec<Rou
             for (e, &(py, ty, k)) in edges.iter().enumerate() {
                 let tx = if lr { at[k].x } else { at[k].x + views[k].w };
                 if lane_of[e] == usize::MAX {
-                    routes.push(Route { pts: vec![(px, py), (tx, ty)] });
+                    routes.push(Route { pts: vec![(px, py), (tx, ty)], dashed: false });
                     continue;
                 }
                 let center = if lr { at[k].x - RANK_GAP / 2.0 } else { at[k].x + views[k].w + RANK_GAP / 2.0 };
                 let d = (lane_of[e] as f32 - (n_lanes as f32 - 1.0) / 2.0) * LANE_GAP;
                 let lx = if lr { center + d } else { center - d };
-                routes.push(Route { pts: vec![(px, py), (lx, py), (lx, ty), (tx, ty)] });
+                routes.push(Route { pts: vec![(px, py), (lx, py), (lx, ty), (tx, ty)], dashed: false });
             }
         } else {
             let tb = dir == Dir::TB;
@@ -656,12 +730,66 @@ fn route(boxes: &[JBox], views: &[BoxView], at: &[Placed], dir: Dir) -> (Vec<Rou
                 for &k in &r.children {
                     let tcx = at[k].x + views[k].w / 2.0;
                     let (ty, bus) = if tb { (at[k].y, at[k].y - RANK_GAP / 2.0) } else { (at[k].y + views[k].h, at[k].y + views[k].h + RANK_GAP / 2.0) };
-                    routes.push(Route { pts: vec![(px, py), (sx, py), (sx, bus), (tcx, bus), (tcx, ty)] });
+                    routes.push(Route { pts: vec![(px, py), (sx, py), (sx, bus), (tcx, bus), (tcx, ty)], dashed: false });
                 }
             }
         }
     }
     (routes, left)
+}
+
+/// the dashed edges of the alias rows, from the row's port to the header of the box it points at.
+/// An edge into a box ahead of its row runs in the gap before the box; any other goes round the
+/// drawing. Unlike Mermaid's router, it does not steer clear of the boxes in between.
+fn route_aliases(boxes: &[JBox], views: &[BoxView], at: &[Placed], dir: Dir, left: &mut [Vec<bool>], routes: &mut Vec<Route>) {
+    if !boxes.iter().any(|b| b.rows.iter().any(|r| !r.alias_to.is_empty())) {
+        return;
+    }
+    let horizontal = matches!(dir, Dir::LR | Dir::RL);
+    let (top, bottom) = at.iter().zip(views).fold((f32::MAX, f32::MIN), |(t, b), (p, v)| (t.min(p.y), b.max(p.y + v.h)));
+    let header_mid = |k: usize| if views[k].header_h > 0.0 { views[k].header_h / 2.0 } else { views[k].h / 2.0 };
+    let mut lane = 0usize;
+    for (i, b) in boxes.iter().enumerate() {
+        for (ri, r) in b.rows.iter().enumerate() {
+            if r.alias_to.is_empty() {
+                continue;
+            }
+            let (bx, by, bw, bh) = (at[i].x, at[i].y, views[i].w, views[i].h);
+            let py = by + views[i].rows[ri].y + views[i].rows[ri].h / 2.0;
+            for &k in &r.alias_to {
+                lane += 1;
+                let off = (lane % 5) as f32 * 5.0;
+                let (kx, ky, kw, kh) = (at[k].x, at[k].y, views[k].w, views[k].h);
+                let pts = if horizontal {
+                    let lr = dir == Dir::LR;
+                    left[i][ri] = !lr;
+                    let px = if lr { bx + bw } else { bx };
+                    // a little below where the tree edge enters, so the two do not run together
+                    let (tx, ty) = (if lr { kx } else { kx + kw }, (ky + header_mid(k) + 10.0).min(ky + kh - 6.0));
+                    let forward = if lr { tx >= px + 2.0 * STUB } else { tx <= px - 2.0 * STUB };
+                    let sgn = if lr { 1.0 } else { -1.0 };
+                    if forward {
+                        let lx = tx - sgn * (RANK_GAP / 2.0 - 5.0 + off);
+                        vec![(px, py), (lx, py), (lx, ty), (tx, ty)]
+                    } else {
+                        let (sx, ex) = (px + sgn * (STUB + off), tx - sgn * (STUB + off));
+                        let yb = top - 12.0 - off;
+                        vec![(px, py), (sx, py), (sx, yb), (ex, yb), (ex, ty), (tx, ty)]
+                    }
+                } else {
+                    let tb = dir == Dir::TB;
+                    let on_left = kx + kw / 2.0 < bx + bw / 2.0;
+                    left[i][ri] = on_left;
+                    let (px, sx) = if on_left { (bx, bx - STUB - off) } else { (bx + bw, bx + bw + STUB + off) };
+                    let tcx = (kx + kw / 2.0 + 10.0).min(kx + kw - 8.0);
+                    let (ty, bus) = if tb { (ky, ky - 14.0 - off) } else { (ky + kh, ky + kh + 14.0 + off) };
+                    let _ = (bh, bottom);
+                    vec![(px, py), (sx, py), (sx, bus), (tcx, bus), (tcx, ty)]
+                };
+                routes.push(Route { pts, dashed: true });
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -719,7 +847,7 @@ impl Paint {
             Kind::Number => &self.number,
             Kind::Boolean => &self.boolean,
             Kind::Null => &self.null,
-            Kind::Summary | Kind::Empty => &self.summary,
+            Kind::Summary | Kind::Empty | Kind::Alias => &self.summary,
         }
     }
 }
@@ -761,12 +889,12 @@ fn dots(o: &mut String, width: f32, cy: f32, fill: &str) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_svg(doc: &Document, boxes: &[JBox], views: &[BoxView], at: &[Placed], routes: &[Route], left: &[Vec<bool>], size: (f32, f32), look: &Look, dir: Dir) -> String {
+fn write_svg(doc: &Document, boxes: &[JBox], views: &[BoxView], at: &[Placed], routes: &[Route], left: &[Vec<bool>], size: (f32, f32), look: &Look, dir: Dir, kind: &str) -> String {
     let p = Paint::new(look);
     let (w, h) = size;
     let rows: usize = boxes.iter().map(|b| b.rows.len()).sum();
     let mut o = String::with_capacity(1024 + boxes.len() * 600 + rows * 420 + routes.len() * 160);
-    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w:.0} {h:.0}\" width=\"{w:.0}\" height=\"{h:.0}\" role=\"img\" aria-roledescription=\"json\" font-family=\"{}\" font-size=\"{FONT}\">", look.font);
+    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w:.0} {h:.0}\" width=\"{w:.0}\" height=\"{h:.0}\" role=\"img\" aria-roledescription=\"{kind}\" font-family=\"{}\" font-size=\"{FONT}\">", look.font);
     if !doc.acc_title.is_empty() {
         o.push_str("<title>");
         esc(&doc.acc_title, &mut o);
@@ -781,11 +909,11 @@ fn write_svg(doc: &Document, boxes: &[JBox], views: &[BoxView], at: &[Placed], r
     if !routes.is_empty() {
         o.push_str("<g class=\"json-edges\">");
         for r in routes {
-            o.push_str("<path class=\"json-edge\" d=\"");
+            o.push_str(if r.dashed { "<path class=\"json-edge json-alias\" d=\"" } else { "<path class=\"json-edge\" d=\"" });
             for (i, (x, y)) in r.pts.iter().enumerate() {
                 let _ = write!(o, "{}{x:.2},{y:.2}", if i == 0 { 'M' } else { 'L' });
             }
-            let _ = write!(o, "\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>", p.edge);
+            let _ = write!(o, "\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\" stroke-linejoin=\"round\"{}/>", p.edge, if r.dashed { " stroke-dasharray=\"6,4\"" } else { "" });
         }
         o.push_str("</g>");
     }
@@ -848,6 +976,7 @@ fn write_svg(doc: &Document, boxes: &[JBox], views: &[BoxView], at: &[Placed], r
                 Kind::Null => "null",
                 Kind::Summary => "summary",
                 Kind::Empty => "empty",
+                Kind::Alias => "alias",
             };
             let n = rv.lines.len() as f32;
             for (li, line) in rv.lines.iter().enumerate() {
@@ -857,7 +986,7 @@ fn write_svg(doc: &Document, boxes: &[JBox], views: &[BoxView], at: &[Placed], r
             }
             if r.folded {
                 dots(&mut o, v.w, cy, &p.summary);
-            } else if !r.children.is_empty() {
+            } else if !r.children.is_empty() || !r.alias_to.is_empty() {
                 let on_left = left[i][ri];
                 let _ = write!(o, "<circle class=\"json-port\" cx=\"{:.2}\" cy=\"{cy:.2}\" r=\"4\" fill=\"{fill}\" stroke=\"{border}\" stroke-width=\"2\"/>", if on_left { 0.0 } else { v.w });
             }
@@ -889,16 +1018,23 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_unlimited(src)?;
+    draw_doc(src, &look, &doc, &Cells::new(), "json", t0)
+}
+
+/// lay out and draw `doc`, which `src` says: the shared end of the JSON and the YAML diagram.
+/// `cells` has the rows whose text is not what their value alone gives; `kind` is the diagram's
+/// `aria-roledescription`.
+pub(crate) fn draw_doc(src: &str, look: &Look, doc: &Document, cells: &HashMap<String, RowCell>, kind: &str, t0: std::time::Instant) -> Result<Rendered, String> {
     let (collapse, max_value) = if src.contains("json") && src.contains("config") || src.contains("init") {
         (config_number(src, "collapseDepth").filter(|d| *d >= 0.0).map(|d| d as usize), config_number(src, "maxValueWidth").filter(|w| *w > 0.0).map_or(300.0, |w| w as f32))
     } else {
         (None, 300.0)
     };
-    let boxes = json_boxes(&doc, collapse);
+    let boxes = json_boxes(doc, collapse, cells);
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
     let boxed: HashSet<&str> = boxes.iter().map(|b| b.ast.as_str()).collect();
-    let mut styles = Styles::new(&doc);
+    let mut styles = Styles::new(doc);
     let views: Vec<BoxView> = boxes.iter().map(|b| measure(b, &boxed, &tm, max_value, &mut styles)).collect();
     let t1 = t0.elapsed();
     let dir = match doc.direction {
@@ -908,7 +1044,8 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
         _ => Dir::LR,
     };
     let (mut at, _, _) = place(&boxes, &views, dir);
-    let (mut routes, left) = route(&boxes, &views, &at, dir);
+    let (mut routes, mut left) = route(&boxes, &views, &at, dir);
+    route_aliases(&boxes, &views, &at, dir, &mut left, &mut routes);
     // the drawing and its margin
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for (p, v) in at.iter().zip(&views) {
@@ -941,7 +1078,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     }
     let size = ((x1 - x0) + 2.0 * MARGIN, (y1 - y0) + 2.0 * MARGIN);
     let t2 = t0.elapsed();
-    let svg = write_svg(&doc, &boxes, &views, &at, &routes, &left, size, &look, dir);
+    let svg = write_svg(doc, &boxes, &views, &at, &routes, &left, size, look, dir, kind);
     let t3 = t0.elapsed();
     let mut notes = Vec::new();
     if styles.skipped > 0 {

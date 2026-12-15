@@ -31,6 +31,7 @@ static TABLE: &[Entry] = &[
     entry!("gitgraph", gitgraph, |h| h.starts_with("gitGraph")),
     entry!("info", info, |h| word(h, "info")),
     entry!("json", jsondiagram, |h| word(h, "json") || word(h, "json-beta")),
+    entry!("yaml", yamldiagram, |h| word(h, "yaml") || word(h, "yaml-beta")),
     entry!("zenuml", zenuml, |h| word(h, "zenuml")),
     entry!("architecture", architecture, |h| h.starts_with("architecture")),
     entry!("eventmodeling", eventmodeling, |h| h.starts_with("eventmodeling")),
