@@ -487,3 +487,53 @@ pub(crate) fn detection_text(src: &str, body_start: usize) -> std::borrow::Cow<'
     out.push_str(&body[done..]);
     std::borrow::Cow::Owned(out)
 }
+
+/// What a diagram's own `config` (front matter, then each `%%{init}%%`) says that this diagram
+/// draws with: its theme's name and the `railroad` section, later settings over earlier ones.
+pub(crate) struct Settings {
+    pub theme: Option<String>,
+    pub railroad: serde_json::Map<String, serde_json::Value>,
+}
+
+pub(crate) fn settings(src: &str) -> Settings {
+    let mut s = Settings { theme: None, railroad: Default::default() };
+    if !src.contains("theme") && !src.contains("railroad") {
+        return s;
+    }
+    let mut take = |v: &serde_json::Value| {
+        if let Some(t) = v.get("theme").and_then(|t| t.as_str()) {
+            s.theme = Some(t.to_string());
+        }
+        if let Some(r) = v.get("railroad").and_then(|r| r.as_object()) {
+            for (k, x) in r {
+                s.railroad.insert(k.clone(), x.clone());
+            }
+        }
+    };
+    let mut body_start = 0;
+    if let Ok((start, _, Some(v), _)) = front_matter(src) {
+        body_start = start;
+        if let Some(c) = v.get("config") {
+            take(c);
+        }
+    }
+    // `%%{init: {...}}%%`, `%%{initialize: ...}%%`
+    let mut rest = &src[body_start.min(src.len())..];
+    while let Some(p) = rest.find("%%{") {
+        rest = &rest[p + 3..];
+        let Some(end) = rest.find("}%%") else { break };
+        let body = rest[..end + 1].trim();
+        if let Some(c) = body.find(':') {
+            let name = body[..c].trim();
+            if name == "init" || name == "initialize" {
+                let json = body[c + 1..].trim();
+                let parsed = serde_json::from_str::<serde_json::Value>(json).or_else(|_| serde_json::from_str::<serde_json::Value>(&json.replace('\'', "\"")));
+                if let Ok(v) = parsed {
+                    take(&v);
+                }
+            }
+        }
+        rest = &rest[end..];
+    }
+    s
+}

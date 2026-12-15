@@ -19,10 +19,16 @@ use super::{Limits, parse_with};
 use crate::look::Look;
 use crate::text::Metrics;
 
+/// the font size of the themes that are not the classic family's
 const FONT: f64 = 14.0;
-/// the height of one line of text (Arimo at 14 px)
-const LH: f64 = 16.1;
-/// Arimo bold is this much wider than regular
+/// a line of text is this many times its size high (Arimo)
+const LINE: f64 = 1.15;
+/// Arimo bold's advances for ASCII 32..127, in thousandths of an em
+const BOLD_ADV: [u16; 95] = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667,
+    944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+/// non-ASCII text in bold is this much wider than regular
 const BOLD: f64 = 1.06;
 
 /// What [`render`] gives back.
@@ -37,6 +43,7 @@ pub struct Rendered {
 /// the `railroad` lengths
 #[derive(Clone, Copy)]
 struct Cfg {
+    font: f64,
     padding: f64,
     vs: f64,
     hs: f64,
@@ -45,7 +52,7 @@ struct Cfg {
     marker: f64,
 }
 
-const DEFAULTS: Cfg = Cfg { padding: 10.0, vs: 8.0, hs: 10.0, r: 10.0, stroke: 2.0, marker: 5.0 };
+const DEFAULTS: Cfg = Cfg { font: FONT, padding: 10.0, vs: 8.0, hs: 10.0, r: 10.0, stroke: 2.0, marker: 5.0 };
 const CORNER: f64 = 10.0;
 const NAME_GAP: f64 = 20.0;
 const DEF_GAP: f64 = 20.0;
@@ -59,16 +66,26 @@ const MAX_LENGTH: f64 = 1e4;
 struct Tm<'a> {
     asc: [f64; 128],
     m: &'a Metrics<'a>,
+    size: f64,
 }
 
 impl<'a> Tm<'a> {
-    fn new(m: &'a Metrics<'a>) -> Self {
+    fn lh(&self) -> f64 {
+        self.size * LINE
+    }
+
+    /// a rule name's width, in bold
+    fn bold(&self, s: &str) -> f64 {
+        s.chars().map(|c| if (' '..='~').contains(&c) { BOLD_ADV[c as usize - 32] as f64 * self.size / 1000.0 } else { self.w(c.encode_utf8(&mut [0u8; 4])) * BOLD }).sum()
+    }
+
+    fn new(m: &'a Metrics<'a>, size: f64) -> Self {
         let mut asc = [0.0; 128];
         let mut b = [0u8; 4];
         for (i, a) in asc.iter_mut().enumerate().skip(32) {
-            *a = m.width((i as u8 as char).encode_utf8(&mut b), FONT as f32) as f64;
+            *a = m.width((i as u8 as char).encode_utf8(&mut b), size as f32) as f64;
         }
-        Tm { asc, m }
+        Tm { asc, m, size }
     }
 
     fn w(&self, s: &str) -> f64 {
@@ -78,7 +95,7 @@ impl<'a> Tm<'a> {
                 t += self.asc[c as usize];
             } else {
                 let mut b = [0u8; 4];
-                t += self.m.width(c.encode_utf8(&mut b), FONT as f32) as f64;
+                t += self.m.width(c.encode_utf8(&mut b), self.size as f32) as f64;
             }
         }
         t
@@ -157,22 +174,23 @@ impl<'a> Layout<'a> {
                 let text = one_line(value);
                 let blank = is_blank(&text);
                 let tw = if blank { 0.0 } else { self.tm.w(&text) };
-                let th = if blank { 0.0 } else { LH };
+                let th = if blank { 0.0 } else { self.tm.lh() };
                 self.leaf(K::Terminal, node, text, false, blank, tw, th)
             }
             Node::Nonterminal { name, .. } => {
                 let tw = self.tm.w(name);
-                self.leaf(K::Nonterminal, node, Cow::Borrowed(name), false, false, tw, LH)
+                self.leaf(K::Nonterminal, node, Cow::Borrowed(name), false, false, tw, self.tm.lh())
             }
             Node::Special { text, literal, .. } => {
-                let text = one_line(text);
+                // a line break or tab in it measures as nothing, as in Mermaid
+                let text: Cow<'a, str> = if *literal { one_line(text) } else { Cow::Borrowed(text) };
                 if !*literal && text.contains('<') {
                     self.markup = true;
                 }
                 // a plain text has its character references decoded
                 let text = if !*literal && text.contains('&') { Cow::Owned(decode_entities(&text)) } else { text };
                 let tw = self.tm.w(&text) + self.tm.w("?") * 2.0 + self.tm.w(" ") * 2.0;
-                self.leaf(K::Special, node, text, true, false, tw, LH)
+                self.leaf(K::Special, node, text, true, false, tw, self.tm.lh())
             }
             Node::Sequence { elements, .. } => {
                 let ids: Vec<usize> = elements.iter().map(|e| self.expression(e)).collect();
@@ -393,6 +411,7 @@ struct Colours {
     s_stroke: String,
     s_text: String,
     name: String,
+    marker: String,
 }
 
 impl Writer<'_, '_> {
@@ -634,14 +653,14 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::MERMAID)?;
-    let cfg = config(src);
+    let (cfg, overrides) = config(src, theme);
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
-    let tm = Tm::new(&metrics);
+    let tm = Tm::new(&metrics, cfg.font);
     let t1 = std::time::Instant::now();
     let mut lay = Layout { cfg, tm: &tm, lays: Vec::with_capacity(64), kid_ix: Vec::new(), aux: Vec::new(), notes: vec![], markup: false };
     let roots: Vec<usize> = doc.rules.iter().map(|r| lay.expression(&r.definition)).collect();
     let t2 = std::time::Instant::now();
-    let svg = write_svg(&doc, &lay, &roots, &look, &tm);
+    let svg = write_svg(&doc, &lay, &roots, &look, &tm, &overrides);
     let mut notes = std::mem::take(&mut lay.notes);
     if lay.markup {
         notes.push("a special's text with markup (`<br>`, `<b>`, Markdown) is drawn as written".into());
@@ -651,55 +670,45 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     Ok(Rendered { svg, notes, phases: (ms(t0, t1), ms(t1, t2), ms(t2, t3)) })
 }
 
-/// the lengths of the `railroad` section of the diagram's `config` (front matter or `%%{init}%%`)
-fn config(src: &str) -> Cfg {
+/// the themes of Mermaid's classic family draw in 16 px text, the others in 14 px
+const CLASSIC: [&str; 5] = ["classic", "classic-dark", "forest", "neutral", "base"];
+
+/// colour overrides from the `railroad` section: key, and where each goes
+type Overrides = Vec<(String, String)>;
+
+/// the lengths, font size and colours of the diagram's `railroad` config section
+fn config(src: &str, theme: &str) -> (Cfg, Overrides) {
     let mut cfg = DEFAULTS;
-    if !src.contains("railroad") {
-        return cfg;
-    }
-    let mut sections: Vec<serde_json::Value> = vec![];
-    // `%%{init: {...}}%%` and `%%{initialize: ...}%%`
-    let mut rest = src;
-    while let Some(p) = rest.find("%%{") {
-        rest = &rest[p + 3..];
-        let Some(end) = rest.find("}%%") else { break };
-        let body = rest[..end + 1].trim();
-        if let Some(c) = body.find(':') {
-            let name = body[..c].trim();
-            if name == "init" || name == "initialize" {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(body[c + 1..].trim()) {
-                    sections.push(v);
-                }
-            }
-        }
-        rest = &rest[end..];
-    }
-    for v in sections {
-        for key in ["railroad"] {
-            if let Some(s) = v.get(key).and_then(|s| s.as_object()) {
-                let len = |name: &str, into: &mut f64| {
-                    let n = match s.get(name) {
-                        Some(serde_json::Value::Number(n)) => n.as_f64(),
-                        Some(serde_json::Value::String(t)) => t.trim().trim_end_matches("px").parse::<f64>().ok(),
-                        _ => None,
-                    };
-                    if let Some(n) = n.filter(|n| n.is_finite() && *n >= 0.0 && *n < MAX_LENGTH) {
-                        *into = n;
-                    }
-                };
-                len("padding", &mut cfg.padding);
-                len("verticalSeparation", &mut cfg.vs);
-                len("horizontalSeparation", &mut cfg.hs);
-                len("arcRadius", &mut cfg.r);
-                len("strokeWidth", &mut cfg.stroke);
-                len("markerRadius", &mut cfg.marker);
-            }
+    let set = super::prep::settings(src);
+    let name = set.theme.as_deref().unwrap_or(theme);
+    cfg.font = if CLASSIC.contains(&name) { 16.0 } else { FONT };
+    let mut colours = vec![];
+    let s = &set.railroad;
+    let len = |name: &str| -> Option<f64> {
+        let n = match s.get(name) {
+            Some(serde_json::Value::Number(n)) => n.as_f64(),
+            Some(serde_json::Value::String(t)) => t.trim().parse::<f64>().ok().or_else(|| t.trim().trim_end_matches("px").parse::<f64>().ok()),
+            _ => None,
+        };
+        n.filter(|n| n.is_finite() && *n >= 0.0 && *n < MAX_LENGTH)
+    };
+    for (name, into) in [("padding", &mut cfg.padding), ("verticalSeparation", &mut cfg.vs), ("horizontalSeparation", &mut cfg.hs), ("arcRadius", &mut cfg.r), ("strokeWidth", &mut cfg.stroke), ("markerRadius", &mut cfg.marker)] {
+        if let Some(n) = len(name) {
+            *into = n;
         }
     }
-    cfg
+    if let Some(n) = len("fontSize").filter(|n| *n > 0.0) {
+        cfg.font = n;
+    }
+    for key in ["terminalFill", "terminalStroke", "terminalTextColor", "nonTerminalFill", "nonTerminalStroke", "nonTerminalTextColor", "lineColor", "markerFill", "specialFill", "specialStroke", "ruleNameColor"] {
+        if let Some(c) = s.get(key).and_then(|v| v.as_str()).and_then(|c| crate::look::parse_color(c.trim())) {
+            colours.push((key.to_string(), c));
+        }
+    }
+    (cfg, colours)
 }
 
-fn write_svg(doc: &Document, lay: &Layout<'_>, roots: &[usize], look: &Look, tm: &Tm<'_>) -> String {
+fn write_svg(doc: &Document, lay: &Layout<'_>, roots: &[usize], look: &Look, tm: &Tm<'_>, overrides: &Overrides) -> String {
     let cfg = lay.cfg;
     let c = Colours {
         line: look.line.clone(),
@@ -713,7 +722,26 @@ fn write_svg(doc: &Document, lay: &Layout<'_>, roots: &[usize], look: &Look, tm:
         s_stroke: look.note_stroke.clone(),
         s_text: look.note_text.clone(),
         name: look.text.clone(),
+        marker: look.line.clone(),
     };
+    let mut c = c;
+    for (k, v) in overrides {
+        let slot = match k.as_str() {
+            "terminalFill" => &mut c.t_fill,
+            "terminalStroke" => &mut c.t_stroke,
+            "terminalTextColor" => &mut c.t_text,
+            "nonTerminalFill" => &mut c.n_fill,
+            "nonTerminalStroke" => &mut c.n_stroke,
+            "nonTerminalTextColor" => &mut c.n_text,
+            "lineColor" => &mut c.line,
+            "specialFill" => &mut c.s_fill,
+            "specialStroke" => &mut c.s_stroke,
+            "ruleNameColor" => &mut c.name,
+            "markerFill" => &mut c.marker,
+            _ => continue,
+        };
+        *slot = v.clone();
+    }
     let mut w = Writer { lay, look, o: String::with_capacity(512 + lay.lays.len() * 260), ext: Extent { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }, half: cfg.stroke / 2.0, c };
     let _ = w.look;
     // rules
@@ -723,7 +751,7 @@ fn write_svg(doc: &Document, lay: &Layout<'_>, roots: &[usize], look: &Look, tm:
     for (rule, &root) in doc.rules.iter().zip(roots) {
         let def = &lay.lays[root];
         let name = format!("{} =", rule.name);
-        let name_w = tm.w(&name) * BOLD;
+        let name_w = tm.bold(&name);
         let marker_x = name_w + NAME_GAP;
         let def_x = marker_x + DEF_GAP;
         let baseline = MIN_BASELINE.max(def.up);
@@ -750,8 +778,8 @@ fn write_svg(doc: &Document, lay: &Layout<'_>, roots: &[usize], look: &Look, tm:
         esc(&name, &mut w.o);
         w.o.push_str("</text></g>");
         // the name reaches the left edge and about a line above and below its baseline
-        w.ext.add(0.0, y + baseline - LH * 0.8);
-        w.ext.add(name_w, y + baseline + LH * 0.25);
+        w.ext.add(0.0, y + baseline - tm.lh() * 0.8);
+        w.ext.add(name_w, y + baseline + tm.lh() * 0.25);
         for (cls, cx) in [("railroad-start", marker_x), ("railroad-end", end_x)] {
             let _ = write!(w.o, "<g class=\"{cls}\"><circle cx=\"");
             num(&mut w.o, cx);
@@ -759,7 +787,7 @@ fn write_svg(doc: &Document, lay: &Layout<'_>, roots: &[usize], look: &Look, tm:
             num(&mut w.o, baseline);
             w.o.push_str("\" r=\"");
             num(&mut w.o, cfg.marker);
-            let _ = write!(w.o, "\" fill=\"{}\"/></g>", w.c.line);
+            let _ = write!(w.o, "\" fill=\"{}\"/></g>", w.c.marker);
             w.ext.add(cx - cfg.marker, y + baseline - cfg.marker);
             w.ext.add(cx + cfg.marker, y + baseline + cfg.marker);
         }
@@ -793,7 +821,7 @@ fn write_svg(doc: &Document, lay: &Layout<'_>, roots: &[usize], look: &Look, tm:
     num(&mut o, vw);
     o.push_str("\" height=\"");
     num(&mut o, vh);
-    let _ = write!(o, "\" role=\"img\" aria-roledescription=\"{}\" font-family=\"{}\" font-size=\"{FONT}\" stroke-width=\"", doc.notation, look.font.replace('"', "&quot;"));
+    let _ = write!(o, "\" role=\"img\" aria-roledescription=\"{}\" font-family=\"{}\" font-size=\"{}\" stroke-width=\"", doc.notation, look.font.replace('"', "&quot;"), tm.size);
     num(&mut o, cfg.stroke);
     o.push_str("\">");
     if !doc.acc_title.is_empty() {
