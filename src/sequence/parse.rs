@@ -231,7 +231,7 @@ fn js_split_ws(s: &str) -> Vec<&str> {
 }
 
 /// what `CSS.supports('color', c)` answers for the colours the box line can pass
-fn is_css_color(c: &str) -> bool {
+pub(crate) fn is_css_color(c: &str) -> bool {
     let lower = c.to_lowercase();
     if COLOR_KEYWORDS.contains(&lower.as_str()) || SYSTEM_COLORS.contains(&lower.as_str()) {
         return true;

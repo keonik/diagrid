@@ -22,10 +22,12 @@
 //!   `%%{init}%%` directives are not applied except for `theme` and `themeVariables`.
 
 mod draw;
+mod layout;
 mod lex;
 mod model;
 mod parse;
 mod prep;
+mod text;
 mod yaml;
 
 pub use draw::{Rendered, render};
