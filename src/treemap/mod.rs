@@ -10,9 +10,12 @@
 //! ```
 
 mod model;
+mod draw;
 mod format;
+mod layout;
 mod parse;
 
+pub use draw::{Rendered, render};
 pub use format::Format;
 pub use model::{Class, Document, Node};
 
