@@ -6,6 +6,11 @@ use super::dates::{self, Ms};
 
 const NONE: i64 = i64::MIN;
 
+/// V8's date scanner takes blanks but not line terminators for white space
+fn is_ws(c: char) -> bool {
+    super::yaml::is_js_space(c) && !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tok {
     End,
@@ -64,11 +69,11 @@ impl Scanner<'_> {
             self.i += 1;
             return Tok::Symbol(c);
         }
-        if c >= 'A' && !super::yaml::is_js_space(c) {
+        if c >= 'A' && !is_ws(c) {
             // a word: every character at or above 'A' that is not a blank
             let mut pre = [0u8; 3];
             let mut len = 0;
-            while self.i < s.len() && s[self.i] >= 'A' && !super::yaml::is_js_space(s[self.i]) {
+            while self.i < s.len() && s[self.i] >= 'A' && !is_ws(s[self.i]) {
                 if len < 3 {
                     pre[len] = if s[self.i].is_ascii() { (s[self.i] as u8).to_ascii_lowercase() } else { 0xff };
                 }
@@ -85,8 +90,8 @@ impl Scanner<'_> {
             }
             return Tok::Keyword { ty: Kw::Invalid, value: 0, len };
         }
-        if super::yaml::is_js_space(c) {
-            while self.i < s.len() && super::yaml::is_js_space(s[self.i]) {
+        if is_ws(c) {
+            while self.i < s.len() && is_ws(s[self.i]) {
                 self.i += 1;
             }
             return Tok::White;

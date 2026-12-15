@@ -83,7 +83,12 @@ fn reference<'a>(s: &'a str, word: &str) -> Option<&'a str> {
         return None;
     }
     let end = after.bytes().position(|b| !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b' ')).unwrap_or(after.len());
-    (end > 0).then(|| &after[..end])
+    if end > 0 {
+        return Some(&after[..end]);
+    }
+    // the regex backtracks: `\s+` gives its last blank back to the id list
+    let blanks = &rest[..rest.len() - after.len()];
+    (blanks.len() >= 2 && blanks.ends_with(' ')).then(|| &blanks[blanks.len() - 1..])
 }
 
 fn is_tag(t: &Task, tag: &str) -> bool {

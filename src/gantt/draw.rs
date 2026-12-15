@@ -251,7 +251,7 @@ fn tag_at(s: &str) -> Option<(usize, String, bool)> {
         i += 1;
     }
     let name = s[ns..i].to_ascii_lowercase();
-    if name != "br" && tag_style(&name).is_none() {
+    if name != "br" && name != "a" && tag_style(&name).is_none() {
         return None;
     }
     // `(?:\s[^<>]*)?\/?>`
@@ -407,6 +407,9 @@ fn label_runs(raw: &str, section: bool, markdown_on: bool) -> Vec<Vec<Run>> {
     let source = quoted.unwrap_or(text);
     let mut out: Vec<Vec<Run>> = Vec::new();
     let mut counts = [0i32; 6];
+    if label_source_lines(source).iter().all(|l| l.trim().is_empty()) {
+        return out;
+    }
     let bits = [BOLD_BIT, ITALIC_BIT, SUB_BIT, SUP_BIT, UNDER_BIT, STRIKE_BIT];
     for line in label_source_lines(source) {
         let mut runs: Vec<Run> = Vec::new();
@@ -1136,7 +1139,9 @@ fn axes(doc: &Document, cfg: &Cfg, tm: &Tm, start: Ms, end: Ms, scale: &dyn Fn(M
         for t in &ticks {
             bounds.point(t.x, ax.y1);
             bounds.point(t.x, ax.y2);
-            let tw = tm.width(&t.label, TICK_FONT, false);
+            // the label layout trims the text and collapses its blanks before it measures
+            let shown = t.label.trim_matches(super::yaml::is_js_space).split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+            let tw = tm.width(&shown, TICK_FONT, false);
             bounds.rect(t.x - tw / 2.0, ax.label_y - ascent, tw, lh);
         }
     }
@@ -1274,6 +1279,12 @@ fn text_el(o: &mut String, lines: &[Vec<Run>], x: f64, y: f64, dy: f64, size: f6
     } else {
         for (li, line) in lines.iter().enumerate() {
             let mut shift = 0.0;
+            if line.is_empty() {
+                o.push_str("<tspan");
+                attr(o, "x", x);
+                attr(o, "y", y + li as f64 * dy);
+                o.push_str("> </tspan>");
+            }
             for (ri, r) in line.iter().enumerate() {
                 o.push_str("<tspan");
                 if ri == 0 {
@@ -1315,17 +1326,134 @@ fn text_el(o: &mut String, lines: &[Vec<Run>], x: f64, y: f64, dy: f64, size: f6
     o.push_str("</text>");
 }
 
-/// a link Mermaid's strict security level lets through: `http`, `https`, `mailto`, or a relative
-/// one (never `javascript:`, `data:` and the like)
-fn safe_url(u: &str) -> bool {
-    let t = u.trim();
-    let lower = t.to_ascii_lowercase();
-    if lower.chars().any(|c| (c as u32) < 32 || c == '"' || c == '<' || c == '>') {
+fn is_ctrl(c: char) -> bool {
+    matches!(c as u32, 0..=0x1f | 0x7f..=0x9f | 0x2000..=0x200d | 0xfeff | 0xfffe | 0xffff)
+}
+
+/// one round of what could hide a scheme: numeric and a few named character references (and with
+/// `mermaid` the `#colon;` / `#58;` forms), control characters, written `\n`, `\t`, `\r`
+fn decode_once(text: &str, mermaid: bool) -> String {
+    let named = |n: &str| -> Option<&'static str> {
+        Some(match n {
+            "colon" => ":",
+            "Tab" => "\t",
+            "NewLine" => "\n",
+            "sol" => "/",
+            "bsol" => "\\",
+            "period" => ".",
+            "num" => "#",
+            "quest" => "?",
+            "percnt" => "%",
+            "amp" => "&",
+            "lt" => "<",
+            "gt" => ">",
+            "quot" => "\"",
+            "apos" => "'",
+            "nbsp" => " ",
+            _ => return None,
+        })
+    };
+    let mut out = String::with_capacity(text.len());
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let c = text[i..].chars().next().unwrap();
+        let amp = c == '&';
+        if amp || (mermaid && c == '#') {
+            let rest = &text[i + 1..];
+            let (numeric, body) = if amp {
+                match rest.strip_prefix('#') {
+                    Some(r) => (true, r),
+                    None => (false, rest),
+                }
+            } else {
+                (rest.starts_with(|d: char| d.is_ascii_digit()), rest)
+            };
+            if numeric {
+                let (radix, digits) = match body.strip_prefix(['x', 'X']).filter(|_| amp) {
+                    Some(h) => (16, h),
+                    None => (10, body),
+                };
+                let n = digits.chars().take_while(|d| d.is_digit(radix)).count().min(if radix == 16 { 8 } else { 10 });
+                if n > 0 {
+                    let v = u32::from_str_radix(&digits[..n], radix).unwrap_or(0);
+                    let used = (rest.len() - digits.len()) + n + usize::from(digits[n..].starts_with(';') && (amp || true));
+                    if (amp || digits[n..].starts_with(';')) && (amp || used > 0) {
+                        if let Some(ch) = char::from_u32(v).filter(|_| v > 0) {
+                            out.push(ch);
+                        }
+                        i += 1 + used;
+                        continue;
+                    }
+                }
+            } else {
+                let n = body.chars().take_while(char::is_ascii_alphabetic).count();
+                if (2..=8).contains(&n) && body[n..].starts_with(';') {
+                    if let Some(r) = named(&body[..n]) {
+                        out.push_str(r);
+                        i += 1 + n + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(c);
+        i += c.len_utf8();
+    }
+    let out: String = out.chars().filter(|c| !is_ctrl(*c)).collect();
+    out.replace("\\n", "").replace("\\t", "").replace("\\r", "").replace("%5c", "").replace("%5C", "")
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() + 0 && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit() {
+            out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap());
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+fn unwrap_url(url: &str, deep: bool) -> Option<String> {
+    let first = if deep { percent_decode(url) } else { url.to_string() };
+    let mut out: String = first.chars().filter(|c| !is_ctrl(*c)).collect::<String>().trim().to_string();
+    for _ in 0..32 {
+        let mut next = decode_once(&out, deep).trim().to_string();
+        if deep {
+            next = percent_decode(&next);
+        }
+        if next == out {
+            return Some(out);
+        }
+        out = next;
+    }
+    None
+}
+
+fn url_allowed(url: &str) -> bool {
+    let b = url.as_bytes();
+    if b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/') || url.contains(['<', '>']) {
         return false;
     }
-    match lower.find(':') {
-        Some(p) if !lower[..p].contains(['/', '?', '#']) => matches!(&lower[..p], "http" | "https" | "mailto"),
-        _ => true,
+    let n = url.bytes().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-')).count();
+    if n == 0 || !url.as_bytes()[0].is_ascii_alphabetic() || url.as_bytes().get(n) != Some(&b':') {
+        return true;
+    }
+    matches!(url[..n].to_ascii_lowercase().as_str(), "http" | "https" | "mailto")
+}
+
+/// whether Mermaid's strict security level (`checkUrl`) lets a link through: `http`, `https`,
+/// `mailto` or a relative one, whatever hides the scheme (entities, controls, percent escapes)
+fn safe_url(u: &str) -> bool {
+    match (unwrap_url(u, false), unwrap_url(u, true)) {
+        (Some(kept), Some(decoded)) => !kept.is_empty() && url_allowed(&kept) && url_allowed(&decoded),
+        _ => false,
     }
 }
 
@@ -1446,7 +1574,7 @@ fn write_svg(doc: &Document, c: &Chart, look: &Look, p: &Paint, cfg: &Cfg, notes
             for b in c.bars.iter().filter(|b| linked(b) == want) {
                 if want {
                     o.push_str("<a href=\"");
-                    esc(b.href.as_deref().unwrap_or(""), &mut o);
+                    esc(&unwrap_url(b.href.as_deref().unwrap_or(""), false).unwrap_or_default(), &mut o);
                     o.push_str("\">");
                 }
                 if pass != 1 {
@@ -1565,6 +1693,9 @@ fn bar_rect(o: &mut String, doc: &Document, b: &Bar, p: &Paint, _look: &Look) {
 }
 
 fn bar_label(o: &mut String, doc: &Document, b: &Bar, p: &Paint, look: &Look, cfg: &Cfg) {
+    if b.label.lines.is_empty() {
+        return;
+    }
     let (fill, _) = p.bar(b);
     let colour = if b.kind == BarKind::Vert {
         p.vert.clone()
@@ -1617,9 +1748,16 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
 /// [`render`] at a fixed instant, in milliseconds since the epoch.
 pub fn render_at(src: &str, theme: &str, _fast: bool, now: Ms) -> Result<Rendered, String> {
     let t0 = std::time::Instant::now();
-    let look = Look::resolve(Some(theme), Some(src), "paper")?;
-    let doc = parse_with(src, &Limits::NONE)?;
     let mut notes = Vec::new();
+    let look = match Look::resolve(Some(theme), Some(src), "paper") {
+        Ok(l) => l,
+        Err(e) if e.contains("themeVariables") => {
+            notes.push(format!("{e}; the theme's own colours are used"));
+            Look::resolve(Some(theme), None, "paper")?
+        }
+        Err(e) => return Err(e),
+    };
+    let doc = parse_with(src, &Limits::NONE)?;
     let cfg = config(src, &mut notes);
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
