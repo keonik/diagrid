@@ -26,7 +26,6 @@
 //!   directives are read for `theme`, `themeVariables` and the `wardley-beta` section's sizes.
 //! * Diagnostics from the front matter itself (unclosed, invalid) are one error each.
 
-#[path = "../class/yaml.rs"]
 #[allow(dead_code)]
 mod yaml;
 
@@ -83,10 +82,6 @@ pub(crate) fn line_of(src: &str, at: usize) -> usize {
     line
 }
 
-fn is_wardley(text: &str) -> bool {
-    text.as_bytes().get(..12).is_some_and(|h| h.eq_ignore_ascii_case(b"wardley-beta"))
-}
-
 /// Parse a Mermaid `wardley-beta` map with Mermaid's default [`Limits`]; an error text when
 /// Mermaid's parser rejects it.
 pub fn parse(src: &str) -> Result<Document, String> {
@@ -120,7 +115,7 @@ pub fn parse_recovering(src: &str, limits: &Limits) -> Result<Recovered, String>
             return Ok(Recovered { doc: parse::empty_document(), errors: vec![diag] });
         }
     };
-    if !is_wardley(&prepared.text) {
+    if !prep::detects(src, prepared.body_start) {
         return Err("not a wardley-beta diagram".into());
     }
     Ok(parse::parse_prepared(src, &prepared, limits))

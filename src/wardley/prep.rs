@@ -17,6 +17,8 @@ pub(crate) struct Prepared {
     map: Vec<(usize, usize)>,
     /// length of `text` without the appended line break
     len: usize,
+    /// where the text after the front matter starts in the source
+    pub body_start: usize,
     src_len: usize,
 }
 
@@ -148,26 +150,6 @@ pub(crate) struct PrepError {
     pub at: usize,
 }
 
-/// where in `text` (the YAML, starting at source offset `from`) the reader first gives up: the
-/// start of the first line after which the YAML up to and including it does not read
-fn yaml_error_at(text: &str, indent: &str, from: usize) -> usize {
-    let mut ends: Vec<usize> = text.match_indices('\n').map(|(i, _)| i).collect();
-    ends.push(text.len());
-    let fails = |k: usize| yaml::parse(&text[..ends[k]], indent).is_err();
-    // the first prefix that fails (the whole text does)
-    let k = if ends.len() <= 256 {
-        (0..ends.len()).find(|&k| fails(k)).unwrap_or(ends.len() - 1)
-    } else {
-        let (mut lo, mut hi) = (0, ends.len() - 1);
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if fails(mid) { hi = mid } else { lo = mid + 1 }
-        }
-        lo
-    };
-    from + if k == 0 { 0 } else { ends[k - 1] + 1 }
-}
-
 fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::Value>, usize), PrepError> {
     if !src.contains("---") {
         return Ok((0, None, None, 0));
@@ -208,7 +190,7 @@ fn front_matter(src: &str) -> Result<(usize, Option<String>, Option<serde_json::
             end -= 1;
         }
         let text = &src[yaml_start..end.max(yaml_start)];
-        let value = yaml::parse(text, indent).map_err(|e| PrepError { code: "YAML_SYNTAX", message: format!("Invalid YAML: {e}"), at: yaml_error_at(text, indent, yaml_start) })?;
+        let value = yaml::parse_at(text, indent).map_err(|(e, at)| PrepError { code: "YAML_SYNTAX", message: format!("Invalid YAML: {e}"), at: yaml_start + at })?;
         let title = value.as_object().and_then(|m| m.get("title")).filter(|t| yaml::js_truthy(t)).map(yaml::js_string);
         return Ok((body_start, title, Some(value), line_start));
     }
@@ -510,5 +492,47 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, PrepError> {
     }
     let len = buf.text.len();
     buf.text.push('\n');
-    Ok(Prepared { text: buf.text, title, map: buf.map, len, src_len: src.len() })
+    Ok(Prepared { text: buf.text, title, map: buf.map, len, body_start, src_len: src.len() })
+}
+
+/// Whether Mermaid's detector (`/^\s*wardley-beta/i`) sees a Wardley map: after the front matter,
+/// directives and `%%` comments are skipped (core's `diagramStart`).
+pub(crate) fn detects(src: &str, body_start: usize) -> bool {
+    // the directives from the body on: each ends at the first `}%%`
+    let mut dirs: Vec<(usize, usize)> = Vec::new();
+    let mut at = src[body_start..].find("%%{").map(|p| p + body_start);
+    while let Some(a) = at {
+        let next = match directive_end(src, a) {
+            Some(end) => {
+                dirs.push((a, end.min(src.len())));
+                end.min(src.len())
+            }
+            None => a + 3,
+        };
+        at = src.get(next..).and_then(|r| r.find("%%{")).map(|p| p + next);
+    }
+    let skip_trivia = |from: usize| -> usize {
+        let mut i = from;
+        loop {
+            i = spaces(src, i);
+            if !src[i.min(src.len())..].starts_with("%%") || (src.as_bytes().get(i + 2) == Some(&b'{') && dirs.iter().any(|d| d.0 == i)) {
+                return i;
+            }
+            match src[i..].find('\n') {
+                Some(p) => i += p,
+                None => return src.len(),
+            }
+        }
+    };
+    let mut i = skip_trivia(body_start);
+    for &(s, e) in &dirs {
+        if e <= i {
+            continue;
+        }
+        if s > i {
+            break;
+        }
+        i = skip_trivia(e);
+    }
+    src.as_bytes().get(i..i + 12).is_some_and(|h| h.eq_ignore_ascii_case(b"wardley-beta"))
 }

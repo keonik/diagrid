@@ -75,7 +75,9 @@ for (const c of cases) {
     else continue;
   } catch (e) {
     r = { ok: false, error: String((e && e.message) || e).split('\n')[0].slice(0, 160) };
-    if (Array.isArray(e && e.diagnostics)) r.diagnostics = e.diagnostics.filter((d) => d.severity === 'error').map((d) => [d.code, lineOf(c.source, d.range.start)]);
+    // the errors of another diagram's parser (`pieline` is a pie chart) say nothing about ours
+    let type; try { type = mermaid.detectType(c.source); } catch { type = undefined; }
+    if (type === 'wardley' && Array.isArray(e && e.diagnostics)) r.diagnostics = e.diagnostics.filter((d) => d.severity === 'error').map((d) => [d.code, lineOf(c.source, d.range.start)]);
     if (!c.always && !/^\s*(%%.*\n|\s)*wardley-beta/i.test(c.source.replace(/^---[\s\S]*?\n---\s*\n/, ''))) continue;
   }
   const rec = { id: c.id, source: c.source, ...r };
