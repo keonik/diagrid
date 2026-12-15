@@ -1,5 +1,7 @@
 # eel
 
+A small, fast renderer for [Mermaid](https://mermaid.js.org) syntax: Mermaid's diagram text in, SVG, PNG or editable drawing files out, with no browser. Not affiliated with the Mermaid project.
+
 A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram types: entity-relationship, flowchart, class, state, sequence, gantt, git graph, charts, mind maps and more (every type in Mermaid 13, listed [below](#every-diagram-type)). No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, paper theme](docs/images/shop-paper.png)
