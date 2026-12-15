@@ -57,7 +57,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let all = config_of(src);
     let conf = all.get("timeline").and_then(|v| v.as_object());
     let left_margin = conf.and_then(|m| m.get("leftMargin")).and_then(|v| v.as_f64()).filter(|v| (0.0..=10_000.0).contains(v)).map_or(150.0, |v| v as f32);
-    let padding = conf.and_then(|m| m.get("padding")).and_then(|v| v.as_f64()).filter(|v| (0.0..=10_000.0).contains(v)).map_or(50.0, |v| v as f32);
+    let padding = conf.and_then(|m| m.get("padding")).and_then(|v| v.as_f64()).filter(|v| (0.0..=10_000.0).contains(v)).map_or(50.0, |v| v as f32).max(5.0);
     let multicolor = conf.and_then(|m| m.get("disableMulticolor")).and_then(|v| v.as_bool()) != Some(true);
     let metrics = Metrics::new(font_data());
     let tm = Tm::new(&metrics, FONT);

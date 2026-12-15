@@ -48,6 +48,14 @@ export async function run(name) {
             cases.push({ id: `doc/${path.relative(repo, f)}#${n++}`, source: m[1] });
         }
   }
+  if (!process.env.SOURCES_JSON) {
+    // the limits: 10,000 sections/tasks/periods/events/items, and 50,000 characters of text
+    const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n');
+    const unit = { journey: (i) => `a${i % 9}:1`, timeline: (i) => `${i % 9}`, kanban: (i) => (i === 0 ? ' k' : '  c') }[name];
+    for (const n of [9999, 10000, 10001]) cases.push({ id: `limit/nodes-${n}`, source: `${name}\n` + rep(n, unit), always: true });
+    cases.push({ id: 'limit/text-50001', source: `${name}\n` + 'x'.repeat(49994) + '\n', always: true });
+    cases.push({ id: 'limit/text-50000', source: `${name}\n` + 'x'.repeat(49992) + '\n', always: true });
+  }
   const strip = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === 'ast' || k === 'mentions' || k === 'warnings' || k === 'range' ? undefined : v instanceof Map ? [...v] : v)));
   const seen = new Set();
   const out = [];

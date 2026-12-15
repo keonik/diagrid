@@ -9,6 +9,14 @@
 //! assert_eq!(doc.items[1].ticket.as_deref(), Some("T-1"));
 //! ```
 
+//! ## What differs from Mermaid
+//!
+//! * Errors are one message at the first problem; the same texts are rejected.
+//! * A `%%{…}%%` directive written *inside* a markdown string (`["%%{wrap}%%`text`"]`) makes Mermaid 13
+//!   forget the string was markdown (its tokens are split at the removed span); here the directive is
+//!   gone before lexing and the label stays markdown. Found by fuzzing; no corpus case has it.
+//! * The source text of a non-string `priority` is rebuilt from the YAML text, not read from a syntax tree.
+
 mod draw;
 mod lex;
 mod parse;
