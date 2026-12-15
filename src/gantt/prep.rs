@@ -544,3 +544,8 @@ pub(crate) fn detect(src: &str) -> Result<bool, String> {
     }
     starts_gantt(&detect_text(src, start, &dirs))
 }
+
+/// the front matter's YAML as a value, when it has one
+pub(crate) fn front_matter_value(src: &str) -> Option<serde_json::Value> {
+    front_matter(src).ok().and_then(|(_, _, v, _)| v)
+}

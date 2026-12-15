@@ -9,11 +9,13 @@
 
 mod axis;
 mod dates;
+mod draw;
 mod jsdate;
 mod lex;
 mod model;
 mod parse;
 mod prep;
+mod sched;
 mod yaml;
 
 /// The date and time code Mermaid's gantt chart uses (dayjs, d3-time-format and d3-time, in UTC),
@@ -24,6 +26,7 @@ pub mod time {
     pub use super::jsdate::parse as js_date_parse;
 }
 
+pub use draw::{Rendered, render, render_at};
 pub use model::{Call, Click, Document, Section, Task};
 
 /// The limits Mermaid puts on a diagram: the text's length in UTF-16 units, and sections plus

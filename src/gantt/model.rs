@@ -56,6 +56,10 @@ pub struct Click {
     pub href: Option<String>,
     #[serde(rename = "call", skip_serializing_if = "Option::is_none")]
     pub call: Option<Call>,
+    /// how many tasks were written before this click (a click names the latest task with each id
+    /// written before it)
+    #[serde(skip)]
+    pub after_tasks: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

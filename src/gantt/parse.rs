@@ -448,7 +448,8 @@ impl Parser<'_> {
             }
             _ => return self.fail("a link such as `href \"https://…\"` or a callback such as `call show()`"),
         }
-        self.clicks.push(Click { ids, href, call });
+        let after_tasks = self.tasks.len();
+        self.clicks.push(Click { ids, href, call, after_tasks });
         Ok(())
     }
 
