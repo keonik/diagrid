@@ -21,6 +21,7 @@
 //! * Labels are plain text: a markdown label is drawn as its text, not rendered as markdown.
 
 mod draw;
+mod layout;
 mod lex;
 mod model;
 mod parse;
