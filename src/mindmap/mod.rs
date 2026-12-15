@@ -90,3 +90,44 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
     parser.document()?;
     Ok(parser.finish(color_by(src), prepared.title))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shapes_sections_and_levels() {
+        let d = parse("mindmap\n  root((R))\n    a[A]\n      a1\n    b(B)\n    c)C(\n    d))D((\n    e{{E}}\n    ::icon(fa fa-x)\n    :::x y\n").unwrap();
+        let shapes: Vec<_> = d.nodes.iter().map(|n| n.shape).collect();
+        assert_eq!(shapes, [Shape::Circle, Shape::Rect, Shape::Default, Shape::Rounded, Shape::Cloud, Shape::Bang, Shape::Hexagon]);
+        assert_eq!(d.nodes[0].section, None);
+        assert_eq!(d.nodes[2].section, Some(0));
+        assert_eq!(d.nodes[3].section, Some(1));
+        assert_eq!(d.nodes[6].classes, ["x", "y"]);
+        assert_eq!(d.nodes[6].icon.as_ref().unwrap().text, "fa fa-x");
+        assert_eq!(d.nodes[1].level, 2);
+    }
+
+    #[test]
+    fn rejects_what_mermaid_rejects() {
+        assert!(parse("mindmap").is_err());
+        assert!(parse("mindmap\n  a\n b").is_err()); // a second root
+        assert!(parse("mindmap\n  ::icon(x)\n").is_err()); // a decoration before any node
+        assert!(parse("mindmap\n  a[b\n").is_err());
+        assert!(parse("MINDMAP\n  a\n").is_err()); // detection is case-sensitive
+        assert!(parse("graph TD\n a-->b").is_err());
+    }
+
+    #[test]
+    fn color_by_depth_from_the_front_matter() {
+        let d = parse("---\nconfig:\n  mindmap:\n    colorBy: depth\n---\nmindmap\n a\n  b\n  c\n   d\n").unwrap();
+        assert_eq!(d.color_by, "depth");
+        assert_eq!(d.nodes[3].section, Some(1));
+    }
+
+    #[test]
+    fn draws_a_tree() {
+        let r = render("mindmap\n  root((R))\n    a\n    b\n      c\n", "default", false).unwrap();
+        assert!(r.svg.starts_with("<svg") && r.svg.contains("mindmap-nodes") && r.svg.ends_with("</svg>"));
+    }
+}

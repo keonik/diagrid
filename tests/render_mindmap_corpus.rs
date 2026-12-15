@@ -45,7 +45,9 @@ fn every_accepted_mindmap_draws_a_valid_svg() {
         }
         let id = case["id"].as_str().unwrap_or("?");
         let src = case["source"].as_str().unwrap();
-        for theme in THEMES {
+        // the texts at Mermaid's size limit are drawn in two themes only: they take long to rasterise
+        let themes = if src.len() > 10_000 { &THEMES[..2] } else { &THEMES[..] };
+        for theme in themes {
             match diagrid::mindmap::render(src, theme, false) {
                 Err(e) => problems.push(format!("{id}: {e}")),
                 Ok(r) => {
