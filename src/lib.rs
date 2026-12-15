@@ -24,5 +24,6 @@ pub mod render;
 pub mod run;
 pub mod state;
 pub mod text;
+pub mod zenuml;
 pub mod theme;
 pub mod tldraw;
