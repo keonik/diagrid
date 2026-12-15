@@ -45,6 +45,9 @@ static TABLE: &[Entry] = &[
     entry!("quadrant", quadrant, |h| h.starts_with("quadrantChart")),
     entry!("xychart", xychart, |h| h.starts_with("xychart")),
     entry!("radar", radar, |h| word(h, "radar-beta")),
+    entry!("sankey", sankey, |h| h.starts_with("sankey")),
+    entry!("packet", packet, |h| h.starts_with("packet")),
+    entry!("block", block, |h| h.starts_with("block")),
     entry!("usecase", usecase, |h| word(h, "usecase-beta")),
 ];
 
