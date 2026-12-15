@@ -51,6 +51,9 @@ fn main() {
             }
             Ok(diagrid::flow::Kind::Class) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
+                if let Some(f) = diagrid::scene::ExportFormat::from_path(&job.output) {
+                    return export("class", diagrid::class::scene(&src, &theme, job.fast), f, &job);
+                }
                 let r = diagrid::class::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
                 return match run::run_svg("class", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
@@ -62,6 +65,9 @@ fn main() {
             }
             Ok(diagrid::flow::Kind::State) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
+                if let Some(f) = diagrid::scene::ExportFormat::from_path(&job.output) {
+                    return export("state", diagrid::state::scene(&src, &theme, job.fast), f, &job);
+                }
                 let r = diagrid::state::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
                 return match run::run_svg("state", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
@@ -102,6 +108,29 @@ fn main() {
                 println!("{r}");
             }
             eprintln!("{}", done.summary);
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// a class or state diagram as a file for another drawing tool (`.excalidraw`, `.drawio`, `.tldr`)
+fn export(kind: &str, scene: Result<(diagrid::scene::Scene, Vec<String>), String>, format: diagrid::scene::ExportFormat, job: &run::Job) {
+    let done = scene.and_then(|(scene, notes)| {
+        if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(&job.output, diagrid::scene_export::write(&scene, format)).map_err(|e| format!("{}: {e}", job.output))?;
+        Ok((scene.items.len(), notes))
+    });
+    match done {
+        Ok((shapes, notes)) => {
+            for n in notes {
+                eprintln!("note: {n}");
+            }
+            eprintln!("{kind} | {shapes} shapes");
         }
         Err(e) => {
             eprintln!("{e}");

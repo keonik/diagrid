@@ -16,6 +16,7 @@ use crate::flow::plain_label;
 use crate::flowchart::LabelType;
 use crate::flowdraw::{Palette, Style};
 use crate::layered;
+use crate::scene::{Align, Dash, Head, Kind as Sk, Scene};
 use crate::text::Metrics;
 
 const FONT: f32 = 14.0;
@@ -340,14 +341,25 @@ fn direction(d: &str) -> layered::Direction {
     }
 }
 
-/// parse, build, lay out and draw a class diagram. `theme` is a preset name or a theme file (see
-/// [`crate::look`]), with the diagram's own `themeVariables` on top; `fast` trades layout quality for speed on big diagrams.
-pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+/// a diagram parsed, measured and laid out: what the SVG and the other formats are both drawn from
+struct Laid {
+    doc: Document,
+    palette: Palette,
+    views: Vec<NodeView>,
+    nodes: Vec<layered::Node>,
+    edges: Vec<layered::Edge>,
+    rel_labels: Vec<String>,
+    note_edges: Vec<(usize, usize)>,
+    cluster_titles: Vec<String>,
+    lay: layered::Layout,
+    skipped: usize,
+    t1: std::time::Duration,
+    t2: std::time::Duration,
+}
+
+fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: std::time::Instant) -> Result<Laid, String> {
     let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
-    let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
-    let tm = Tm::new(&metrics);
     let mut skipped = 0usize;
 
     // nodes: classes, then lollipop interfaces, then notes
@@ -430,13 +442,15 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     let params = layered::Params { direction: direction(doc.direction), fast, ..Default::default() };
     let lay = layered::layout(&nodes, &edges, &clusters, &params);
     let t2 = t0.elapsed();
+    Ok(Laid { doc, palette, views, nodes, edges, rel_labels, note_edges, cluster_titles, lay, skipped, t1, t2 })
+}
 
-    let svg = write_svg(&doc, &views, &nodes, &edges, &rel_labels, &note_edges, &lay, &cluster_titles, &palette, &tm);
-    let t3 = t0.elapsed();
-
+/// what the drawing leaves out
+fn left_out(l: &Laid) -> Vec<String> {
+    let doc = &l.doc;
     let mut notes = Vec::new();
-    if skipped > 0 {
-        notes.push(format!("{skipped} style properties are not drawn (only fill, stroke, stroke-width, stroke-dasharray and color are)"));
+    if l.skipped > 0 {
+        notes.push(format!("{} style properties are not drawn (only fill, stroke, stroke-width, stroke-dasharray and color are)", l.skipped));
     }
     let extra = doc.classes.iter().filter(|c| c.annotations.len() > 1).count();
     if extra > 0 {
@@ -449,8 +463,31 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     if doc.title.is_some() {
         notes.push("the front matter title is not drawn".into());
     }
+    notes
+}
+
+/// parse, build, lay out and draw a class diagram. `theme` is a preset name or a theme file (see
+/// [`crate::look`]), with the diagram's own `themeVariables` on top; `fast` trades layout quality for speed on big diagrams.
+pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
+    let t0 = std::time::Instant::now();
+    let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
+    let tm = Tm::new(&metrics);
+    let l = lay_out(src, theme, fast, &tm, t0)?;
+    let svg = write_svg(&l.doc, &l.views, &l.nodes, &l.edges, &l.rel_labels, &l.note_edges, &l.lay, &l.cluster_titles, &l.palette, &tm);
+    let t3 = t0.elapsed();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-    Ok(Rendered { svg, notes, phases: (ms(t1), ms(t2 - t1), ms(t3 - t2)) })
+    Ok(Rendered { svg, notes: left_out(&l), phases: (ms(l.t1), ms(l.t2 - l.t1), ms(t3 - l.t2)) })
+}
+
+/// The same drawing as a [`Scene`] for the other file formats: the same layout, the same routes
+/// and label places as [`render`]'s SVG.
+pub fn scene(src: &str, theme: &str, fast: bool) -> Result<(Scene, Vec<String>), String> {
+    let t0 = std::time::Instant::now();
+    let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
+    let tm = Tm::new(&metrics);
+    let l = lay_out(src, theme, fast, &tm, t0)?;
+    let sc = to_scene(&l, &tm);
+    Ok((sc, left_out(&l)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -571,6 +608,18 @@ fn orthogonal(route: &[(f32, f32)], vertical: bool) -> Vec<(f32, f32)> {
     out
 }
 
+/// The route of edge `k` as drawn: the layout's route with its ends on the faces of the boxes and
+/// right-angled steps. A loop (one box at both ends) keeps the layout's ends.
+fn final_route(lay: &layered::Layout, nodes: &[layered::Node], edges: &[layered::Edge], k: usize, vertical: bool) -> Option<Vec<(f32, f32)>> {
+    let route = lay.routes.get(k).filter(|r| r.len() >= 2)?;
+    let mut fixed = route.clone();
+    let rect = |i: usize| (lay.pos[i].0, lay.pos[i].1, nodes[i].w, nodes[i].h);
+    if edges[k].from != edges[k].to {
+        fix_ends(&mut fixed, rect(edges[k].from), rect(edges[k].to), vertical);
+    }
+    Some(orthogonal(&fixed, vertical))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges: &[layered::Edge], rel_labels: &[String], note_edges: &[(usize, usize)], lay: &layered::Layout, cluster_titles: &[String], p: &Palette, tm: &Tm) -> String {
     let (w, h) = (lay.size.0 + 20.0, lay.size.1 + 20.0);
@@ -604,16 +653,11 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
     let vertical = matches!(doc.direction, "TB" | "BT");
     let mut ends: Vec<Option<Vec<(f32, f32)>>> = Vec::with_capacity(edges.len());
     for (k, r) in doc.relations.iter().enumerate() {
-        let Some(route) = lay.routes.get(k).filter(|r| r.len() >= 2) else {
+        let Some(route) = final_route(lay, nodes, edges, k, vertical) else {
             ends.push(None);
             continue;
         };
-        let mut fixed = route.clone();
-        let rect = |i: usize| (lay.pos[i].0, lay.pos[i].1, nodes[i].w, nodes[i].h);
-        if edges[k].from != edges[k].to {
-            fix_ends(&mut fixed, rect(edges[k].from), rect(edges[k].to), vertical);
-        }
-        let route = &orthogonal(&fixed, vertical);
+        let route = &route;
         let mut pts = route.clone();
         let n = pts.len();
         let mut markers = String::new();
@@ -640,12 +684,9 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
         ends.push(Some(route.clone()));
     }
     for &(k, _) in note_edges {
-        let Some(route) = lay.routes.get(k).filter(|r| r.len() >= 2) else { continue };
+        let Some(route) = final_route(lay, nodes, edges, k, vertical) else { continue };
         o.push_str("<path d=\"");
-        let mut fixed = route.clone();
-        let rect = |i: usize| (lay.pos[i].0, lay.pos[i].1, nodes[i].w, nodes[i].h);
-        fix_ends(&mut fixed, rect(edges[k].from), rect(edges[k].to), vertical);
-        smooth(&mut o, &orthogonal(&fixed, vertical), 5.0);
+        smooth(&mut o, &route, 5.0);
         let _ = write!(o, "\" fill=\"none\" stroke=\"{}\" stroke-width=\"{LINE_W}\" stroke-dasharray=\"2\"/>", p.line);
     }
 
@@ -759,6 +800,154 @@ fn write_svg(doc: &Document, views: &[NodeView], nodes: &[layered::Node], edges:
     let _ = tm;
     o.push_str("</svg>");
     o
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// the same drawing as shapes, for the other file formats
+
+fn head_of(ty: &str) -> Head {
+    match ty {
+        "extension" => Head::Hollow,
+        "composition" => Head::Diamond,
+        "aggregation" => Head::DiamondOpen,
+        "dependency" => Head::Filled,
+        "lollipop" => Head::Circle,
+        _ => Head::None,
+    }
+}
+
+fn dash_of(d: &Option<String>) -> Dash {
+    if d.is_some() { Dash::Dashed } else { Dash::Solid }
+}
+
+fn width_of(s: &Option<String>, default: f32) -> f32 {
+    s.as_deref().and_then(|v| v.trim_end_matches("px").parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(default)
+}
+
+/// A single line of text as an SVG viewer shows it: runs of white space (a line break too) are one space.
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A text block with its first baseline at `baseline`, as the SVG places it: `x` is the centre for
+/// `Align::Center` and the left edge for `Align::Left`.
+#[allow(clippy::too_many_arguments)]
+fn put_text(sc: &mut Scene, role: &'static str, name: &str, group: Option<usize>, tm: &Tm, x: f32, baseline: f32, text: &str, size: f32, bold: bool, italic: bool, underline: bool, align: Align, color: &str) {
+    if text.trim().is_empty() {
+        return;
+    }
+    let k = size / FONT;
+    let lines = text.split('\n').count() as f32;
+    let w = tm.wide(text) * k * if bold { BOLD } else { 1.0 };
+    let (lh, base) = (LH * k, BASE * k);
+    let left = if align == Align::Center { x - w / 2.0 } else { x };
+    sc.push(role, name, group, Sk::Text { x: left, y: baseline - base, w, h: lh * lines, text: text.to_string(), size, line_h: lh, bold, italic, underline, align, color: color.to_string() });
+}
+
+fn to_scene(l: &Laid, tm: &Tm) -> Scene {
+    let (doc, p, views, nodes, edges, lay) = (&l.doc, &l.palette, &l.views, &l.nodes, &l.edges, &l.lay);
+    let (w, h) = (lay.size.0 + 20.0, lay.size.1 + 20.0);
+    let mut sc = Scene::new(-10.0, -10.0, w, h, &p.bg, "Class diagram");
+
+    for (i, title) in l.cluster_titles.iter().enumerate() {
+        let Some(&(x, y, cw, ch)) = lay.clusters.get(i) else { continue };
+        let g = sc.group();
+        sc.push("namespace", title, Some(g), Sk::Rect { x, y, w: cw, h: ch, radius: 0.0, fill: Some(p.cluster_fill.clone()), stroke: Some(p.cluster_stroke.clone()), sw: 1.0, dash: Dash::Solid });
+        if !title.is_empty() {
+            put_text(&mut sc, "namespace", title, Some(g), tm, x + cw / 2.0, y + 20.67, &one_line(title), FONT, false, false, false, Align::Center, &p.text);
+        }
+    }
+
+    // nodes; `shape[i]` is the item a link to node `i` joins
+    let mut shape: Vec<usize> = Vec::with_capacity(views.len());
+    let mut class_no = 0usize;
+    for (i, v) in views.iter().enumerate() {
+        let (x, y) = lay.pos[i];
+        let (nw, nh) = (nodes[i].w, nodes[i].h);
+        match &v.kind {
+            Kind::Class(b) => {
+                let tone = p.box_tone(&p.accents, &v.id, class_no, &p.row_text);
+                class_no += 1;
+                let (fill, stroke) = (b.fill.clone().unwrap_or(tone.fill), b.stroke.clone().unwrap_or(tone.stroke));
+                let sw = width_of(&b.stroke_w, 2.0);
+                let g = sc.group();
+                let gr = Some(g);
+                shape.push(sc.push("class", &v.id, gr, Sk::Rect { x, y, w: nw, h: nh, radius: 0.0, fill: Some(fill), stroke: Some(stroke.clone()), sw, dash: dash_of(&b.dash) }));
+                for d in b.div {
+                    sc.push("divider", &v.id, gr, Sk::Rule { x1: x, y1: y + d, x2: x + nw, y2: y + d, stroke: stroke.clone(), sw, dash: Dash::Solid });
+                }
+                let color = b.color.as_deref().unwrap_or(&p.row_text);
+                let cx = x + nw / 2.0;
+                let mut ty = y + PAD;
+                if let Some(a) = &b.annotation {
+                    put_text(&mut sc, "annotation", &v.id, gr, tm, cx, ty + BASE, &one_line(a), FONT, false, false, false, Align::Center, color);
+                    ty += LH;
+                }
+                put_text(&mut sc, "title", &v.id, gr, tm, cx, ty + BASE, &one_line(&b.title), FONT, true, false, false, Align::Center, color);
+                for (k, rows) in [&b.attrs, &b.methods].into_iter().enumerate() {
+                    let mut ry = y + b.div[k] + PAD;
+                    for (j, r) in rows.iter().enumerate() {
+                        if j > 0 {
+                            ry += ROW_GAP;
+                        }
+                        put_text(&mut sc, if k == 0 { "attribute" } else { "method" }, &v.id, gr, tm, x + PAD, ry + BASE, &r.text, FONT, false, r.classifier == b'*', r.classifier == b'$', Align::Left, color);
+                        ry += LH * r.text.split('\n').count() as f32;
+                    }
+                }
+            }
+            Kind::Interface(label) => {
+                put_text(&mut sc, "interface", &v.id, None, tm, x + nw / 2.0, y + nh / 2.0 + 4.6, &one_line(label), FONT, false, false, false, Align::Center, &p.text);
+                shape.push(sc.items.len() - 1);
+            }
+            Kind::Note(text) => {
+                let g = sc.group();
+                let r = sc.push("note", &v.id, Some(g), Sk::Rect { x, y, w: nw, h: nh, radius: 0.0, fill: Some(p.note_fill.clone()), stroke: Some(p.note_stroke.clone()), sw: 2.0, dash: Dash::Solid });
+                shape.push(r);
+                put_text(&mut sc, "note", &v.id, Some(g), tm, x + nw / 2.0, y + 6.0 + BASE, text, FONT, false, false, false, Align::Center, &p.note_text);
+            }
+        }
+    }
+
+    // relationships, then the dotted lines of notes
+    let vertical = matches!(doc.direction, "TB" | "BT");
+    let mut routes: Vec<Option<Vec<(f32, f32)>>> = Vec::with_capacity(doc.relations.len());
+    for (k, r) in doc.relations.iter().enumerate() {
+        let route = final_route(lay, nodes, edges, k, vertical);
+        if let Some(route) = &route {
+            let name = format!("{} {}", r.start.id, r.end.id);
+            sc.push("relation", &name, None, Sk::Link { pts: route.clone(), color: p.line.clone(), sw: LINE_W, dash: if r.line == "dotted" { Dash::Dotted } else { Dash::Solid }, start: head_of(r.start.r#type), end: head_of(r.end.r#type), from: Some(shape[edges[k].from]), to: Some(shape[edges[k].to]), rounded: true });
+        }
+        routes.push(route);
+    }
+    for &(k, _) in &l.note_edges {
+        let Some(route) = final_route(lay, nodes, edges, k, vertical) else { continue };
+        sc.push("note-link", "", None, Sk::Link { pts: route, color: p.line.clone(), sw: LINE_W, dash: Dash::Dotted, start: Head::None, end: Head::None, from: Some(shape[edges[k].from]), to: Some(shape[edges[k].to]), rounded: true });
+    }
+
+    // relationship labels and cardinalities
+    for (k, r) in doc.relations.iter().enumerate() {
+        if let (Some(Some((lx, ly))), false) = (lay.labels.get(k), l.rel_labels[k].is_empty()) {
+            let (lw, lh) = edges[k].label.unwrap_or((0.0, 0.0));
+            let g = sc.group();
+            sc.push("label", &l.rel_labels[k], Some(g), Sk::Rect { x: *lx, y: *ly, w: lw, h: lh, radius: 6.0, fill: Some(p.label_bg.clone()), stroke: Some(p.line.clone()), sw: 1.0, dash: Dash::Solid });
+            put_text(&mut sc, "label", &l.rel_labels[k], Some(g), tm, lx + lw / 2.0, ly + lh / 2.0 + 4.4, &one_line(&l.rel_labels[k]), FONT, false, false, false, Align::Center, &p.text);
+        }
+        let Some(route) = &routes[k] else { continue };
+        let n = route.len();
+        for (text, at, back) in [(&r.start.multiplicity, route[0], route[1]), (&r.end.multiplicity, route[n - 1], route[n - 2])] {
+            let Some(text) = text.as_deref().filter(|t| !t.is_empty()) else { continue };
+            let Some(d) = unit(at, back) else { continue };
+            let mut nrm = (-d.1, d.0);
+            if nrm.1 < -0.01 || (nrm.1.abs() <= 0.01 && nrm.0 < 0.0) {
+                nrm = (-nrm.0, -nrm.1);
+            }
+            let c = (at.0 + d.0 * 12.0 + nrm.0 * 13.0, at.1 + d.1 * 12.0 + nrm.1 * 13.0);
+            put_text(&mut sc, "cardinality", text, None, tm, c.0, c.1 + 4.0, &one_line(&plain(text)), 11.0, false, false, false, Align::Center, &p.text);
+        }
+    }
+    sc.fit();
+    sc
 }
 
 #[cfg(test)]

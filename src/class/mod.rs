@@ -32,7 +32,7 @@ mod lex;
 mod model;
 mod parse;
 
-pub use draw::{Rendered, render};
+pub use draw::{Rendered, render, scene};
 pub use model::{Callback, Class, Document, End, Interface, Member, Namespace, Note, Relation, StyleClass};
 
 /// The limits Mermaid puts on a diagram: the text's length in UTF-16 units, relationships,

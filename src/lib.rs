@@ -41,6 +41,8 @@ pub mod pie;
 pub mod radar;
 pub mod quadrant;
 pub mod run;
+pub mod scene;
+pub mod scene_export;
 pub mod sequence;
 pub mod sankey;
 pub mod state;
