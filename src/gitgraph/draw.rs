@@ -1506,7 +1506,7 @@ mod tests {
         for name in PRESETS {
             let look = Look::preset(name).unwrap();
             for geo in [default_geo(), classic_geo()] {
-                let mut p = Paints::new(&look, &geo, &none);
+                let p = Paints::new(&look, &geo, &none);
                 let kind = if geo.node_colors { "default geometry" } else { "classic geometry" };
                 let mut check = |what: &str, a: &str, b: &str, min: f32| {
                     let c = contrast(a, b);
