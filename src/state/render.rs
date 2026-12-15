@@ -11,6 +11,7 @@ use super::model::{Document, FxMap, Limits};
 use crate::flowchart::LabelType;
 use crate::flowdraw::{Palette, Style};
 use crate::layered;
+use crate::scene::{Align, Dash, Head, Kind as Sk, Scene};
 use crate::text::Metrics;
 
 /// What [`render`] makes.
@@ -936,11 +937,20 @@ struct Geo {
     size: (f32, f32),
 }
 
-fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> String {
-    let (finals, labels) = final_routes(d, g, me);
-    // the routes and labels may reach past what the layout measured (a loop on a composite state)
+/// where the canvas sits: the routes and labels may reach past what the layout measured (a loop on
+/// a composite state), and a title needs room above
+struct Canvas {
+    /// the extent of the drawing itself
+    size: (f32, f32),
+    x0: f32,
+    title_h: f32,
+    w: f32,
+    h: f32,
+}
+
+fn canvas(doc: &Document, d: &Drawing, g: &Geo, finals: &[Vec<P>], labels: &[Option<P>], me: &Meas) -> Canvas {
     let mut size = g.size;
-    for r in &finals {
+    for r in finals {
         for p in r {
             size.0 = size.0.max(p.0);
             size.1 = size.1.max(p.1);
@@ -964,6 +974,12 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> String 
         x0 -= (title_w - w) / 2.0;
         w = title_w;
     }
+    Canvas { size, x0, title_h, w, h }
+}
+
+fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> String {
+    let (finals, labels) = final_routes(d, g, me);
+    let Canvas { size, x0, title_h, w, h } = canvas(doc, d, g, &finals, &labels, me);
     let mut o = String::with_capacity(1536 + d.nodes.len() * 300 + d.edges.len() * 260 + d.texts.len() * 60);
     o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"");
     num(&mut o, x0);
@@ -1364,6 +1380,164 @@ fn draw(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> String 
     o
 }
 
+// ---------------------------------------------------------------------------------------------
+// the same drawing as shapes, for the other file formats
+
+fn dash_of(d: &Option<String>) -> Dash {
+    if d.is_some() { Dash::Dashed } else { Dash::Solid }
+}
+
+fn width_of(s: Option<&str>, default: f32) -> f32 {
+    s.and_then(|v| v.trim_end_matches("px").parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(default)
+}
+
+/// a block of text lines whose first baseline is `baseline`, centred on `cx`
+#[allow(clippy::too_many_arguments)]
+fn put_text(sc: &mut Scene, role: &'static str, name: &str, group: Option<usize>, me: &Meas, cx: f32, baseline: f32, lines: &[&str], size: f32, color: &str) {
+    let k = size / FONT;
+    let w = lines.iter().map(|l| me.w(l)).fold(0.0, f32::max) * k;
+    sc.push(role, name, group, Sk::Text { x: cx - w / 2.0, y: baseline - 12.67 * k, w, h: LH * k * lines.len() as f32, text: lines.join("\n"), size, line_h: LH * k, bold: false, italic: false, underline: false, align: Align::Center, color: color.to_string() });
+}
+
+fn to_scene(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> Scene {
+    let (finals, labels) = final_routes(d, g, me);
+    let c = canvas(doc, d, g, &finals, &labels, me);
+    let mut sc = Scene::new(c.x0, -10.0 - c.title_h, c.w, c.h, &p.bg, "State diagram");
+    let lines = |t0: u32, n: u32| -> Vec<&str> { (0..n).map(|j| d.texts[(t0 + j) as usize].as_str()).collect() };
+    if let Some(t) = &doc.title {
+        put_text(&mut sc, "title", t, None, me, c.size.0 / 2.0, -10.0, &[t.as_str()], 18.0, &p.text);
+    }
+
+    // composite states, outermost first
+    let mut cluster_item = vec![usize::MAX; d.clusters.len()];
+    for &i in &d.order {
+        let cl = &d.clusters[i];
+        let (x, y, cw, ch) = g.cl_rect[i];
+        if cw <= 0.0 || ch <= 0.0 || cl.region {
+            continue;
+        }
+        let st = (cl.style != NONE).then(|| &d.styles[cl.style as usize]);
+        let fill = st.and_then(|s| s.fill.as_deref());
+        let stroke = st.and_then(|s| s.stroke.as_deref()).unwrap_or(&p.node_stroke);
+        let sw = width_of(st.and_then(|s| s.stroke_width.as_deref()), 2.0);
+        let inner = fill.unwrap_or(if cl.depth % 2 == 0 { &p.bg } else { &p.cluster_fill });
+        let name = lines(cl.t0, cl.nt).join(" ");
+        let gr = sc.group();
+        cluster_item[i] = sc.push("composite", &name, Some(gr), Sk::Rect { x, y, w: cw, h: ch, radius: 12.0, fill: Some(fill.unwrap_or(&p.node_fill).to_string()), stroke: Some(stroke.to_string()), sw, dash: Dash::Solid });
+        sc.push("composite", &name, Some(gr), Sk::Rect { x, y: y + TITLE_H, w: cw, h: (ch - TITLE_H).max(0.0), radius: 0.0, fill: Some(inner.to_string()), stroke: Some(stroke.to_string()), sw, dash: Dash::Solid });
+        let color = st.and_then(|s| s.color.as_deref()).unwrap_or(&p.node_text);
+        if cl.nt > 0 {
+            put_text(&mut sc, "composite-title", &name, Some(gr), me, x + cw / 2.0, y + 20.7, &lines(cl.t0, cl.nt), FONT, color);
+        }
+        let regions: Vec<usize> = cl.children.iter().copied().filter(|&k| d.clusters[k].region).collect();
+        if regions.len() > 1 {
+            let mut rs: Vec<(f32, f32, f32, f32)> = regions.iter().map(|&k| g.cl_rect[k]).collect();
+            let horizontal = matches!(d.direction, layered::Direction::LR | layered::Direction::RL);
+            if horizontal {
+                rs.sort_by(|a, b| a.1.total_cmp(&b.1));
+            } else {
+                rs.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+            for k in 1..rs.len() {
+                let (a, b) = (rs[k - 1], rs[k]);
+                if horizontal {
+                    let m = ((a.1 + a.3) + b.1) / 2.0;
+                    sc.push("region-divider", &name, Some(gr), Sk::Rule { x1: x, y1: m, x2: x + cw, y2: m, stroke: stroke.to_string(), sw, dash: Dash::Dashed });
+                } else {
+                    let m = ((a.0 + a.2) + b.0) / 2.0;
+                    sc.push("region-divider", &name, Some(gr), Sk::Rule { x1: m, y1: y + TITLE_H, x2: m, y2: y + ch, stroke: stroke.to_string(), sw, dash: Dash::Dashed });
+                }
+            }
+        }
+    }
+
+    // states
+    let mut node_item = vec![usize::MAX; d.nodes.len()];
+    for (i, n) in d.nodes.iter().enumerate() {
+        if n.sh == Sh::Hidden {
+            continue;
+        }
+        let (x, y) = g.pos[i];
+        let (cx, cy) = (x + n.w / 2.0, y + n.h / 2.0);
+        let st = (n.style != NONE).then(|| &d.styles[n.style as usize]);
+        let name = if n.state != NONE { doc.states[n.state as usize].id.clone() } else { String::new() };
+        let stroke = st.and_then(|s| s.stroke.clone()).unwrap_or_else(|| p.node_stroke.clone());
+        let fill = st.and_then(|s| s.fill.clone()).unwrap_or_else(|| p.node_fill.clone());
+        let sw = width_of(st.and_then(|s| s.stroke_width.as_deref()), 2.0);
+        let dash = dash_of(&st.and_then(|s| s.dash.clone()));
+        match n.sh {
+            Sh::Start => {
+                node_item[i] = sc.push("start", &name, None, Sk::Ellipse { x: cx - 7.0, y: cy - 7.0, w: 14.0, h: 14.0, fill: Some(p.line.clone()), stroke: None, sw: 0.0 });
+            }
+            Sh::End => {
+                let gr = sc.group();
+                node_item[i] = sc.push("end", &name, Some(gr), Sk::Ellipse { x: cx - 7.0, y: cy - 7.0, w: 14.0, h: 14.0, fill: Some(p.node_fill.clone()), stroke: Some(p.line.clone()), sw: 2.0 });
+                sc.push("end", &name, Some(gr), Sk::Ellipse { x: cx - 2.5, y: cy - 2.5, w: 5.0, h: 5.0, fill: Some(p.node_stroke.clone()), stroke: Some(p.node_stroke.clone()), sw: 2.0 });
+            }
+            Sh::Fork => {
+                node_item[i] = sc.push("fork", &name, None, Sk::Rect { x, y, w: n.w, h: n.h, radius: 0.0, fill: Some(p.line.clone()), stroke: None, sw: 0.0, dash: Dash::Solid });
+            }
+            Sh::Choice => {
+                node_item[i] = sc.push("choice", &name, None, Sk::Diamond { x: cx - 14.0, y: cy - 14.0, w: 28.0, h: 28.0, fill: Some(fill), stroke: Some(stroke), sw });
+            }
+            Sh::Note => {
+                let gr = sc.group();
+                node_item[i] = sc.push("note", &name, Some(gr), Sk::Rect { x, y, w: n.w, h: n.h, radius: 0.0, fill: Some(p.note_fill.clone()), stroke: Some(p.note_stroke.clone()), sw: 2.0, dash: Dash::Solid });
+                if n.nt > 0 {
+                    put_text(&mut sc, "note", &name, Some(gr), me, cx, y + 15.0 + 12.67, &lines(n.t0, n.nt), FONT, &p.note_text);
+                }
+            }
+            Sh::Box => {
+                let gr = sc.group();
+                node_item[i] = sc.push("state", &name, Some(gr), Sk::Rect { x, y, w: n.w, h: n.h, radius: 5.0, fill: Some(fill), stroke: Some(stroke.clone()), sw, dash });
+                let color = st.and_then(|s| s.color.as_deref()).unwrap_or(&p.node_text);
+                if n.nt > 0 {
+                    put_text(&mut sc, "state-title", &name, Some(gr), me, cx, y + 8.0 + 12.67, &lines(n.t0, n.nt), FONT, color);
+                }
+                if n.nd > 0 {
+                    let dy = y + 8.0 + n.nt as f32 * LH + 4.0;
+                    sc.push("divider", &name, Some(gr), Sk::Rule { x1: x, y1: dy, x2: x + n.w, y2: dy, stroke, sw: width_of(st.and_then(|s| s.stroke_width.as_deref()), 2.0), dash: Dash::Solid });
+                    put_text(&mut sc, "state-description", &name, Some(gr), me, cx, dy + 4.0 + 12.67, &lines(n.t0 + n.nt, n.nd), FONT, color);
+                }
+            }
+            Sh::Hidden => {}
+        }
+    }
+
+    // transitions and the dotted lines of notes
+    for (k, e) in d.edges.iter().enumerate() {
+        let pts = &finals[k];
+        if pts.len() < 2 {
+            continue;
+        }
+        let end_of = |node: u32, cluster: u32| -> Option<usize> {
+            let it = if cluster != NONE { cluster_item.get(cluster as usize).copied() } else { node_item.get(node as usize).copied() };
+            it.filter(|&i| i != usize::MAX)
+        };
+        let (from, to) = (end_of(e.from, e.from_cluster), end_of(e.to, e.to_cluster));
+        let (dash, end) = if e.note { (Dash::Dotted, Head::None) } else { (Dash::Solid, Head::Filled) };
+        let name = if e.note { "note".to_string() } else { format!("{}", k) };
+        sc.push(if e.note { "note-link" } else { "transition" }, &name, None, Sk::Link { pts: pts.clone(), color: p.line.clone(), sw: 2.0, dash, start: Head::None, end, from, to, rounded: true });
+    }
+
+    // transition labels
+    for (k, e) in d.edges.iter().enumerate() {
+        let (Some(Some((lx, ly))), true) = (labels.get(k), e.nt > 0) else { continue };
+        let mut lw: f32 = 0.0;
+        for j in 0..e.nt {
+            lw = lw.max(me.w(&d.texts[(e.t0 + j) as usize]));
+        }
+        let (lw, lh) = (lw + 8.0, e.nt as f32 * LH + 8.0);
+        let ls = lines(e.t0, e.nt);
+        let name = ls.join(" ");
+        let gr = sc.group();
+        sc.push("label", &name, Some(gr), Sk::Rect { x: *lx, y: *ly, w: lw, h: lh, radius: 6.0, fill: Some(p.label_bg.clone()), stroke: Some(p.line.clone()), sw: 1.0, dash: Dash::Solid });
+        put_text(&mut sc, "label", &name, Some(gr), me, lx + lw / 2.0, ly + 4.0 + 11.4, &ls, FONT, &p.text);
+    }
+    sc.fit();
+    sc
+}
+
 /// `class="s"` or the attributes of a custom style
 fn shape_attrs(o: &mut String, st: Option<&Style>) {
     match st {
@@ -1431,6 +1605,21 @@ pub fn render_document(doc: &Document, theme: &str, fast: bool) -> Result<Render
 }
 
 fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: std::time::Instant) -> Result<Rendered, String> {
+    let (svg, notes, phases) = render_doc_with(doc, palette, fast, t0, draw)?;
+    Ok(Rendered { svg, notes, phases })
+}
+
+/// the same drawing as a [`Scene`] for the other file formats: the same layout, routes and label
+/// places as [`render`]'s SVG
+pub fn scene(src: &str, theme: &str, fast: bool) -> Result<(Scene, Vec<String>), String> {
+    let t0 = std::time::Instant::now();
+    let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
+    let doc = super::parse_with(src, &Limits::NONE)?;
+    let (sc, notes, _) = render_doc_with(&doc, &palette, fast, t0, to_scene)?;
+    Ok((sc, notes))
+}
+
+fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: std::time::Instant, out: impl FnOnce(&Document, &Drawing, &Geo, &Palette, &Meas) -> T) -> Result<(T, Vec<String>, (f64, f64, f64)), String> {
     let m = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let me = Meas::new(&m);
     let mut notes = Vec::new();
@@ -1497,10 +1686,10 @@ fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: std::time::Inst
         labels[lay_of[i]] = l;
     }
     let geo = Geo { pos: lay.pos, routes, labels, cl_rect, size: lay.size };
-    let svg = draw(doc, &d, &geo, palette, &me);
+    let svg = out(doc, &d, &geo, palette, &me);
     let t3 = t0.elapsed();
     let ms = |x: std::time::Duration| x.as_secs_f64() * 1000.0;
-    Ok(Rendered { svg, notes, phases: (ms(t1), ms(t2 - t1), ms(t3 - t2)) })
+    Ok((svg, notes, (ms(t1), ms(t2 - t1), ms(t3 - t2))))
 }
 
 /// the clusters with parents before children (breadth first from the roots); sets each one's depth

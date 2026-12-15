@@ -34,7 +34,7 @@ mod prep;
 mod render;
 mod yaml;
 
-pub use render::{Rendered, render, render_document};
+pub use render::{Rendered, render, render_document, scene};
 pub use model::{Class, Document, Embed, Limits, Link, Note, Region, State, Transition};
 
 /// Parse a Mermaid `stateDiagram` / `stateDiagram-v2`, with Mermaid's default [`Limits`] (50,000
