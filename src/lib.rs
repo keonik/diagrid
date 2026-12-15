@@ -13,6 +13,7 @@ pub mod flowchart;
 pub mod flowdraw;
 pub mod generator;
 pub mod graph;
+pub mod info;
 pub mod layered;
 pub mod layout;
 pub mod look;
