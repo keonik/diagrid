@@ -43,6 +43,9 @@ pub fn parse_with(src: &str, limits: &Limits) -> Result<Document, String> {
             return Err(format!("The diagram text is {n} characters long, over the limit of {}.", limits.max_source_length));
         }
     }
+    if !prep::detect(src)? {
+        return Err("No diagram type detected: a gantt chart starts with `gantt`".into());
+    }
     let prepared = prep::prepare(src)?;
     let toks = lex::lex(&prepared.text);
     parse::parse(&prepared.text, &toks, limits, prepared.title)

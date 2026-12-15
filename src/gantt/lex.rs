@@ -270,9 +270,10 @@ impl Lexer<'_> {
             self.p = e;
             return true;
         }
-        // `[^\}]%` after one character
-        let q = p + self.t[p..].chars().next().map_or(1, char::len_utf8);
-        if c != b'}' && b.get(q) == Some(&b'%') && q < self.n {
+        // `[^\}]%` after one UTF-16 unit: an astral character is two, so no `%` follows its first
+        let w = self.t[p..].chars().next().map_or(1, char::len_utf8);
+        let q = p + w;
+        if c != b'}' && w < 4 && b.get(q) == Some(&b'%') && q < self.n {
             self.p = self.line_end(q);
             return true;
         }

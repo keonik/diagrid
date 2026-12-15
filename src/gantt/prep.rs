@@ -449,3 +449,98 @@ pub(crate) fn prepare(src: &str) -> Result<Prepared, String> {
     s.push('\n');
     Ok(Prepared { text: s, title })
 }
+
+/// every directive (a `%%{` with a name) from `from` on: its start and end
+fn directive_ranges(text: &str, from: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut next = text[from..].find("%%{").map(|p| p + from);
+    while let Some(at) = next {
+        match directive_end(text, at) {
+            Some(end) => {
+                out.push((at, end));
+                next = text[end..].find("%%{").map(|p| p + end);
+            }
+            None => next = text[at + 3..].find("%%{").map(|p| p + at + 3),
+        }
+    }
+    out
+}
+
+/// core's `diagramStart`: the offset after the front matter, whitespace, `%%` comments and
+/// directives
+fn diagram_start(src: &str, body_start: usize, dirs: &[(usize, usize)]) -> usize {
+    let skip = |from: usize| -> usize {
+        let mut i = from;
+        loop {
+            i = spaces(src, i);
+            if !src[i..].starts_with("%%") || (src[i + 2..].starts_with('{') && dirs.iter().any(|d| d.0 == i)) {
+                return i;
+            }
+            match src[i..].find('\n') {
+                Some(p) => i += p,
+                None => return src.len(),
+            }
+        }
+    };
+    let mut i = skip(body_start);
+    for &(s, e) in dirs {
+        if e <= i {
+            continue;
+        }
+        if s > i {
+            break;
+        }
+        i = skip(e);
+    }
+    i
+}
+
+/// `detectGantt` on one text: `/^\s*gantt/` after the front matter, directives and comments
+fn starts_gantt(text: &str) -> Result<bool, String> {
+    let (body_start, ..) = front_matter(text)?;
+    let dirs = directive_ranges(text, body_start);
+    Ok(text[diagram_start(text, body_start, &dirs)..].starts_with("gantt"))
+}
+
+/// core's `detectText`: the text from `start` without directives and with each `%%` comment cut
+/// from its line (a comment on the last line, with no line break after it, stays)
+fn detect_text(src: &str, start: usize, dirs: &[(usize, usize)]) -> String {
+    let mut text = String::new();
+    let mut at = start;
+    for &(s, e) in dirs {
+        if e <= at {
+            continue;
+        }
+        text.push_str(&src[at..at.max(s)]);
+        at = e;
+    }
+    text.push_str(&src[at..]);
+    let mut out = String::new();
+    let mut from = 0;
+    while let Some(p) = text[from.min(text.len())..].find("%%") {
+        let c = from + p;
+        let Some(eol) = text[c..].find('\n').map(|q| q + c) else { break };
+        let line = text[..c].rfind('\n').map_or(0, |q| q + 1);
+        out.push_str(&text[from..line]);
+        out.push_str(text[line..c].trim_end_matches(super::yaml::is_js_space));
+        from = eol;
+    }
+    if from == 0 { text } else { out + &text[from..] }
+}
+
+/// Whether Mermaid's detector takes the text for a gantt chart: the body from the diagram's
+/// start, or else the same with directives removed and `%%` comments cut from their lines, starts
+/// with `gantt` (case-sensitive, no word boundary).
+pub(crate) fn detect(src: &str) -> Result<bool, String> {
+    let (body_start, ..) = front_matter(src)?;
+    let dirs = directive_ranges(src, body_start);
+    let start = diagram_start(src, body_start, &dirs);
+    let body = &src[start..];
+    if starts_gantt(body)? {
+        return Ok(true);
+    }
+    if !body.contains("%%") {
+        return Ok(false);
+    }
+    starts_gantt(&detect_text(src, start, &dirs))
+}
