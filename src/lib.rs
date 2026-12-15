@@ -1,13 +1,19 @@
 //! diagrid: Mermaid `erDiagram` text, Prisma schemas and box-and-edge graphs to SVG, PNG and
 //! Excalidraw, with no browser. The binary (`src/main.rs`) is a thin command line over this.
 
+<<<<<<< HEAD
 pub mod c4;
+=======
+pub mod agentflow;
+pub mod architecture;
+>>>>>>> 1fdd957d3e0ea742ec8718206e34286ec2fe3970
 pub mod check;
 pub mod class;
 pub mod diagrams;
 pub mod dmmf;
 pub mod drawio;
 pub mod er;
+pub mod eventmodeling;
 pub mod excalidraw;
 pub mod flow;
 pub mod flow_export;
