@@ -3,6 +3,7 @@
 //! builder (Mermaid's `GitGraphState`: `commit`, `branch`, `merge`, `cherryPick`, `checkout`) as
 //! it is read. It stops at the first problem: Mermaid rejects the same texts.
 //!
+//! ```text
 //!     GitGraph: NEWLINE* ("gitGraph" | "gitGraph" ":" | "gitGraph:" | "gitGraph" Direction ":")
 //!               (NEWLINE | TitleAndAccessibilities | Statement)*
 //!     Commit: "commit" ("id:" STRING | "msg:"? STRING | "tag:" STRING | "type:" CommitType)* EOL
@@ -11,6 +12,7 @@
 //!     Checkout: ("checkout" | "switch") (REFERENCE | STRING) EOL
 //!     CherryPicking: "cherry-pick" ("id:" STRING | "tag:" STRING | "parent:" STRING)* EOL
 //!     EOL: NEWLINE+ | EOF
+//! ```
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
