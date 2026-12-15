@@ -23,6 +23,7 @@ pub mod parse;
 pub mod render;
 pub mod requirement;
 pub mod run;
+pub mod sequence;
 pub mod state;
 pub mod usecase;
 pub mod text;
