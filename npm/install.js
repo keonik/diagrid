@@ -16,7 +16,12 @@ if (!name) {
 }
 const url = `https://github.com/keonik/eel/releases/download/v${version}/eel-v${version}-${name}.tar.gz`;
 const dir = path.join(__dirname, "bin");
-const tmp = path.join(dir, "eel.tar.gz");
+const exe = process.platform === "win32" ? "eel.exe" : "eel";
+fs.mkdirSync(dir, { recursive: true });
+// Its own folder, then a rename, so two first runs at once never see half a binary
+const tmpDir = fs.mkdtempSync(path.join(dir, "download-"));
+const tmp = path.join(tmpDir, "eel.tar.gz");
+process.on("exit", () => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
 function get(u, done, hops = 0) {
   https.get(u, { headers: { "user-agent": "eel-npm-install" } }, (res) => {
@@ -26,9 +31,8 @@ function get(u, done, hops = 0) {
   }).on("error", (e) => { console.error(`eel: ${e.message}`); process.exit(1); });
 }
 
-fs.mkdirSync(dir, { recursive: true });
 get(url, () => {
-  execFileSync("tar", ["xzf", tmp, "-C", dir, process.platform === "win32" ? "eel.exe" : "eel"]);
-  fs.unlinkSync(tmp);
-  if (process.platform !== "win32") fs.chmodSync(path.join(dir, "eel"), 0o755);
+  execFileSync("tar", ["xzf", tmp, "-C", tmpDir, exe]);
+  if (process.platform !== "win32") fs.chmodSync(path.join(tmpDir, exe), 0o755);
+  fs.renameSync(path.join(tmpDir, exe), path.join(dir, exe));
 });
