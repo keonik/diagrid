@@ -39,14 +39,19 @@ fn generate(params: &Value) -> Result<(), String> {
     }
     let output = params.pointer("/generator/output/value").and_then(Value::as_str).unwrap_or("./prisma/ERD.svg").to_string();
     let ext = std::path::Path::new(&output).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !matches!(ext.as_str(), "svg" | "png" | "excalidraw" | "drawio" | "tldr") {
-        return Err(format!("eel writes .svg, .png, .excalidraw, .drawio and .tldr, not \".{ext}\". Change `output`."));
+    if !matches!(ext.as_str(), "svg" | "png" | "excalidraw" | "drawio" | "tldr" | "md") {
+        return Err(format!("eel writes .svg, .png, .excalidraw, .drawio, .tldr and .md, not \".{ext}\". Change `output`."));
     }
     let datamodel = params.pointer("/dmmf/datamodel").ok_or("Datamodel is missing from generator options")?;
     let schema = params.get("datamodel").and_then(Value::as_str).unwrap_or("");
     let model = dmmf::model_from_dmmf(datamodel, schema, &opts(&config));
     if model.entities.is_empty() {
         return Err("no models to draw (everything was filtered out?)".into());
+    }
+    if ext == "md" {
+        crate::markdown::write(&crate::markdown::er(&model), &output)?;
+        println!("{} entities, {} relations", model.entities.len(), model.rels.len());
+        return Ok(());
     }
     let job = run::Job {
         output,
