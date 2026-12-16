@@ -9,14 +9,19 @@
 //!    chain that is fanned out again at the end;
 //! 3. ranking: longest path plus weighted slack-balancing sweeps (O(V+E));
 //! 4. long edges and labels become dummy nodes (a label gets a dummy of its own size on the middle
-//!    rank of its edge, so it never overlaps a node);
+//!    rank of its edge, so it never overlaps a node); a dummy on a rank covered by a cluster that
+//!    holds one end of its edge belongs to that cluster, so an edge into or out of a cluster runs
+//!    inside it, as through a port in its border, instead of forcing the cluster aside;
 //! 5. crossing minimisation: DFS initial order, weighted barycentre sweeps with a capped count,
 //!    best-order tracking by an O(E log V) crossing counter, optional transposition;
 //! 6. x coordinates: Brandes-Koepf (four alignments, balanced); y from rank heights;
 //! 7. clusters: during ordering each cluster is a contiguous block per rank with sibling clusters in
 //!    one consistent global order; after BK a constraint DAG (cluster left/right borders as
 //!    variables) is solved forwards and backwards from the BK positions and the two solutions are
-//!    averaged, which keeps every rectangle around its members and away from everything else;
+//!    averaged, which gives a feasible start; then, like Mermaid's group layout, every cluster is
+//!    laid out on its own, innermost first, and placed in its parent as a rigid block: each level
+//!    minimises its own edges' lengths under the separation constraints (projected Jacobi steps
+//!    with momentum, the projection by a VPSC block solver), ignoring edges that leave it;
 //! 8. routes through the dummy positions, clipped to the node boxes, with collinear points dropped.
 //!
 //! Everything is computed in "TB" space and transformed for `LR`, `RL`, `BT` at the very end (the
@@ -743,6 +748,10 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     prof.mark("layout edges");
     // ---------------------------------------------------------------- items: nodes, dummies, placeholders
     let extra: usize = (0..nl).map(|le| (nrank[le_b[le] as usize] - nrank[le_a[le] as usize]) as usize - 1).sum();
+    // clusters laid out level by level (edges through cluster ports, per-cluster x refinement) up
+    // to this many items; past it the refinement would cost several times the rest of the layout,
+    // so huge graphs keep the plain cluster fix
+    let hier = ncl > 0 && n + extra <= 30_000;
     let cap = n + extra + 8;
     let mut g = G {
         n: 0,
@@ -775,11 +784,54 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let mut chain_s = vec![0u32; nl + 1];
     let mut chain: Vec<u32> = Vec::with_capacity(extra);
     let mut label_item = vec![NONE; nl];
+    // rank span of every cluster from its real nodes: an edge that leaves or enters a cluster runs
+    // inside it on the ranks it covers (as through a port in its border), so the cluster does not
+    // have to make room beside the edge
+    let (mut nsmin, mut nsmax) = (vec![u32::MAX; ncl], vec![0u32; ncl]);
+    if ncl > 0 {
+        for v in 0..n {
+            let c = inp.node_cl[v];
+            if c != NONE {
+                nsmin[c as usize] = nsmin[c as usize].min(nrank[v]);
+                nsmax[c as usize] = nsmax[c as usize].max(nrank[v]);
+            }
+        }
+        for c in (0..ncl).rev() {
+            let q = cl[c].parent;
+            if q != NONE && nsmin[c] != u32::MAX {
+                nsmin[q as usize] = nsmin[q as usize].min(nsmin[c]);
+                nsmax[q as usize] = nsmax[q as usize].max(nsmax[c]);
+            }
+        }
+    }
+    // the deepest cluster on the way up from `c` (below `stop`) whose span covers rank `j`
+    let covering = |mut c: u32, stop: u32, j: u32| -> Option<(u32, u32)> {
+        while c != stop && c != NONE {
+            let ci = c as usize;
+            if nsmin[ci] <= j && j <= nsmax[ci] {
+                return Some((c, cdepth[ci]));
+            }
+            c = cl[ci].parent;
+        }
+        None
+    };
     for le in 0..nl {
         chain_s[le] = chain.len() as u32;
         let (a, b) = (le_a[le] as usize, le_b[le] as usize);
         let span = nrank[b] - nrank[a];
-        let par = if ncl > 0 { lca(cl, &cdepth, inp.node_cl[a], inp.node_cl[b]) } else { NONE };
+        let lc = if ncl > 0 { lca(cl, &cdepth, inp.node_cl[a], inp.node_cl[b]) } else { NONE };
+        let par_at = |j: u32| -> u32 {
+            if !hier {
+                return lc;
+            }
+            let r = nrank[a] + j;
+            match (covering(inp.node_cl[a], lc, r), covering(inp.node_cl[b], lc, r)) {
+                (Some((ca, da)), Some((cb, db))) => if db > da { cb } else { ca },
+                (Some((ca, _)), None) => ca,
+                (None, Some((cb, _))) => cb,
+                (None, None) => lc,
+            }
+        };
         let lab_j = if le_label[le].is_some() { span / 2 } else { 0 };
         let dw = if le_gs[le] > 1 { (le_gs[le] - 1) as f32 * p.fan } else { 0.0 };
         for j in 1..span {
@@ -796,7 +848,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
                 g.kind.push(1);
             }
             g.rank.push(nrank[a] + j);
-            g.par.push(par);
+            g.par.push(par_at(j));
             chain.push(id);
         }
     }
@@ -1157,7 +1209,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     // ---------------------------------------------------------------- cluster x extents
     let mut cl_lr: Vec<(f32, f32)> = vec![(0.0, 0.0); ncl];
     if ncl > 0 {
-        cluster_fix(&g, cl, &cdepth, p, &mut xc, &mut cl_lr);
+        cluster_fix(&g, cl, &cdepth, p, hier, &mut xc, &mut cl_lr);
     }
 
     // ---------------------------------------------------------------- bounds and shift
@@ -2125,7 +2177,7 @@ fn brandes_koepf(g: &G, sep_after: &[f32], p: &Params) -> Vec<f32> {
 /// borders (rank neighbours at the same nesting level, membership with padding, minimum width),
 /// solves it once pushing right and once pushing left from `x`, averages the two (still feasible,
 /// the feasible set is convex) and then tightens each border to its content.
-fn cluster_fix(g: &G, cl: &[CInfo], cdepth: &[u32], p: &Params, x: &mut [f32], lr: &mut [(f32, f32)]) {
+fn cluster_fix(g: &G, cl: &[CInfo], cdepth: &[u32], p: &Params, refine: bool, x: &mut [f32], lr: &mut [(f32, f32)]) {
     let (ni, ncl) = (g.n, cl.len());
     let nv = ni + 2 * ncl;
     let lv = |c: usize| (ni + 2 * c) as u32;
@@ -2175,6 +2227,26 @@ fn cluster_fix(g: &G, cl: &[CInfo], cdepth: &[u32], p: &Params, x: &mut [f32], l
         }
     }
     let ne = ce.len();
+    // incoming constraints per variable, for the refinement's block solver
+    let mut is_ = vec![0u32; nv + 1];
+    for &(_, t, _) in &ce {
+        is_[t as usize + 1] += 1;
+    }
+    prefix(&mut is_);
+    let mut ic = vec![0u32; ne];
+    let mut cl_ = vec![0u32; ne];
+    let mut cr_ = vec![0u32; ne];
+    let mut cg_ = vec![0f32; ne];
+    {
+        let mut fill = is_.clone();
+        for (k, &(f, t, s)) in ce.iter().enumerate() {
+            ic[fill[t as usize] as usize] = k as u32;
+            fill[t as usize] += 1;
+            cl_[k] = f;
+            cr_[k] = t;
+            cg_[k] = s;
+        }
+    }
     let mut cs = vec![0u32; nv + 1];
     let mut indeg = vec![0u32; nv];
     for &(f, t, _) in &ce {
@@ -2260,7 +2332,12 @@ fn cluster_fix(g: &G, cl: &[CInfo], cdepth: &[u32], p: &Params, x: &mut [f32], l
                 }
             }
         }
-        (0..nv).map(|i| (xr[i] + xl[i]) * 0.5).collect()
+        let mut xf: Vec<f32> = (0..nv).map(|i| (xr[i] + xl[i]) * 0.5).collect();
+        if refine {
+            let cons = Cons { is_: &is_, ic: &ic, l: &cl_, r: &cr_, gap: &cg_ };
+            refine_hier(g, cl, cdepth, &cons, p.fast, &mut xf);
+        }
+        xf
     } else {
         v0
     };
@@ -2292,6 +2369,510 @@ fn cluster_fix(g: &G, cl: &[CInfo], cdepth: &[u32], p: &Params, x: &mut [f32], l
             tmin[q as usize] = tmin[q as usize].min(l);
             tmax[q as usize] = tmax[q as usize].max(r);
         }
+    }
+}
+
+/// Separation constraints `x[r] - x[l] >= gap`, with the incoming ones of each variable in CSR.
+struct Cons<'a> {
+    is_: &'a [u32],
+    ic: &'a [u32],
+    l: &'a [u32],
+    r: &'a [u32],
+    gap: &'a [f32],
+}
+
+/// A heap entry: a constraint and its slack when it was pushed (min-heap on slack).
+#[derive(Clone, Copy, PartialEq)]
+struct HeapC(f32, u32);
+impl Eq for HeapC {}
+impl PartialOrd for HeapC {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for HeapC {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+    }
+}
+
+/// Weighted projection onto the separation constraints (the "satisfy" pass of VPSC, Dwyer,
+/// Marriott and Stuckey 2006): variables are visited in topological order, each starts as a block
+/// of its own at its desired place, and a block absorbs the block on the far side of its most
+/// violated incoming constraint until none is violated. A block sits at the weighted mean of its
+/// members' desired places (less their offsets), and only ever moves left once made, so what is
+/// already placed stays feasible.
+struct Vpsc {
+    blk: Vec<u32>,
+    off: Vec<f32>,
+    pos: Vec<f32>,
+    wsum: Vec<f32>,
+    wd: Vec<f32>,
+    mem: Vec<Vec<u32>>,
+    heap: Vec<std::collections::BinaryHeap<HeapC>>,
+}
+
+impl Vpsc {
+    fn new(nv: usize) -> Vpsc {
+        Vpsc {
+            blk: vec![0; nv],
+            off: vec![0.0; nv],
+            pos: vec![0.0; nv],
+            wsum: vec![0.0; nv],
+            wd: vec![0.0; nv],
+            mem: vec![Vec::new(); nv],
+            heap: (0..nv).map(|_| std::collections::BinaryHeap::new()).collect(),
+        }
+    }
+    #[inline]
+    fn x(&self, v: u32) -> f32 {
+        self.pos[self.blk[v as usize] as usize] + self.off[v as usize]
+    }
+    #[inline]
+    fn slack(&self, c: &Cons, k: u32) -> f32 {
+        let k = k as usize;
+        self.x(c.r[k]) - self.x(c.l[k]) - c.gap[k]
+    }
+    fn solve(&mut self, c: &Cons, topo: &[u32], d: &[f32], w: &[f32], out: &mut [f32]) {
+        // nothing to do when the wanted places already keep every gap
+        if (0..c.l.len()).all(|k| d[c.r[k] as usize] - d[c.l[k] as usize] >= c.gap[k] - 1e-3) {
+            out[..d.len()].copy_from_slice(d);
+            return;
+        }
+        for &v in topo {
+            let vi = v as usize;
+            // a block is named after its first variable; its id is that variable's index
+            self.blk[vi] = v;
+            self.off[vi] = 0.0;
+            self.pos[vi] = d[vi];
+            self.wsum[vi] = w[vi];
+            self.wd[vi] = w[vi] * d[vi];
+            self.mem[vi].clear();
+            self.mem[vi].push(v);
+            self.heap[vi].clear();
+            for &k in &c.ic[c.is_[vi] as usize..c.is_[vi + 1] as usize] {
+                let s = self.slack(c, k);
+                self.heap[vi].push(HeapC(s, k));
+            }
+            let mut b = vi;
+            loop {
+                // most violated incoming constraint, re-keying stale entries lazily
+                let mut found = None;
+                while let Some(&HeapC(s0, k)) = self.heap[b].peek() {
+                    let ku = k as usize;
+                    if self.blk[c.l[ku] as usize] as usize == b {
+                        self.heap[b].pop();
+                        continue;
+                    }
+                    let s = self.slack(c, k);
+                    if (s - s0).abs() > 1e-3 {
+                        self.heap[b].pop();
+                        self.heap[b].push(HeapC(s, k));
+                        continue;
+                    }
+                    found = Some((s, k));
+                    break;
+                }
+                let Some((s, k)) = found else { break };
+                if s >= -1e-3 {
+                    break;
+                }
+                let ku = k as usize;
+                let a = self.blk[c.l[ku] as usize] as usize;
+                // offset that puts l exactly `gap` left of r
+                let (lv, rv) = (c.l[ku] as usize, c.r[ku] as usize);
+                let (keep, gone, shift) = if self.mem[a].len() > self.mem[b].len() {
+                    (a, b, self.off[lv] + c.gap[ku] - self.off[rv])
+                } else {
+                    (b, a, self.off[rv] - c.gap[ku] - self.off[lv])
+                };
+                let moved = std::mem::take(&mut self.mem[gone]);
+                for &m in &moved {
+                    let mi = m as usize;
+                    self.off[mi] += shift;
+                    self.blk[mi] = keep as u32;
+                    self.wsum[keep] += w[mi];
+                    self.wd[keep] += w[mi] * (d[mi] - self.off[mi]);
+                }
+                self.mem[keep].extend_from_slice(&moved);
+                self.mem[gone] = moved;
+                self.mem[gone].clear();
+                let gh = std::mem::take(&mut self.heap[gone]);
+                if self.heap[keep].len() < gh.len() {
+                    let mut gh = gh;
+                    gh.extend(self.heap[keep].drain());
+                    self.heap[keep] = gh;
+                } else {
+                    self.heap[keep].extend(gh);
+                }
+                self.pos[keep] = self.wd[keep] / self.wsum[keep];
+                b = keep;
+            }
+        }
+        // a safety net: push anything still left of a constraint right (in topological order every
+        // left end is final before its right end is read)
+        for &v in topo {
+            let vi = v as usize;
+            let mut xv = self.x(v);
+            for &k in &c.ic[c.is_[vi] as usize..c.is_[vi + 1] as usize] {
+                let k = k as usize;
+                xv = xv.max(out[c.l[k] as usize] + c.gap[k]);
+            }
+            out[vi] = xv;
+        }
+    }
+}
+
+/// Hierarchical x refinement, the way Mermaid lays out groups: every cluster, innermost first, is
+/// laid out on its own (its direct items and its child clusters, each child a rigid block with the
+/// layout it already has), pulling only along the edges that stay inside it, then becomes a rigid
+/// block of its parent. Each level is solved by projected averaging: every entity moves toward the
+/// weighted mean of where its edges want it, then the level's separation constraints are restored
+/// with [`Vpsc`]. Edges that leave a cluster do not stretch it, so clusters stay compact.
+fn refine_hier(g: &G, cl: &[CInfo], cdepth: &[u32], c: &Cons, fast: bool, x: &mut [f32]) {
+    let (ni, ncl) = (g.n, cl.len());
+    let root = ncl;
+    let lvl = |p: u32| if p == NONE { root } else { p as usize };
+    // owner level of a variable (item or border) and its entity there
+    let owner = |v: usize| -> usize { if v < ni { lvl(g.par[v]) } else { lvl(cl[(v - ni) / 2].parent) } };
+    let ent_of = |v: usize| -> u32 { if v < ni { v as u32 } else { (ni + (v - ni) / 2) as u32 } };
+    // constraints bucketed by level (both ends owned by it, different entities)
+    let ne = c.l.len();
+    let mut cks = vec![0u32; ncl + 2];
+    let cl_of = |k: usize| -> Option<usize> {
+        let (f, t) = (c.l[k] as usize, c.r[k] as usize);
+        let o = owner(f);
+        if o == owner(t) && ent_of(f) != ent_of(t) { Some(o) } else { None }
+    };
+    for k in 0..ne {
+        if let Some(o) = cl_of(k) {
+            cks[o + 1] += 1;
+        }
+    }
+    prefix(&mut cks);
+    let mut ckl = vec![0u32; cks[ncl + 1] as usize];
+    {
+        let mut fill = cks.clone();
+        for k in 0..ne {
+            if let Some(o) = cl_of(k) {
+                ckl[fill[o] as usize] = k as u32;
+                fill[o] += 1;
+            }
+        }
+    }
+    // item segments bucketed by the level of the lowest cluster holding both ends
+    let mut segs: Vec<(u32, u32, f32, u32)> = Vec::new();
+    for u in 0..ni {
+        for e in g.dn(u) {
+            let v = g.dn_n[e] as usize;
+            let l = if ncl == 0 { root } else { lvl(lca(cl, cdepth, g.par[u], g.par[v])) };
+            segs.push((u as u32, v as u32, g.dn_w[e] as f32, l as u32));
+        }
+    }
+    segs.sort_unstable_by_key(|s| s.3);
+    let mut sgs = vec![0u32; ncl + 2];
+    for s in &segs {
+        sgs[s.3 as usize + 1] += 1;
+    }
+    prefix(&mut sgs);
+    // entities per level: direct items, then child clusters (as ni + c)
+    let mut es = vec![0u32; ncl + 2];
+    for i in 0..ni {
+        es[lvl(g.par[i]) + 1] += 1;
+    }
+    for k in 0..ncl {
+        es[lvl(cl[k].parent) + 1] += 1;
+    }
+    prefix(&mut es);
+    let mut el = vec![0u32; es[ncl + 1] as usize];
+    {
+        let mut fill = es.clone();
+        for i in 0..ni {
+            let o = lvl(g.par[i]);
+            el[fill[o] as usize] = i as u32;
+            fill[o] += 1;
+        }
+        for k in 0..ncl {
+            let o = lvl(cl[k].parent);
+            el[fill[o] as usize] = (ni + k) as u32;
+            fill[o] += 1;
+        }
+    }
+    // rigid blocks: every item and border lives in the block `top` at offset `rel` from its
+    // reference; a cluster's reference is its left border
+    let nent = ni + ncl;
+    let mut top: Vec<u32> = (0..ni).map(|i| i as u32).collect();
+    let mut rel = vec![0f32; ni];
+    let mut xref: Vec<f32> = (0..nent).map(|e| if e < ni { x[e] } else { x[ni + 2 * (e - ni)] }).collect();
+    let mut cw = vec![0f32; ncl]; // cluster width
+    let mut brel = vec![(0f32, 0f32); ncl]; // borders of descendants relative to their top block
+    let mut btop: Vec<u32> = (0..ncl).map(|k| (ni + k) as u32).collect();
+    let mut members: Vec<Vec<u32>> = vec![Vec::new(); nent]; // items inside a cluster block
+    let mut cmembers: Vec<Vec<u32>> = vec![Vec::new(); ncl]; // descendant clusters of a block
+
+    let mut loc = vec![u32::MAX; nent];
+    let mut vp = Vpsc::new(es.windows(2).map(|w| (w[1] - w[0]) as usize).max().unwrap_or(0).max(1));
+    let (mut d, mut w, mut nx, mut cur, mut prev, mut y) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut lp: Vec<(u32, u32, f32, f32)> = Vec::new();
+    let mut half: Vec<f32> = Vec::new();
+    // stop once nothing moves more than this
+    let tol = 0.25f32;
+    // pull toward the middle of a level, against the edges' weights of 1 to 8
+    let gam = 0.1f32;
+    let (mut lis, mut lic, mut ll, mut lr, mut lg, mut indeg, mut topo) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut los, mut lot): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
+    let beta = 0.05f32;
+    // how much of an end's real offset inside a child block its edge keeps (0: the block's middle)
+    let lam = 0.15f32;
+    let order: Vec<usize> = (0..ncl).rev().chain(std::iter::once(root)).collect();
+    for &lv_ in &order {
+        let ents = &el[es[lv_] as usize..es[lv_ + 1] as usize];
+        let k = ents.len();
+        if k == 0 {
+            if lv_ < ncl {
+                cw[lv_] = cl[lv_].min_w;
+            }
+            continue;
+        }
+        for (j, &e) in ents.iter().enumerate() {
+            loc[e as usize] = j as u32;
+        }
+        // the entity of a variable at this level, and the variable's offset from it
+        let at = |v: usize, top: &[u32], rel: &[f32], btop: &[u32], brel: &[(f32, f32)], cw: &[f32]| -> (u32, f32) {
+            if v < ni {
+                (top[v], rel[v])
+            } else {
+                let kk = (v - ni) / 2;
+                let right = (v - ni) % 2 == 1;
+                let b = btop[kk];
+                let (l, r) = if b as usize == ni + kk { (0.0, cw[kk]) } else { brel[kk] };
+                (b, if right { r } else { l })
+            }
+        };
+        // local constraints
+        ll.clear();
+        lr.clear();
+        lg.clear();
+        for &kk in &ckl[cks[lv_] as usize..cks[lv_ + 1] as usize] {
+            let kk = kk as usize;
+            let (ef, of) = at(c.l[kk] as usize, &top, &rel, &btop, &brel, &cw);
+            let (et, ot) = at(c.r[kk] as usize, &top, &rel, &btop, &brel, &cw);
+            let (lf, lt) = (loc[ef as usize], loc[et as usize]);
+            if lf == u32::MAX || lt == u32::MAX || lf == lt {
+                continue;
+            }
+            ll.push(lf);
+            lr.push(lt);
+            lg.push(c.gap[kk] + of - ot);
+        }
+        let nc = ll.len();
+        lis.clear();
+        lis.resize(k + 1, 0u32);
+        for &t in &lr {
+            lis[t as usize + 1] += 1;
+        }
+        prefix(&mut lis);
+        lic.clear();
+        lic.resize(nc, 0u32);
+        {
+            let mut fill = lis.clone();
+            for j in 0..nc {
+                lic[fill[lr[j] as usize] as usize] = j as u32;
+                fill[lr[j] as usize] += 1;
+            }
+        }
+        // topological order (Kahn over the local constraints)
+        indeg.clear();
+        indeg.resize(k, 0u32);
+        for &t in &lr {
+            indeg[t as usize] += 1;
+        }
+        los.clear();
+        los.resize(k + 1, 0u32);
+        for &f in &ll {
+            los[f as usize + 1] += 1;
+        }
+        prefix(&mut los);
+        lot.clear();
+        lot.resize(nc, 0u32);
+        {
+            let mut fill = los.clone();
+            for j in 0..nc {
+                lot[fill[ll[j] as usize] as usize] = lr[j];
+                fill[ll[j] as usize] += 1;
+            }
+        }
+        topo.clear();
+        for v in 0..k {
+            if indeg[v] == 0 {
+                topo.push(v as u32);
+            }
+        }
+        let mut h = 0;
+        while h < topo.len() {
+            let u = topo[h] as usize;
+            h += 1;
+            for &v in &lot[los[u] as usize..los[u + 1] as usize] {
+                indeg[v as usize] -= 1;
+                if indeg[v as usize] == 0 {
+                    topo.push(v);
+                }
+            }
+        }
+        if topo.len() == k {
+            let lc = Cons { is_: &lis, ic: &lic, l: &ll, r: &lr, gap: &lg };
+            cur.clear();
+            cur.extend(ents.iter().map(|&e| xref[e as usize]));
+            d.resize(k, 0.0);
+            w.resize(k, 0.0);
+            nx.resize(k, 0.0);
+            let lsegs = &segs[sgs[lv_] as usize..sgs[lv_ + 1] as usize];
+            // this level's pulls, resolved to local entities once: (a, b, offset b-a wants, weight)
+            lp.clear();
+            for &(u, v, ww, _) in lsegs {
+                // an end inside a child block pulls near the block's middle (as through a port in
+                // its border), keeping a little of where the end really is
+                let port = |e: u32, r: f32| -> f32 {
+                    let e = e as usize;
+                    if e < ni { r } else { let m = cw[e - ni] * 0.5; m + lam * (r - m) }
+                };
+                let (eu, ev) = (top[u as usize], top[v as usize]);
+                let (ju, jv) = (loc[eu as usize], loc[ev as usize]);
+                if ju == jv || ju == u32::MAX || jv == u32::MAX {
+                    continue;
+                }
+                let (ru, rv) = (port(eu, rel[u as usize]), port(ev, rel[v as usize]));
+                lp.push((ju, jv, ru - rv, ww));
+            }
+            let iters = if fast || k > 20_000 { 8 } else if k > 2_000 { 30 } else { 60 };
+            // projected Jacobi steps with Nesterov momentum and adaptive restart (FISTA)
+            prev.clear();
+            prev.extend_from_slice(&cur);
+            y.clear();
+            y.extend_from_slice(&cur);
+            let mut t = 1f32;
+            // half width of each entity: an item's x is its middle, a block's its left border
+            half.clear();
+            half.extend(ents.iter().map(|&e| { let e = e as usize; if e < ni { 0.0 } else { cw[e - ni] * 0.5 } }));
+            for _ in 0..iters {
+                // a weak pull toward the middle of the level packs parts with no edge between them
+                let mut ctr = 0f32;
+                for j in 0..k {
+                    ctr += y[j] + half[j];
+                }
+                ctr /= k as f32;
+                for j in 0..k {
+                    d[j] = beta * y[j] + gam * (ctr - half[j]);
+                    w[j] = beta + gam;
+                }
+                for &(ju, jv, off, ww) in &lp {
+                    let (ju, jv) = (ju as usize, jv as usize);
+                    // x[jv] + rv == x[ju] + ru  ->  x[ju] = x[jv] - off, x[jv] = x[ju] + off
+                    d[ju] += ww * (y[jv] - off);
+                    w[ju] += ww;
+                    d[jv] += ww * (y[ju] + off);
+                    w[jv] += ww;
+                }
+                // half a Jacobi step: the layered graph is bipartite between neighbouring ranks, so
+                // a full step oscillates and momentum would blow it up
+                for j in 0..k {
+                    d[j] = 0.5 * (y[j] + d[j] / w[j]);
+                }
+                vp.solve(&lc, &topo, &d, &w, &mut nx);
+                let (mut delta, mut dot) = (0f32, 0f32);
+                for j in 0..k {
+                    delta = delta.max((nx[j] - cur[j]).abs());
+                    dot += (y[j] - nx[j]) * (nx[j] - cur[j]);
+                }
+                let tn = (1.0 + (1.0 + 4.0 * t * t).sqrt()) * 0.5;
+                let mut mom = (t - 1.0) / tn;
+                t = tn;
+                if dot > 0.0 {
+                    // moving against the step: drop the momentum
+                    t = 1.0;
+                    mom = 0.0;
+                }
+                std::mem::swap(&mut prev, &mut cur);
+                std::mem::swap(&mut cur, &mut nx);
+                for j in 0..k {
+                    y[j] = cur[j] + mom * (cur[j] - prev[j]);
+                }
+                if delta < tol {
+                    break;
+                }
+            }
+            // the momentum point need not be feasible; `cur` always is
+            for (j, &e) in ents.iter().enumerate() {
+                xref[e as usize] = cur[j];
+            }
+        }
+        for &e in ents {
+            loc[e as usize] = u32::MAX;
+        }
+        if lv_ == root {
+            break;
+        }
+        // this cluster becomes a rigid block: its left border from the content
+        let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+        for &e in ents {
+            let e = e as usize;
+            if e < ni {
+                lo = lo.min(xref[e] - g.w[e] * 0.5);
+                hi = hi.max(xref[e] + g.w[e] * 0.5);
+            } else {
+                lo = lo.min(xref[e]);
+                hi = hi.max(xref[e] + cw[e - ni]);
+            }
+        }
+        let (mut l, r0) = (lo - cl[lv_].xlo, hi + cl[lv_].xhi);
+        let need = cl[lv_].min_w;
+        if r0 - l < need {
+            // too narrow for the title: centre the content
+            l -= (need - (r0 - l)) * 0.5;
+        }
+        let me = ni + lv_;
+        xref[me] = l;
+        cw[lv_] = (r0 - l).max(need);
+        let mut mine: Vec<u32> = Vec::new();
+        let mut cmine: Vec<u32> = Vec::new();
+        for &e in ents {
+            let e = e as usize;
+            if e < ni {
+                top[e] = me as u32;
+                rel[e] = xref[e] - l;
+                mine.push(e as u32);
+            } else {
+                let kk = e - ni;
+                let s = xref[e] - l;
+                for &i in &members[e] {
+                    top[i as usize] = me as u32;
+                    rel[i as usize] += s;
+                }
+                mine.extend(std::mem::take(&mut members[e]));
+                for &q in &cmembers[kk] {
+                    btop[q as usize] = me as u32;
+                    brel[q as usize].0 += s;
+                    brel[q as usize].1 += s;
+                }
+                cmine.extend(std::mem::take(&mut cmembers[kk]));
+                btop[kk] = me as u32;
+                brel[kk] = (s, s + cw[kk]);
+                cmine.push(kk as u32);
+            }
+        }
+        members[me] = mine;
+        cmembers[lv_] = cmine;
+    }
+    // absolute positions: root entities are absolute
+    for i in 0..ni {
+        let t = top[i] as usize;
+        x[i] = if t == i { xref[i] } else { xref[t] + rel[i] };
+    }
+    for kk in 0..ncl {
+        let b = btop[kk] as usize;
+        let (l, r) = if b == ni + kk { (xref[b], xref[b] + cw[kk]) } else { (xref[b] + brel[kk].0, xref[b] + brel[kk].1) };
+        x[ni + 2 * kk] = l;
+        x[ni + 2 * kk + 1] = r;
     }
 }
 

@@ -100,7 +100,7 @@ Cold process, SVG, one run per invocation (`python3 bench/flow_bench.py`, macOS 
 | 200 | 3 ms | 95 ms |
 | 1,000 | 8 to 12 ms | 139 to 175 ms |
 
-Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where eel's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes eel takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
+Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where eel's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes eel takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs; with subgraphs it now has about as many crossings as Mermaid or fewer, and about half the area and 0.5 to 0.6 times the edge length (see `docs/NOTES.md`).
 
 ## Class and state diagrams
 

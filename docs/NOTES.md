@@ -278,3 +278,38 @@ Tried and rejected: an x-sweep for the overlap push (cal.com crossings doubled),
 - **Syntax:** the parser went from 167 to 235 of the 239 Mermaid ER fixtures: `id[alias]` entities, bare entity names, one-line blocks, `subgraph`/`end` (entities drawn ungrouped), word cardinalities, `1--1`, `1.-1`, and `:::class` suffixes.
 - **Labels:** the label pill used to sit on the middle of the line between two tables, which for close tables covers their text. The layout now reserves horizontal room for the label between related tables, and the label picks the least-covered point along its line. That room made cal.com 3x slower and trigger.dev's crossings 1045 to 1619, so it applies only up to 60 relations.
 - **Not built:** an automatic `--fast` switch. With threaded restarts the default mode already beats the Node Mermaid 13 path on all 8 schemas on a 16-core machine, so there was no gap left to close; on a machine with few cores that may differ.
+
+## Subgraph layout (layered engine), 2026-12-16
+
+Subgraphs used to come out wide: Brandes-Koepf places x without knowing about clusters, and the cluster fix only pushed
+rectangles apart, so sibling subgraphs were staggered diagonally and edges detoured around them. Three changes, measured
+with `bench/layered_vs_mermaid.mjs` (same node sizes and edges fed to both engines; crossings, polyline length and bounding
+box area computed by the same code):
+
+1. A dummy of an edge that leaves or enters a cluster belongs to that cluster on the ranks the cluster covers, as if the
+   edge ran through a port in the border, so the cluster no longer makes room beside the edge bundle.
+2. x is refined per cluster, innermost first, as Mermaid's group layout does: a cluster's direct items and child blocks
+   minimise the length of the edges inside it under the separation constraints (half Jacobi steps with FISTA momentum,
+   projected with a VPSC block solver), then the cluster becomes a rigid block of its parent. Edges between blocks pull
+   near the block's middle (keeping 15 % of the real offset); pulling exact endpoints made blocks drift into a staircase.
+3. A weak pull toward each level's middle packs parts of a cluster that have no edge between them.
+
+| graphs | crossings ours / Mermaid 13 | edge length ours / Mermaid | area ours / Mermaid |
+|---|---|---|---|
+| 28 graphs, 20-150 nodes (`subgraphs` and `clusters`) | 662 / 686 | 0.60 | 0.50 |
+| `subgraphs` 1,000 nodes | 342 / 391 | 0.62 | 0.42 |
+| `subgraphs` 3,000 nodes | 1,156 / 1,148 | 0.65 | 0.58 |
+| `clusters` 1,000 nodes (dense cross-cluster edges) | 6,555 / 7,358 | 0.49 | 0.23 |
+| `clusters` 3,000 nodes | 43,362 / 41,325 | 0.49 | 1.09 |
+| `subgraphs` 10,000 nodes (24,000 items) vs eel before | 3,574 / 5,882 | 0.32 | 0.28 |
+
+Before: `subgraphs` 1,000 had 588 crossings, 1.9x Mermaid's length and 2.1x its area; `clusters` 1,000 had 8.0x the
+length and 4.5x the area. On the 219 corpus flowcharts with two or more subgraphs no drawing got bigger and 97 got more
+than 5 % smaller (up to 3.5x). The cost is time: `subgraphs` 1,000 went from 2.0 to 3.4 ms and `clusters` 1,000 from 4 to
+9 ms (Mermaid's layout alone: 9.7 and 17 ms); the worst case is `clusters` 3,000 (19,500 items) at 50 ms against 14 ms
+before and Mermaid's 78 ms. Past 30,000 items (nodes plus long-edge dummies) the refinement would cost several times the
+rest of the layout, so such graphs keep the old cluster fix and come out exactly as before. Graphs without subgraphs are
+unchanged. Some small graphs got more crossings
+(one 25-node case 6 -> 16) because edges entering a subgraph now take part in ordering its inside; summed over sizes it
+is fewer.
+
