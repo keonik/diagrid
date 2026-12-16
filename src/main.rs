@@ -23,7 +23,7 @@ fn main() {
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        eprintln!("usage: eel <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       eel        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", eel::look::PRESETS.join(", "));
+        eprintln!("usage: eel <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr|out.md> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       eel        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", eel::look::PRESETS.join(", "));
         std::process::exit(2);
     };
     job.output = output;
@@ -38,6 +38,18 @@ fn main() {
     });
     // `.json` (or stdin starting with `{`) is the generic box-and-edge graph, anything else Mermaid text
     let is_graph = input.ends_with(".json") || (input == "-" && src.trim_start().starts_with('{'));
+    if job.output.ends_with(".md") {
+        let done = if is_graph {
+            Err("a JSON graph has no Mermaid text, so it cannot be written as .md".to_string())
+        } else {
+            eel::flow::detect(&src).and_then(|_| eel::markdown::write(&src, &job.output))
+        };
+        if let Err(e) = done {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if !is_graph {
         match eel::flow::detect(&src) {
             Ok(eel::flow::Kind::Flowchart) => {

@@ -33,6 +33,7 @@ pub mod kanban;
 pub mod layered;
 pub mod layout;
 pub mod look;
+pub mod markdown;
 pub mod mindmap;
 pub mod layout_io;
 pub mod packet;
