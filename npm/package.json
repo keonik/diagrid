@@ -1,6 +1,6 @@
 {
   "name": "@keonik/eel",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A small, fast renderer for Mermaid syntax: every Mermaid 13 diagram type to SVG, PNG, Excalidraw, draw.io and tldraw. No browser.",
   "license": "MIT",
   "repository": "github:keonik/eel",

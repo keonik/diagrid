@@ -7,7 +7,7 @@ A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram type
 ![shop schema, paper theme](docs/images/shop-paper.png)
 
 ```sh
-eel schema.mmd -o ERD.svg          # also .png, .excalidraw, .drawio and .tldr
+eel schema.mmd -o ERD.svg          # also .png, .excalidraw, .drawio, .tldr and .md
 ```
 
 It exists because the usual path to a rendered Mermaid diagram is a headless browser: about 450 MB of packages plus about 600 MB of Chromium, 0.7 to 2.3 s per diagram and 650 MB to 1 GB of memory. This does the same job in 4 to 135 ms and 3 to 5 MB for SVG.
@@ -23,7 +23,7 @@ cargo install --git https://github.com/keonik/eel
 ## Use
 
 ```sh
-eel <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio | out.tldr> [options]
+eel <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio | out.tldr | out.md> [options]
 ```
 
 | option | |
@@ -42,7 +42,7 @@ eel <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio |
 ```prisma
 generator eel {
   provider = "/path/to/eel"
-  output   = "../docs/ERD.svg"   // .svg, .png, .excalidraw, .drawio or .tldr
+  output   = "../docs/ERD.svg"   // .svg, .png, .excalidraw, .drawio, .tldr or .md
   theme    = "dark"
 }
 ```
@@ -62,6 +62,7 @@ Every SVG carries its own layout: `data-*` attributes on each table and relation
 | `.excalidraw` | [Excalidraw](https://excalidraw.com) | tables are groups and relations are arrows bound to them, so dragging a table drags its lines; round-trips with `--layout` |
 | `.drawio` | [draw.io / diagrams.net](https://app.diagrams.net), Confluence, VS Code, and tools that import its files | each table is one container with a cell per row and column; relations use draw.io's own ER arrow heads. Export only, no `--layout` round trip yet |
 | `.tldr` | [tldraw](https://tldraw.com) | each table is a group; relations are arrows following the routed path, bound to their tables at both ends. Colours are the nearest of tldraw's 13 and the heads are tldraw's (`bar`, `dot`, `inverted`), not crow's feet; the exact cardinality is in each arrow's `meta`. Export only. Written for tldraw 5.7's schema, which older versions migrate |
+| `.md` | GitHub, GitLab and other Markdown viewers that draw Mermaid | the diagram's Mermaid text in a code block, for any type; a Prisma schema is written as `erDiagram` text. The viewer draws it, so `--theme`, `--layout` and the other drawing options do nothing |
 
 The `.drawio` output was checked by rendering it with draw.io's own viewer, and every file in the test corpus is checked for unique ids and resolved references. It has not been opened in the draw.io desktop app, Confluence or Lucidchart. The `.tldr` output is checked with tldraw's own schema (`scripts/validate_tldraw.mjs`, which needs `npm i tldraw`) and was rendered in tldraw itself.
 
@@ -100,7 +101,7 @@ Cold process, SVG, one run per invocation (`python3 bench/flow_bench.py`, macOS 
 | 200 | 3 ms | 95 ms |
 | 1,000 | 8 to 12 ms | 139 to 175 ms |
 
-Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where eel's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes eel takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs and weaker with many cross-linked subgraphs; see `docs/NOTES.md`.
+Most of Mermaid's time at small sizes is Node and library startup; in process, Mermaid 13 takes about 53 ms for the 1,000-node random graph where eel's parse, layout and drawing together take about 12 ms. On the same kind of graph with 5,000 nodes eel takes about 40 ms in all (25 ms of it layout) and with 20,000 about 280 ms; the cost there is the dummy nodes that long edges need. Layout quality is within a few percent of Mermaid's on plain graphs; with subgraphs it now has about as many crossings as Mermaid or fewer, and about half the area and 0.5 to 0.6 times the edge length (see `docs/NOTES.md`).
 
 ## Class and state diagrams
 
