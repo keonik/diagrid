@@ -280,6 +280,33 @@ fn esc(s: &str) -> String {
 }
 
 /// crow's-foot / bar / circle symbol at `p`, `u` pointing away from the box
+/// how far a cardinality marker reaches out from the table border along its line
+pub(crate) fn marker_reach(c: Card) -> f32 {
+    match c {
+        Card::One => 15.0,
+        Card::ZeroOne => 23.0,
+        Card::OneMany => 19.0,
+        Card::ZeroMany => 27.0,
+        Card::None => 0.0,
+        Card::Arrow => 12.0,
+    }
+}
+
+/// Extra clearance (horizontal, vertical) beyond the layout margin that a relation needs between
+/// its two tables: both markers, and the label pill, must fit on the line without touching each other.
+pub(crate) fn pair_room(r: &crate::parse::Rel, m: &Metrics, full: bool) -> (f32, f32) {
+    if !full {
+        // a mid-size schema: only the label's width, as before; more room costs it crossings
+        return (if r.label.is_empty() { 0.0 } else { m.width(&r.label, FONT - 2.0) + 18.0 }, 0.0);
+    }
+    let markers = marker_reach(r.ca) + marker_reach(r.cb);
+    let (lw, lh) = if r.label.is_empty() { (0.0, 0.0) } else { (m.width(&r.label, FONT - 2.0) + 10.0, 17.0) };
+    // a pill sits between the markers with a few px either side
+    let pad = if r.label.is_empty() { 0.0 } else { 14.0 };
+    let (need_x, need_y) = (markers + lw + pad, markers + lh + pad);
+    ((need_x - 36.0).max(0.0), (need_y - 36.0).max(0.0))
+}
+
 fn marker(out: &mut String, c: Card, p: P, u: P, t: &Theme) {
     let v = (-u.1, u.0);
     let at = |d: f32, s: f32| (p.0 + u.0 * d + v.0 * s, p.1 + u.1 * d + v.1 * s);
