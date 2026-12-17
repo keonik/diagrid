@@ -124,9 +124,14 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ""
         run: |
-          # npm checks repository.url against the GitHub repo. Older tags (v0.4.0) have it as a string, so set the
+          # npm checks repository.url against the GitHub repo. Older tags (v0.4.0) have it as a string, so write the
           # object form in the checkout before packing; this is a no-op once package.json already has it.
-          npm pkg set repository.type=git repository.url=git+https://github.com/keonik/eel.git repository.directory=npm
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.repository = { type: "git", url: "git+https://github.com/keonik/eel.git", directory: "npm" };
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+          '
           v=$(node -p 'require("./package.json").version')
           if [ -n "$(npm view "@keonik/eel@$v" version 2>/dev/null)" ]; then
             echo "@keonik/eel@$v is already on npm; skipping"
