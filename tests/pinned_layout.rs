@@ -155,3 +155,62 @@ fn an_er_diagram_takes_its_layout_as_text_too() {
     let scene = api::to_excalidraw(er).unwrap();
     assert!(api::render_svg_with_layout(er, "", &scene).is_ok());
 }
+
+// ---- how the re-routed lines look: counted, not eyeballed
+
+/// the natural layout with the nodes in `moves` shifted by (dx, dy), or sent to another node's place
+fn dragged(src: &str, moves: &[(&str, Result<(f32, f32), &str>)]) -> pins::Pins {
+    let nat = pins::parse(&natural(src)).unwrap();
+    let mut p = nat.clone();
+    for (id, mv) in moves {
+        let to = match mv {
+            Ok((dx, dy)) => (nat[*id].0 + dx, nat[*id].1 + dy),
+            Err(other) => nat[*other],
+        };
+        p.insert(id.to_string(), to);
+    }
+    p
+}
+
+fn measure(src: &str, pins: &pins::Pins) -> flow::Check {
+    let (b, m) = built(src);
+    flow::check(&b, &m, false, Some(pins))
+}
+
+const SHIP: &str = "flowchart TD\n  A[Start] --> B{Valid?}\n  B -->|yes| C[Save]\n  B -->|no| D[Show error]\n  D --> A\n  C --> E[Done]\n";
+const PIPE: &str = "flowchart LR\n  A[Plan] --> B[Build]\n  B --> C[Test]\n  C --> D[Ship]\n  A --> C\n  B --> D\n";
+const SWAP: &str = "flowchart TD\n  A[Request] --> B[Auth]\n  A --> C[Cache]\n  B --> D[Handler]\n  C --> D\n  D --> E[Reply]\n";
+
+#[test]
+fn dragged_flowcharts_are_routed_cleanly() {
+    let cases: Vec<(&str, &str, pins::Pins)> = vec![
+        ("sideways", SHIP, dragged(SHIP, &[("D", Ok((330.0, 40.0)))])),
+        ("two moved", SHIP, dragged(SHIP, &[("D", Ok((260.0, -20.0))), ("C", Ok((-60.0, 170.0)))])),
+        ("past a neighbour", PIPE, dragged(PIPE, &[("B", Ok((330.0, 0.0)))])),
+        ("swapped", SWAP, dragged(SWAP, &[("B", Err("D")), ("D", Err("B"))])),
+    ];
+    for (name, src, pins) in cases {
+        let c = measure(src, &pins);
+        let edges = c.edges;
+        assert!(c.overlaps.is_empty(), "{name}: {c:?}");
+        assert!(c.through_boxes.is_empty(), "{name}: {c:?}");
+        assert_eq!(c.shared_ports, 0, "{name}: two lines meet a box at one point: {c:?}");
+        assert_eq!(c.parallel_overlaps, 0, "{name}: lines run alongside each other: {c:?}");
+        assert!(c.crossings <= 2, "{name}: {c:?}");
+        assert!(c.bends <= 2 * edges, "{name}: {c:?}");
+        assert!(c.worst_excess_pct < 30.0, "{name}: an edge is a detour: {c:?}");
+        assert!(c.excess_length_pct < 10.0, "{name}: {c:?}");
+    }
+}
+
+#[test]
+fn the_metric_sees_what_it_counts() {
+    // an untouched layout has nothing to report; a box dragged onto another is reported, not hidden
+    let (b, m) = built("flowchart LR\n  A --> B\n  A --> C\n");
+    let c = flow::check(&b, &m, false, None);
+    assert_eq!((c.shared_ports, c.parallel_overlaps), (0, 0), "{c:?}");
+    let mut pins = pins::parse(&natural("flowchart LR\n  A --> B\n  A --> C\n")).unwrap();
+    pins.insert("B".into(), pins["C"]);
+    let c = flow::check(&b, &m, false, Some(&pins));
+    assert!(!c.overlaps.is_empty(), "{c:?}");
+}

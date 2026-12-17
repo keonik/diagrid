@@ -14,19 +14,35 @@
 //! shifted back by the same amount.
 
 use crate::layered::{Cluster, Edge, Layout, Node, Params};
+
+
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 type Pt = (f32, f32);
 
 /// clearance kept between a routed edge and the boxes it passes
-const MARGIN: f32 = 12.0;
+const MARGIN: f32 = 8.0;
 /// clearance an unpinned node is given from a moved one
 const GAP: f32 = 20.0;
-/// the routing grid is not built beyond this many vertices (the edge is then drawn straight)
+/// two ends on one box are kept at least this far apart
+const PORT_GAP: f32 = 14.0;
+/// ends of two lines on one box closer than this (straight) count as one port
+pub const SHARED_PORT: f32 = 10.0;
+/// lines closer than this and nearly parallel count as running alongside
+pub const PARALLEL: f32 = 6.0;
+/// charge for a bend, and for crossing a line already drawn (in px of path)
+const BEND: f32 = 12.0;
+const CROSS_COST: f32 = 15.0;
+/// boxes this far from the two ends' bounding box are not in the way
+const NEAR: f32 = 200.0;
+const MAX_OBSTACLES: usize = 60;
+/// the grid router is not run beyond this many vertices (the edge is then drawn straight)
 const MAX_GRID: usize = 1_500_000;
 /// distance between the lines of edges that join the same two boxes
 const LANE: f32 = 14.0;
+/// length of the first leg of a moved end in the flowchart drawing
+const STUB: f32 = 10.0;
 /// a position closer than this to where the layout put the node is "not moved"
 const MOVED: f32 = 0.5;
 
@@ -87,7 +103,6 @@ fn route_hits(route: &[Pt], r: Rect, shrink: f32) -> bool {
 
 pub fn apply(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params, lay: &mut Layout) {
     let n = lay.pos.len();
-    let vertical = matches!(p.direction, crate::layered::Direction::TB | crate::layered::Direction::BT);
     let auto = lay.pos.clone();
     let mut pinned = vec![false; n];
     for &(i, (x, y)) in &p.pins {
@@ -135,53 +150,99 @@ pub fn apply(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params, l
 
     // 2. routes
     let boxes: Vec<Rect> = (0..n).map(|i| Rect::of(lay.pos[i], &nodes[i])).collect();
-    let mut lanes: HashMap<(usize, usize), usize> = HashMap::new();
-    // the straight runs already drawn, so a new route keeps off them
-    let mut taken: Vec<(Pt, Pt)> = vec![];
-    for (k, e) in edges.iter().enumerate() {
-        let r = &lay.routes[k];
-        let stays = r.len() >= 2 && e.from < n && e.to < n && !moved[e.from] && !moved[e.to] && !(0..n).any(|v| v != e.from && v != e.to && route_hits(r, boxes[v], 1.0));
-        if stays {
-            taken.extend(r.windows(2).map(|w| (w[0], w[1])));
+    // which edges keep their route: those between unmoved nodes that run through no other box
+    let n_e = edges.len();
+    let ok: Vec<bool> = (0..n_e).map(|k| edges[k].from < n && edges[k].to < n && lay.routes[k].len() >= 2).collect();
+    let ok_edge = |k: usize| ok[k];
+    let stays: Vec<bool> = (0..n_e)
+        .map(|k| {
+            let e = &edges[k];
+            ok_edge(k) && (e.from == e.to || (!moved[e.from] && !moved[e.to] && !(0..n).any(|v| v != e.from && v != e.to && route_hits(&lay.routes[k], boxes[v], 1.0))))
+        })
+        .collect();
+    // a loop moves with its node
+    for k in 0..n_e {
+        let e = &edges[k];
+        if ok_edge(k) && e.from == e.to && moved[e.from] {
+            let (dx, dy) = (lay.pos[e.from].0 - auto[e.from].0, lay.pos[e.from].1 - auto[e.from].1);
+            for q in lay.routes[k].iter_mut() {
+                *q = (q.0 + dx, q.1 + dy);
+            }
+            if let Some(l) = lay.labels[k].as_mut() {
+                *l = (l.0 + dx, l.1 + dy);
+            }
         }
     }
-    for (k, e) in edges.iter().enumerate() {
-        if e.from >= n || e.to >= n {
-            continue;
-        }
-        let lane = {
-            let c = lanes.entry((e.from.min(e.to), e.from.max(e.to))).or_insert(0);
-            *c += 1;
-            *c - 1
-        };
-        let route = &mut lay.routes[k];
-        if route.len() < 2 {
-            continue;
-        }
-        if e.from == e.to {
-            if moved[e.from] {
-                let (dx, dy) = (lay.pos[e.from].0 - auto[e.from].0, lay.pos[e.from].1 - auto[e.from].1);
-                for q in route.iter_mut() {
-                    *q = (q.0 + dx, q.1 + dy);
-                }
-                if let Some(l) = lay.labels[k].as_mut() {
-                    *l = (l.0 + dx, l.1 + dy);
-                }
+    // the lines, line ends and labels that stay, so the new ones keep clear of them
+    let mut taken: Vec<(Pt, Pt)> = vec![];
+    let mut ports: Vec<Vec<Pt>> = vec![vec![]; n];
+    let mut placed: Vec<Rect> = vec![];
+    for k in 0..n_e {
+        if ok_edge(k) && stays[k] {
+            let r = &lay.routes[k];
+            taken.extend(r.windows(2).map(|w| (w[0], w[1])));
+            ports[edges[k].from].push(r[0]);
+            ports[edges[k].to].push(r[r.len() - 1]);
+            if let (Some((x, y)), Some((w, h))) = (lay.labels[k], edges[k].label) {
+                placed.push(Rect { x0: x, y0: y, x1: x + w, y1: y + h });
             }
-            continue;
         }
-        let through = (0..n).any(|v| v != e.from && v != e.to && route_hits(route, boxes[v], 1.0));
-        if !(moved[e.from] || moved[e.to] || through) {
-            continue;
+    }
+    // longer edges first: they have the fewest ways round
+    let mut todo: Vec<usize> = (0..n_e).filter(|&k| ok_edge(k) && !stays[k]).collect();
+    let span = |k: usize| (boxes[edges[k].from].cx() - boxes[edges[k].to].cx()).hypot(boxes[edges[k].from].cy() - boxes[edges[k].to].cy());
+    todo.sort_by(|&i, &j| span(j).total_cmp(&span(i)).then(i.cmp(&j)));
+    if !p.port_stubs {
+        // class and state: right-angled routes along the flow axis, which their drawings expect
+        let vertical = matches!(p.direction, crate::layered::Direction::TB | crate::layered::Direction::BT);
+        let mut lanes: HashMap<(usize, usize), usize> = HashMap::new();
+        for &k in &todo {
+            let e = &edges[k];
+            let lane = {
+                let c = lanes.entry((e.from.min(e.to), e.from.max(e.to))).or_insert(0);
+                *c += 1;
+                *c - 1
+            };
+            let obstacles: Vec<Rect> = (0..n).filter(|&v| v != e.from && v != e.to).map(|v| boxes[v]).collect();
+            let r = route_grid(boxes[e.from], boxes[e.to], &obstacles, &taken, lane, vertical);
+            if let (Some((w, h)), Some(l)) = (e.label, lay.labels.get_mut(k)) {
+                let m = label_spot(&r, (w, h), &taken, &boxes, &placed);
+                *l = Some((m.0 - w * 0.5, m.1 - h * 0.5));
+                placed.push(Rect { x0: m.0 - w * 0.5, y0: m.1 - h * 0.5, x1: m.0 + w * 0.5, y1: m.1 + h * 0.5 });
+            }
+            taken.extend(r.windows(2).map(|w| (w[0], w[1])));
+            lay.routes[k] = r;
         }
+        todo.clear();
+    }
+    let mut centres: Vec<(usize, Vec<Pt>)> = vec![];
+    for k in todo {
+        let e = &edges[k];
         let obstacles: Vec<Rect> = (0..n).filter(|&v| v != e.from && v != e.to).map(|v| boxes[v]).collect();
-        let r = route_between(boxes[e.from], boxes[e.to], &obstacles, &taken, lane, vertical);
-        if let (Some((w, h)), Some(l)) = (e.label, lay.labels.get_mut(k)) {
-            let m = label_spot(&r, (w, h), &taken, &boxes);
-            *l = Some((m.0 - w * 0.5, m.1 - h * 0.5));
+        let centre = route_between(boxes[e.from], boxes[e.to], &obstacles, &taken);
+        // what is drawn of it: outside the two boxes
+        let m = centre.len();
+        let mut drawn = centre.clone();
+        drawn[0] = border(boxes[e.from], centre[1]);
+        drawn[m - 1] = border(boxes[e.to], centre[m - 2]);
+        taken.extend(drawn.windows(2).map(|w| (w[0], w[1])));
+        centres.push((k, centre));
+    }
+    // where the lines meet the boxes, spread along the border
+    let finals = spread_ports(&centres, edges, &boxes, &ports, p.port_stubs);
+    for ((k, _), r) in centres.iter().zip(finals) {
+        lay.routes[*k] = r;
+    }
+    // labels, near the source of each edge
+    let all: Vec<(usize, (Pt, Pt))> = (0..n_e).filter(|&k| ok[k]).flat_map(|k| lay.routes[k].windows(2).map(move |w| (k, (w[0], w[1]))).collect::<Vec<_>>()).collect();
+    for (k, _) in &centres {
+        let e = &edges[*k];
+        if let (Some((w, h)), true) = (e.label, lay.labels.get(*k).is_some()) {
+            let others: Vec<(Pt, Pt)> = all.iter().filter(|(j, _)| j != k).map(|(_, s)| *s).collect();
+            let m = label_spot(&lay.routes[*k], (w, h), &others, &boxes, &placed);
+            lay.labels[*k] = Some((m.0 - w * 0.5, m.1 - h * 0.5));
+            placed.push(Rect { x0: m.0 - w * 0.5, y0: m.1 - h * 0.5, x1: m.0 + w * 0.5, y1: m.1 + h * 0.5 });
         }
-        taken.extend(r.windows(2).map(|w| (w[0], w[1])));
-        *route = r;
     }
 
     // 3. subgraphs around their members
@@ -311,19 +372,6 @@ pub fn midpoint(route: &[Pt]) -> Pt {
     route.last().copied().unwrap_or((0.0, 0.0))
 }
 
-/// Where a label goes: the middle of the longest straight run of the route whose label box is
-/// clear of every box and every line already drawn; the longest run when none is.
-fn label_spot(route: &[Pt], (w, h): (f32, f32), taken: &[(Pt, Pt)], boxes: &[Rect]) -> Pt {
-    let mut runs: Vec<(Pt, Pt)> = route.windows(2).map(|w| (w[0], w[1])).collect();
-    runs.sort_by(|p, q| (q.1 .0 - q.0 .0).hypot(q.1 .1 - q.0 .1).total_cmp(&(p.1 .0 - p.0 .0).hypot(p.1 .1 - p.0 .1)));
-    let spots: Vec<Pt> = runs.iter().map(|r| ((r.0 .0 + r.1 .0) * 0.5, (r.0 .1 + r.1 .1) * 0.5)).collect();
-    let clear = |c: Pt| {
-        let r = Rect { x0: c.0 - w * 0.5 - 2.0, y0: c.1 - h * 0.5 - 2.0, x1: c.0 + w * 0.5 + 2.0, y1: c.1 + h * 0.5 + 2.0 };
-        !boxes.iter().any(|b| r.x0 < b.x1 && r.x1 > b.x0 && r.y0 < b.y1 && r.y1 > b.y0) && !taken.iter().any(|&(p, q)| seg_hits(p, q, r, 0.0))
-    };
-    spots.iter().copied().find(|&c| clear(c)).or(spots.first().copied()).unwrap_or_else(|| midpoint(route))
-}
-
 /// the point where the straight way from `inside` (in `r`) to `outside` leaves `r`
 fn leave(r: Rect, inside: Pt, outside: Pt) -> Pt {
     let (dx, dy) = (outside.0 - inside.0, outside.1 - inside.1);
@@ -333,16 +381,281 @@ fn leave(r: Rect, inside: Pt, outside: Pt) -> Pt {
     (inside.0 + dx * t, inside.1 + dy * t)
 }
 
+/// how much of `p`-`q` runs alongside `s`-`t` (within `PARALLEL` px, at under about 10 degrees)
+pub fn alongside(p: Pt, q: Pt, s: Pt, t: Pt) -> f32 {
+    let (d1, d2) = ((q.0 - p.0, q.1 - p.1), (t.0 - s.0, t.1 - s.1));
+    let (l1, l2) = (d1.0.hypot(d1.1), d2.0.hypot(d2.1));
+    if l1 < 1.0 || l2 < 1.0 || ((d1.0 * d2.1 - d1.1 * d2.0) / (l1 * l2)).abs() > 0.17 {
+        return 0.0;
+    }
+    // project the other segment on this one; the part of it that is within PARALLEL of the line
+    let u = (d1.0 / l1, d1.1 / l1);
+    let along = |r: Pt| (r.0 - p.0) * u.0 + (r.1 - p.1) * u.1;
+    let off = |r: Pt| ((r.0 - p.0) * u.1 - (r.1 - p.1) * u.0).abs();
+    if off(s).max(off(t)) > PARALLEL {
+        return 0.0;
+    }
+    let (a0, a1) = (along(s).min(along(t)), along(s).max(along(t)));
+    (a1.min(l1) - a0.max(0.0)).max(0.0)
+}
+
+/// do the segments cross, away from their ends?
+pub fn crossing(p: Pt, q: Pt, r: Pt, s: Pt) -> bool {
+    let d = (q.0 - p.0) * (s.1 - r.1) - (q.1 - p.1) * (s.0 - r.0);
+    if d.abs() < 1e-9 {
+        return false;
+    }
+    let t = ((r.0 - p.0) * (s.1 - r.1) - (r.1 - p.1) * (s.0 - r.0)) / d;
+    let u = ((r.0 - p.0) * (q.1 - p.1) - (r.1 - p.1) * (q.0 - p.0)) / d;
+    t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99
+}
+
+/// the cost of drawing `p`-`q` over the lines already drawn: running alongside one, or crossing one
+fn clash(p: Pt, q: Pt, taken: &[(Pt, Pt)]) -> f32 {
+    let mut c = 0.0;
+    for &(s, t) in taken {
+        c += 2.0 * alongside(p, q, s, t);
+        if crossing(p, q, s, t) {
+            c += CROSS_COST;
+        }
+    }
+    c
+}
+
+/// Where edge `a` -> `b` runs, from the centre of `a` to the centre of `b` (the ends are brought
+/// to the box borders afterwards). The straight line when nothing is in the way, as in the layout
+/// itself; otherwise the shortest way round the other boxes (their padded corners are the only
+/// places a shortest path can bend), with a charge for each bend and for running alongside or
+/// crossing a line already drawn.
+pub fn route_between(a: Rect, b: Rect, obstacles: &[Rect], taken: &[(Pt, Pt)]) -> Vec<Pt> {
+    let (ca, cb) = ((a.cx(), a.cy()), (b.cx(), b.cy()));
+    let pad: Vec<Rect> = {
+        // only boxes near the two ends can be in the way of a short route
+        let (lx, hx, ly, hy) = (a.x0.min(b.x0) - NEAR, a.x1.max(b.x1) + NEAR, a.y0.min(b.y0) - NEAR, a.y1.max(b.y1) + NEAR);
+        let mut near: Vec<Rect> = obstacles.iter().copied().filter(|o| o.x1 > lx && o.x0 < hx && o.y1 > ly && o.y0 < hy).collect();
+        near.sort_by(|p, q| ((p.cx() - ca.0).hypot(p.cy() - ca.1)).total_cmp(&((q.cx() - ca.0).hypot(q.cy() - ca.1))));
+        near.truncate(MAX_OBSTACLES);
+        near.iter().map(|o| Rect { x0: o.x0 - MARGIN, y0: o.y0 - MARGIN, x1: o.x1 + MARGIN, y1: o.y1 + MARGIN }).collect()
+    };
+    let free = |p: Pt, q: Pt| !pad.iter().any(|o| seg_hits(p, q, *o, 0.5));
+    // the ends sit inside their own boxes, which are not obstacles; start and end may still lie
+    // in a padded obstacle if boxes were put close together: then only the straight line is left
+    // what counts for clashes is what is drawn: outside the two boxes
+    let drawn = |p: Pt, q: Pt, from_a: bool, to_b: bool| (if from_a { leave(a, ca, q) } else { p }, if to_b { leave(b, cb, p) } else { q });
+    let clash_of = |p: Pt, q: Pt, from_a: bool, to_b: bool| {
+        let (p, q) = drawn(p, q, from_a, to_b);
+        clash(p, q, taken)
+    };
+    if free(ca, cb) && clash_of(ca, cb, true, true) == 0.0 {
+        return vec![ca, cb];
+    }
+    let mut v: Vec<Pt> = vec![ca, cb];
+    for o in &pad {
+        for c in [(o.x0, o.y0), (o.x1, o.y0), (o.x1, o.y1), (o.x0, o.y1)] {
+            // a corner inside another padded box is no use
+            if !pad.iter().any(|q| c.0 > q.x0 + 0.5 && c.0 < q.x1 - 0.5 && c.1 > q.y0 + 0.5 && c.1 < q.y1 - 0.5) {
+                v.push(c);
+            }
+        }
+    }
+    let n = v.len();
+    let mut best = vec![f32::INFINITY; n];
+    let mut prev = vec![usize::MAX; n];
+    let mut done = vec![false; n];
+    best[0] = 0.0;
+    loop {
+        let Some(u) = (0..n).filter(|&i| !done[i] && best[i].is_finite()).min_by(|&i, &j| best[i].total_cmp(&best[j])) else { break };
+        if u == 1 {
+            break;
+        }
+        done[u] = true;
+        for w in 1..n {
+            if done[w] || w == u || !free(v[u], v[w]) {
+                continue;
+            }
+            let len = (v[u].0 - v[w].0).hypot(v[u].1 - v[w].1);
+            let c = best[u] + len + clash_of(v[u], v[w], u == 0, w == 1) + if w != 1 { BEND } else { 0.0 };
+            if c < best[w] {
+                best[w] = c;
+                prev[w] = u;
+            }
+        }
+    }
+    if prev[1] == usize::MAX {
+        return vec![ca, cb];
+    }
+    let mut path = vec![v[1]];
+    let mut i = 1;
+    while prev[i] != usize::MAX {
+        i = prev[i];
+        path.push(v[i]);
+    }
+    path.reverse();
+    path
+}
+
+/// the point on the border of `r` where the ray from its centre towards `toward` leaves it
+fn border(r: Rect, toward: Pt) -> Pt {
+    leave(r, (r.cx(), r.cy()), toward)
+}
+
+/// the position round the border of `r` (clockwise from the top left corner) of a point on it
+fn perimeter_of(r: Rect, p: Pt) -> f32 {
+    let (w, h) = (r.x1 - r.x0, r.y1 - r.y0);
+    let (dt, dr, db, dl) = ((p.1 - r.y0).abs(), (p.0 - r.x1).abs(), (p.1 - r.y1).abs(), (p.0 - r.x0).abs());
+    let m = dt.min(dr).min(db).min(dl);
+    if m == dt {
+        p.0 - r.x0
+    } else if m == dr {
+        w + p.1 - r.y0
+    } else if m == db {
+        w + h + r.x1 - p.0
+    } else {
+        2.0 * w + h + r.y1 - p.1
+    }
+}
+
+/// the point at position `s` round the border of `r`
+fn at_perimeter(r: Rect, s: f32) -> Pt {
+    let (w, h) = (r.x1 - r.x0, r.y1 - r.y0);
+    let s = s.rem_euclid(2.0 * (w + h));
+    if s < w {
+        (r.x0 + s, r.y0)
+    } else if s < w + h {
+        (r.x1, r.y0 + s - w)
+    } else if s < 2.0 * w + h {
+        (r.x1 - (s - w - h), r.y1)
+    } else {
+        (r.x0, r.y1 - (s - 2.0 * w - h))
+    }
+}
+
+/// Brings the centre-to-centre routes to the borders of their boxes. Each end goes where the
+/// line towards its next point leaves the box; where that leaves ends closer than `PORT_GAP`
+/// on one box (counting the ends of lines that stay, which do not move) they are pushed apart
+/// along the border, keeping their order, so no two lines share a port. With `stubs`, a moved
+/// end gets a short first leg on the ray from the box centre through it, because the drawing
+/// puts the end where that ray meets the shape.
+fn spread_ports(centres: &[(usize, Vec<Pt>)], edges: &[Edge], boxes: &[Rect], fixed: &[Vec<Pt>], stubs: bool) -> Vec<Vec<Pt>> {
+    // per box: (position round the border, movable?, (route, is the last point))
+    let mut per: Vec<Vec<(f32, bool, Option<(usize, bool)>)>> = vec![vec![]; boxes.len()];
+    for (v, list) in fixed.iter().enumerate() {
+        for p in list {
+            per[v].push((perimeter_of(boxes[v], *p), false, None));
+        }
+    }
+    for (i, (k, c)) in centres.iter().enumerate() {
+        let (e, m) = (&edges[*k], c.len());
+        per[e.from].push((perimeter_of(boxes[e.from], border(boxes[e.from], c[1])), true, Some((i, false))));
+        per[e.to].push((perimeter_of(boxes[e.to], border(boxes[e.to], c[m - 2])), true, Some((i, true))));
+    }
+    let mut spot: Vec<[Option<(Pt, bool)>; 2]> = vec![[None, None]; centres.len()];
+    for (v, list) in per.iter_mut().enumerate() {
+        let r = boxes[v];
+        let len = 2.0 * ((r.x1 - r.x0) + (r.y1 - r.y0));
+        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let natural: Vec<f32> = list.iter().map(|l| l.0).collect();
+        let n = list.len();
+        // push neighbours apart (round the border) until they keep their distance
+        for _ in 0..60 {
+            let mut moved = false;
+            for i in 0..n {
+                let j = (i + 1) % n;
+                if i == j {
+                    continue;
+                }
+                let gap = (list[j].0 - list[i].0).rem_euclid(len);
+                if gap >= PORT_GAP || (n as f32) * PORT_GAP > len {
+                    continue;
+                }
+                let need = PORT_GAP - gap;
+                match (list[i].1, list[j].1) {
+                    (true, true) => {
+                        list[i].0 -= need * 0.5;
+                        list[j].0 += need * 0.5;
+                    }
+                    (true, false) => list[i].0 -= need,
+                    (false, true) => list[j].0 += need,
+                    _ => continue,
+                }
+                moved = true;
+            }
+            if !moved {
+                break;
+            }
+        }
+        for (l, nat) in list.iter().zip(natural) {
+            if let (true, Some((i, last))) = (l.1, l.2) {
+                spot[i][last as usize] = Some((at_perimeter(r, l.0), (l.0 - nat).abs() > 0.5));
+            }
+        }
+    }
+    let stub = |r: Rect, p: Pt, next: Pt| -> Option<Pt> {
+        let d = (p.0 - r.cx(), p.1 - r.cy());
+        let l = d.0.hypot(d.1);
+        let room = (next.0 - p.0).hypot(next.1 - p.1) * 0.4;
+        (l > 1e-3 && room > 4.0).then(|| (p.0 + d.0 / l * room.min(STUB), p.1 + d.1 / l * room.min(STUB)))
+    };
+    centres
+        .iter()
+        .enumerate()
+        .map(|(i, (k, c))| {
+            let (e, m) = (&edges[*k], c.len());
+            let ((p0, m0), (p1, m1)) = (spot[i][0].expect("start port"), spot[i][1].expect("end port"));
+            let mut out = vec![p0];
+            if stubs && m0 {
+                out.extend(stub(boxes[e.from], p0, c[1]));
+            }
+            out.extend_from_slice(&c[1..m - 1]);
+            if stubs && m1 {
+                out.extend(stub(boxes[e.to], p1, c[m - 2]));
+            }
+            out.push(p1);
+            out
+        })
+        .collect()
+}
+
+/// where a label goes: near the source, on the first run that has room for it (clear of every
+/// box, every line drawn and every label placed), so it reads as belonging to the edge's start
+fn label_spot(route: &[Pt], (w, h): (f32, f32), taken: &[(Pt, Pt)], boxes: &[Rect], placed: &[Rect]) -> Pt {
+    let total: f32 = route.windows(2).map(|s| (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1)).sum();
+    let at = |mut d: f32| {
+        for s in route.windows(2) {
+            let l = (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1);
+            if d <= l && l > 0.0 {
+                return (s[0].0 + (s[1].0 - s[0].0) * d / l, s[0].1 + (s[1].1 - s[0].1) * d / l);
+            }
+            d -= l;
+        }
+        *route.last().unwrap_or(&(0.0, 0.0))
+    };
+    let first = (w.hypot(h) * 0.5 + 8.0).min(total * 0.5);
+    let clear = |c: Pt| {
+        let r = Rect { x0: c.0 - w * 0.5 - 2.0, y0: c.1 - h * 0.5 - 2.0, x1: c.0 + w * 0.5 + 2.0, y1: c.1 + h * 0.5 + 2.0 };
+        let hit = |b: &Rect| r.x0 < b.x1 && r.x1 > b.x0 && r.y0 < b.y1 && r.y1 > b.y0;
+        !boxes.iter().any(hit) && !placed.iter().any(hit) && !taken.iter().any(|&(p, q)| seg_hits(p, q, r, 0.0))
+    };
+    let mut d = first;
+    while d <= total * 0.6 {
+        if clear(at(d)) {
+            return at(d);
+        }
+        d += 10.0;
+    }
+    at(first)
+}
+
 fn lane_offset(lane: usize) -> f32 {
     let k = lane.div_ceil(2) as f32 * LANE;
     if lane % 2 == 1 { k } else { -k }
 }
 
-/// An orthogonal route from box `a` to box `b` that keeps `MARGIN` from every obstacle: the
+/// For class and state diagrams, whose drawings expect routes that run along the flow axis: an orthogonal route from box `a` to box `b` that keeps `MARGIN` from every obstacle: the
 /// cheapest path (length plus a charge per bend) over the grid made by the obstacles' padded
 /// sides and the two boxes' centre lines. It leaves and enters the boxes along the flow axis
 /// (`vertical`: up and down), as the layout's own routes do. Falls back to the straight line between the boxes.
-pub fn route_between(a: Rect, b: Rect, obstacles: &[Rect], taken: &[(Pt, Pt)], lane: usize, vertical: bool) -> Vec<Pt> {
+fn route_grid(a: Rect, b: Rect, obstacles: &[Rect], taken: &[(Pt, Pt)], lane: usize, vertical: bool) -> Vec<Pt> {
     let off = lane_offset(lane);
     let clampc = |r: Rect| (r.cx() + off.clamp(-(r.x1 - r.x0) * 0.5 + 3.0, (r.x1 - r.x0) * 0.5 - 3.0), r.cy() + off.clamp(-(r.y1 - r.y0) * 0.5 + 3.0, (r.y1 - r.y0) * 0.5 - 3.0));
     let (sa, sb) = (clampc(a), clampc(b));
