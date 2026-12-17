@@ -5,6 +5,8 @@ use std::time::Instant;
 
 /// diagrams with more relations than this do not reserve room for labels
 const LABEL_ROOM_MAX_RELS: usize = 60;
+/// up to this many relations a pair also gets room for its cardinality markers, both ways round
+const FULL_ROOM_MAX_RELS: usize = 30;
 const FONT_DATA: &[u8] = include_bytes!("../assets/Arimo.ttf");
 
 #[derive(Default)]
@@ -57,10 +59,11 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
         {
             // A relation's label needs room between its two tables. On big schemas that extra room
             // costs speed and adds crossings (cal.com: 3x slower), so it is for small diagrams only.
-            let mut extra = std::collections::HashMap::new();
-            for r in model.rels.iter().filter(|r| model.rels.len() <= LABEL_ROOM_MAX_RELS && !r.label.is_empty() && r.a != r.b) {
-                let e = extra.entry((r.a.min(r.b), r.a.max(r.b))).or_insert(0.0f32);
-                *e = e.max(metrics.width(&r.label, render::FONT - 2.0) + 18.0);
+            let mut extra = std::collections::HashMap::<(usize, usize), (f32, f32)>::new();
+            for r in model.rels.iter().filter(|r| model.rels.len() <= LABEL_ROOM_MAX_RELS && r.a != r.b) {
+                let e = extra.entry((r.a.min(r.b), r.a.max(r.b))).or_insert((0.0, 0.0));
+                let (ex, ey) = render::pair_room(r, &metrics, model.rels.len() <= FULL_ROOM_MAX_RELS);
+                *e = (e.0.max(ex), e.1.max(ey));
             }
             layout::layout(&sizes, &edges, &layout::Params { fast: job.fast, pair_extra: std::sync::Arc::new(extra), ..Default::default() })
         }
@@ -82,7 +85,7 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
     if let Some(j) = &job.json_out {
         std::fs::write(j, serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?).map_err(|e| format!("{j}: {e}"))?;
     }
-    let report = if job.do_check { Some(serde_json::to_string_pretty(&check::check(&scene)).map_err(|e| e.to_string())?) } else { None };
+    let report = if job.do_check { Some(serde_json::to_string_pretty(&check::check(&scene, &metrics)).map_err(|e| e.to_string())?) } else { None };
 
     if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

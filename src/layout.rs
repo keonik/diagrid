@@ -23,8 +23,9 @@ pub struct Params {
     pub seed: u32,
     /// one start, a short polish: much faster, somewhat more crossings
     pub fast: bool,
-    /// extra horizontal clearance for a pair of tables (sorted ids), so the label between them fits
-    pub pair_extra: std::sync::Arc<std::collections::HashMap<(usize, usize), f32>>,
+    /// extra clearance (horizontal, vertical) for a pair of tables (sorted ids), so the cardinality
+    /// markers and the label between them fit whichever way the pair ends up stacked
+    pub pair_extra: std::sync::Arc<std::collections::HashMap<(usize, usize), (f32, f32)>>,
 }
 
 impl Default for Params {
@@ -92,8 +93,8 @@ fn straight_cost(sizes: &[Size], edges: &[(usize, usize)], pos: &[P], mean_w: f3
 
 /// Returns the top-left corner of every node.
 impl Params {
-    fn extra(&self, a: usize, b: usize) -> f32 {
-        self.pair_extra.get(&(a.min(b), a.max(b))).copied().unwrap_or(0.0)
+    fn extra(&self, a: usize, b: usize) -> (f32, f32) {
+        self.pair_extra.get(&(a.min(b), a.max(b))).copied().unwrap_or((0.0, 0.0))
     }
 }
 
@@ -238,12 +239,14 @@ fn polish(sizes: &[Size], edges: &[(usize, usize)], pos: &mut [P], p: &Params) {
 
     let overlaps = |pos: &[P], i: usize, at: P| -> bool {
         (0..n).any(|j| {
-            let mx = p.margin + p.extra(i, j);
+            let (ex, ey) = p.extra(i, j);
+            let mx = p.margin + ex;
+            let my = p.margin + ey;
             j != i
                 && (at.0 + sizes[i].w + mx > pos[j].0)
                 && (pos[j].0 + sizes[j].w + mx > at.0)
-                && (at.1 + sizes[i].h + p.margin > pos[j].1)
-                && (pos[j].1 + sizes[j].h + p.margin > at.1)
+                && (at.1 + sizes[i].h + my > pos[j].1)
+                && (pos[j].1 + sizes[j].h + my > at.1)
         })
     };
 
@@ -377,8 +380,9 @@ fn layout_component(sizes: &[Size], members: &[usize], adj: &[Vec<usize>], p: &P
             let mut moved = false;
             for i in 0..n {
                 for j in (i + 1)..n {
-                    let ox = (sz[i].w + sz[j].w) / 2.0 + p.margin + p.extra(members[i], members[j]) - (x[i] - x[j]).abs();
-                    let oy = (sz[i].h + sz[j].h) / 2.0 + p.margin - (y[i] - y[j]).abs();
+                    let (ex, ey) = p.extra(members[i], members[j]);
+                    let ox = (sz[i].w + sz[j].w) / 2.0 + p.margin + ex - (x[i] - x[j]).abs();
+                    let oy = (sz[i].h + sz[j].h) / 2.0 + p.margin + ey - (y[i] - y[j]).abs();
                     if ox > 0.0 && oy > 0.0 {
                         moved = true;
                         if ox < oy {

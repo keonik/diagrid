@@ -13,6 +13,9 @@ pub struct Report {
     pub through_tables: Vec<Through>,
     /// the same, counted per table, worst first
     pub through_by_table: Vec<ThroughCount>,
+    /// relation labels that sit on a table, on another label, or on a cardinality marker
+    /// (their own or another relation's)
+    pub label_collisions: Vec<LabelHit>,
     pub crossings: usize,
     /// the relations involved in the most crossings, worst first (at most 10), with who they cross
     pub worst_relations: Vec<Worst>,
@@ -34,6 +37,14 @@ pub struct Through {
     pub from: String,
     pub to: String,
     pub table: String,
+}
+
+#[derive(Serialize)]
+pub struct LabelHit {
+    pub relation: String,
+    pub label: String,
+    /// `table:NAME`, `label:rN` or `marker:rN`
+    pub with: String,
 }
 
 #[derive(Serialize)]
@@ -87,7 +98,7 @@ fn hits_box(p: P, q: P, x: f32, y: f32, w: f32, h: f32) -> bool {
     true
 }
 
-pub fn check(s: &Scene) -> Report {
+pub fn check(s: &Scene, m: &crate::text::Metrics) -> Report {
     let n = s.boxes.len();
     let name = |i: usize| s.model.entities[i].name.clone();
     let mut overlaps = vec![];
@@ -112,6 +123,7 @@ pub fn check(s: &Scene) -> Report {
             }
         }
     }
+    let label_collisions = label_hits(s, m);
     let segs: Vec<(usize, P, P)> = s.edges.iter().enumerate().flat_map(|(k, e)| e.pts.windows(2).map(move |p| (k, p[0], p[1]))).collect();
     let mut crossings = 0;
     let mut per = vec![0usize; s.edges.len()];
@@ -148,9 +160,60 @@ pub fn check(s: &Scene) -> Report {
         overlaps,
         through_tables: through,
         through_by_table,
+        label_collisions,
         crossings,
         worst_relations,
         box_density_pct: (10_000.0 * area / ((x1 - x0) * (y1 - y0))).round() / 100.0,
         canvas: [(x1 - x0).round(), (y1 - y0).round()],
     }
+}
+
+/// Labels that land on something. Each label pill is tested against every table, every other
+/// pill, and the marker at each end of every relation (sampled along the marker's reach).
+fn label_hits(s: &Scene, m: &crate::text::Metrics) -> Vec<LabelHit> {
+    let spots = crate::render::label_spots(s, m);
+    let pill = |k: usize| spots[k].map(|c| {
+        let w = m.width(&s.model.rels[k].label, crate::render::FONT - 2.0) + 10.0;
+        (c.0 - w / 2.0, c.1 - 8.5, c.0 + w / 2.0, c.1 + 8.5)
+    });
+    let inside = |r: (f32, f32, f32, f32), p: P| p.0 > r.0 && p.0 < r.2 && p.1 > r.1 && p.1 < r.3;
+    let mut hits = vec![];
+    for k in 0..s.edges.len() {
+        let Some(r) = pill(k) else { continue };
+        let label = s.model.rels[k].label.clone();
+        let mut hit = |with: String| hits.push(LabelHit { relation: format!("r{k}"), label: label.clone(), with });
+        for v in 0..s.boxes.len() {
+            let (x, y) = s.pos[v];
+            let (ow, oh) = (r.2.min(x + s.boxes[v].size.w) - r.0.max(x), r.3.min(y + s.boxes[v].size.h) - r.1.max(y));
+            if ow > 0.5 && oh > 0.5 {
+                hit(format!("table:{}", s.model.entities[v].name));
+            }
+        }
+        for j in (k + 1)..s.edges.len() {
+            if let Some(o) = pill(j) {
+                if r.0.max(o.0) < r.2.min(o.2) && r.1.max(o.1) < r.3.min(o.3) {
+                    hit(format!("label:r{j}"));
+                }
+            }
+        }
+        for (j, (e, rel)) in s.edges.iter().zip(&s.model.rels).enumerate() {
+            let n = e.pts.len();
+            if n < 2 {
+                continue;
+            }
+            for (end, nb, card) in [(e.pts[0], e.pts[1], rel.ca), (e.pts[n - 1], e.pts[n - 2], rel.cb)] {
+                let (dx, dy) = (nb.0 - end.0, nb.1 - end.1);
+                let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+                let reach = crate::render::marker_reach(card).min(len);
+                let steps = (reach / 2.0).ceil() as usize;
+                if (0..=steps).any(|i| {
+                    let d = reach * i as f32 / steps.max(1) as f32;
+                    inside(r, (end.0 + dx / len * d, end.1 + dy / len * d))
+                }) {
+                    hit(format!("marker:r{j}"));
+                }
+            }
+        }
+    }
+    hits
 }
