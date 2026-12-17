@@ -214,3 +214,70 @@ fn the_metric_sees_what_it_counts() {
     let c = flow::check(&b, &m, false, Some(&pins));
     assert!(!c.overlaps.is_empty(), "{c:?}");
 }
+
+// ---- class and state diagrams: right-angled lines, measured on the lines as drawn
+
+type Drag = Vec<(&'static str, Result<(f32, f32), &'static str>)>;
+
+const STATE_SIDEWAYS: &str = "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n  Busy --> Idle : done\n  Busy --> Failed\n  Failed --> [*]\n";
+const STATE_PAST: &str = "stateDiagram-v2\n  [*] --> Plan\n  Plan --> Build\n  Build --> Test\n  Test --> Ship\n  Plan --> Test\n  Build --> Ship\n  Ship --> [*]\n";
+const STATE_SWAP: &str = "stateDiagram-v2\n  [*] --> Request\n  Request --> Auth\n  Request --> Cache\n  Auth --> Handler\n  Cache --> Handler\n  Handler --> Reply\n  Reply --> [*]\n";
+const CLASS_SIDEWAYS: &str = "classDiagram\n  Animal <|-- Dog\n  Animal <|-- Cat\n  Dog --> Bone\n  Cat --> Bone\n";
+const CLASS_PAST: &str = "classDiagram\n  Plan --> Build\n  Build --> Test\n  Test --> Ship\n  Plan --> Test\n  Build --> Ship\n";
+const CLASS_SWAP: &str = "classDiagram\n  Request --> Auth\n  Request --> Cache\n  Auth --> Handler\n  Cache --> Handler\n  Handler --> Reply\n";
+
+fn scenarios() -> Vec<(&'static str, &'static str, Drag)> {
+    vec![
+        ("state sideways", STATE_SIDEWAYS, vec![("Failed", Ok((340.0, 60.0)))]),
+        ("state past a neighbour", STATE_PAST, vec![("Build", Ok((260.0, 120.0)))]),
+        ("state swapped", STATE_SWAP, vec![("Auth", Err("Handler")), ("Handler", Err("Auth"))]),
+        ("class sideways", CLASS_SIDEWAYS, vec![("Cat", Ok((300.0, 60.0)))]),
+        ("class past a neighbour", CLASS_PAST, vec![("Build", Ok((300.0, 170.0)))]),
+        ("class swapped", CLASS_SWAP, vec![("Auth", Err("Handler")), ("Handler", Err("Auth"))]),
+    ]
+}
+
+fn measure_drawn(src: &str, pins: Option<&pins::Pins>) -> flow::Check {
+    if src.starts_with("classDiagram") { eel::class::check(src, false, pins) } else { eel::state::check(src, false, pins) }.unwrap()
+}
+
+#[test]
+fn dragged_class_and_state_diagrams_are_routed_cleanly() {
+    for (name, src, moves) in scenarios() {
+        let pins = dragged(src, &moves);
+        let c = measure_drawn(src, Some(&pins));
+        assert!(c.overlaps.is_empty(), "{name}: {c:?}");
+        assert!(c.through_boxes.is_empty(), "{name}: {c:?}");
+        assert_eq!(c.loose_ends, 0, "{name}: an arrowhead is off its box: {c:?}");
+        assert_eq!(c.border_hugs, 0, "{name}: a line runs along a border: {c:?}");
+        assert_eq!(c.shared_ports, 0, "{name}: two lines meet a box at one point: {c:?}");
+        assert_eq!(c.parallel_overlaps, 0, "{name}: lines run alongside each other: {c:?}");
+        assert!(c.crossings <= 1, "{name}: {c:?}");
+        assert!(c.bends <= 2 * c.edges, "{name}: {c:?}");
+        assert!(c.worst_excess_pct < 30.0, "{name}: an edge is a detour: {c:?}");
+        assert!(c.excess_length_pct < 10.0, "{name}: {c:?}");
+    }
+}
+
+#[test]
+fn an_undragged_class_or_state_diagram_reports_nothing_wrong() {
+    for src in [STATE_SIDEWAYS, STATE_PAST, STATE_SWAP, CLASS_SIDEWAYS, CLASS_PAST, CLASS_SWAP] {
+        let c = measure_drawn(src, None);
+        assert!(c.overlaps.is_empty() && c.through_boxes.is_empty() && c.loose_ends == 0, "{c:?}");
+        // a pin where the layout put the node is the same drawing
+        let same = pins::parse(&natural(src)).unwrap();
+        let again = measure_drawn(src, Some(&same));
+        assert_eq!(serde_json::to_string(&c).unwrap(), serde_json::to_string(&again).unwrap());
+    }
+}
+
+#[test]
+fn a_dragged_state_stays_where_it_was_put_and_its_lines_meet_the_box() {
+    // the line that ran along the top of Failed with its arrowhead floating above it
+    let pins = dragged(STATE_SIDEWAYS, &[("Failed", Ok((340.0, 60.0)))]);
+    let layout = serde_json::to_string(&serde_json::json!({"nodes": pins.iter().map(|(k, v)| serde_json::json!({"id": k, "x": v.0, "y": v.1})).collect::<Vec<_>>()})).unwrap();
+    let svg = api::render_svg_with_layout(STATE_SIDEWAYS, "", &layout).unwrap();
+    assert!(near(pos_of(&svg, "Failed"), pins["Failed"]));
+    // a second pass over its own output changes nothing
+    assert_eq!(api::render_svg_with_layout(STATE_SIDEWAYS, "", &svg).unwrap(), svg);
+}

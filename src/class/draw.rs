@@ -444,7 +444,13 @@ fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: crate::clock::Instan
 
     let t1 = t0.elapsed();
     let (pinned, unknown) = pins.map_or((vec![], vec![]), |p| crate::pins::resolve(p, &views.iter().map(|v| Some(v.id.as_str())).collect::<Vec<_>>()));
-    let params = layered::Params { direction: direction(doc.direction), fast, pins: pinned, ..Default::default() };
+    let mut params = layered::Params { direction: direction(doc.direction), fast, pins: pinned, ..Default::default() };
+    if !params.pins.is_empty() {
+        // the lines that a pin leaves alone stay as they are drawn without it
+        let natural = layered::layout(&nodes, &edges, &clusters, &layered::Params { pins: vec![], ..params.clone() });
+        let vertical = matches!(doc.direction, "TB" | "BT");
+        params.drawn = Some(layered::Drawn { routes: (0..edges.len()).map(|k| final_route(&natural, &nodes, &edges, k, vertical).unwrap_or_default()).collect(), labels: natural.labels.clone() });
+    }
     let lay = layered::layout(&nodes, &edges, &clusters, &params);
     let t2 = t0.elapsed();
     Ok(Laid { doc, palette, views, nodes, edges, rel_labels, note_edges, cluster_titles, lay, skipped, unknown, t1, t2 })
@@ -499,6 +505,21 @@ pub fn render_with(src: &str, theme: &str, fast: bool, pins: Option<&crate::pins
     let t3 = t0.elapsed();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
     Ok(Rendered { svg, notes: left_out(&l), phases: (ms(l.t1), ms(l.t2 - l.t1), ms(t3 - l.t2)), layout })
+}
+
+/// What is wrong with the drawing of `src` laid out with `pins`: boxes on top of each other,
+/// lines through boxes, lines that meet a box at one point or run alongside each other, crossings,
+/// bends and detours, counted on the lines as drawn (see [`crate::flow::Check`]).
+pub fn check(src: &str, fast: bool, pins: Option<&crate::pins::Pins>) -> Result<crate::flow::Check, String> {
+    let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
+    let tm = Tm::new(&metrics);
+    let l = lay_out(src, "paper", fast, &tm, crate::clock::Instant::now(), pins)?;
+    let vertical = matches!(l.doc.direction, "TB" | "BT");
+    let names: Vec<String> = l.views.iter().map(|v| v.id.clone()).collect();
+    let rects: Vec<crate::pinned::Rect> = l.nodes.iter().enumerate().map(|(i, n)| crate::pinned::Rect { x0: l.lay.pos[i].0, y0: l.lay.pos[i].1, x1: l.lay.pos[i].0 + n.w, y1: l.lay.pos[i].1 + n.h }).collect();
+    let ends: Vec<(usize, usize)> = l.edges.iter().map(|e| (e.from, e.to)).collect();
+    let routes: Vec<Vec<(f32, f32)>> = (0..l.edges.len()).map(|k| final_route(&l.lay, &l.nodes, &l.edges, k, vertical).unwrap_or_default()).collect();
+    Ok(crate::flow::measure(&names, &rects, &ends, &routes, crate::flow::EdgeStyle::Orthogonal))
 }
 
 /// The same drawing as a [`Scene`] for the other file formats: the same layout, the same routes
@@ -639,6 +660,10 @@ fn orthogonal(route: &[(f32, f32)], vertical: bool) -> Vec<(f32, f32)> {
 /// right-angled steps. A loop (one box at both ends) keeps the layout's ends.
 fn final_route(lay: &layered::Layout, nodes: &[layered::Node], edges: &[layered::Edge], k: usize, vertical: bool) -> Option<Vec<(f32, f32)>> {
     let route = lay.routes.get(k).filter(|r| r.len() >= 2)?;
+    if lay.fixed.get(k).copied().unwrap_or(false) {
+        // re-routed after a drag: right-angled already, with its ends on the sides of the boxes
+        return Some(route.clone());
+    }
     let mut fixed = route.clone();
     let rect = |i: usize| (lay.pos[i].0, lay.pos[i].1, nodes[i].w, nodes[i].h);
     if edges[k].from != edges[k].to {

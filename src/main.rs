@@ -77,8 +77,16 @@ fn main() {
                 }
                 let r = eel::class::render_with(&src, &theme, job.fast, pins.as_ref()).map(|r| (r.svg, r.notes, r.phases));
                 let r = with_scene(r, &job, || eel::class::scene_with(&src, &theme, job.fast, pins.as_ref()));
+                let report = job.do_check.then(|| eel::class::check(&src, job.fast, pins.as_ref()).and_then(|c| serde_json::to_string_pretty(&c).map_err(|e| e.to_string())));
                 return match run::run_svg("class", r, &job) {
-                    Ok(done) => eprintln!("{}", done.summary),
+                    Ok(done) => {
+                        match report {
+                            Some(Ok(r)) => println!("{r}"),
+                            Some(Err(e)) => eprintln!("check: {e}"),
+                            None => {}
+                        }
+                        eprintln!("{}", done.summary)
+                    }
                     Err(e) => {
                         eprintln!("{e}");
                         std::process::exit(1);
@@ -96,8 +104,16 @@ fn main() {
                 }
                 let r = eel::state::render_with(&src, &theme, job.fast, pins.as_ref()).map(|r| (r.svg, r.notes, r.phases));
                 let r = with_scene(r, &job, || eel::state::scene_with(&src, &theme, job.fast, pins.as_ref()));
+                let report = job.do_check.then(|| eel::state::check(&src, job.fast, pins.as_ref()).and_then(|c| serde_json::to_string_pretty(&c).map_err(|e| e.to_string())));
                 return match run::run_svg("state", r, &job) {
-                    Ok(done) => eprintln!("{}", done.summary),
+                    Ok(done) => {
+                        match report {
+                            Some(Ok(r)) => println!("{r}"),
+                            Some(Err(e)) => eprintln!("check: {e}"),
+                            None => {}
+                        }
+                        eprintln!("{}", done.summary)
+                    }
                     Err(e) => {
                         eprintln!("{e}");
                         std::process::exit(1);

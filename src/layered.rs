@@ -96,11 +96,24 @@ pub struct Params {
     /// give a moved edge end a short first leg on the line from the box centre, for drawings that
     /// put the end where that line meets the shape (the flowchart's)
     pub port_stubs: bool,
+    /// edges (by index) the drawing routes by its own rules even after a drag; with `port_stubs`
+    /// off these keep right-angled routes along the flow axis, all others are routed freely
+    pub own_edges: Vec<bool>,
+    /// the lines of the layout without pins as the drawing finishes them (right-angled, ends on
+    /// the shapes), by edge; with `port_stubs` off the ones a pin leaves alone are kept as these
+    pub drawn: Option<Drawn>,
+}
+
+/// see [`Params::drawn`]
+#[derive(Clone, Debug, Default)]
+pub struct Drawn {
+    pub routes: Vec<Vec<(f32, f32)>>,
+    pub labels: Vec<Option<(f32, f32)>>,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0, pins: Vec::new(), port_stubs: false }
+        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0, pins: Vec::new(), port_stubs: false, own_edges: Vec::new(), drawn: None }
     }
 }
 
@@ -115,6 +128,9 @@ pub struct Layout {
     pub labels: Vec<Option<(f32, f32)>>,
     pub clusters: Vec<(f32, f32, f32, f32)>,
     pub size: (f32, f32),
+    /// edges whose route a drag has re-routed end to end (ends on the sides facing the other
+    /// box, right-angled in the drawings that are): drawn as they are. Empty without pins.
+    pub fixed: Vec<bool>,
 }
 
 type Pt = (f32, f32);
@@ -516,6 +532,7 @@ fn layout_auto(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params)
         labels: vec![None; edges.len()],
         clusters: vec![(0.0, 0.0, 0.0, 0.0); nc],
         size: if swap { (ih, iw) } else { (iw, ih) },
+        fixed: Vec::new(),
     };
     for k in 0..ncomp {
         let (ox, oy) = off[k];
