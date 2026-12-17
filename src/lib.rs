@@ -37,6 +37,8 @@ pub mod yamldiagram;
 pub mod journey;
 pub mod kanban;
 pub mod layered;
+pub mod pinned;
+pub mod pins;
 pub mod layout;
 pub mod look;
 pub mod markdown;

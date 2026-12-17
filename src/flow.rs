@@ -316,24 +316,98 @@ pub fn render(built: &Built, theme: &str, fast: bool, m: &Metrics, format: Forma
 
 /// [`render`] with a resolved theme (see [`crate::look::Look::resolve`])
 pub fn render_with(built: &Built, palette: &Palette, fast: bool, m: &Metrics, format: Format) -> Result<(String, Phases), String> {
-    let t = crate::clock::Instant::now();
+    let r = render_pinned(built, palette, fast, m, format, None)?;
+    Ok((r.out, r.phases))
+}
+
+/// a flowchart laid out and written
+pub struct Flowed {
+    pub out: String,
+    pub phases: Phases,
+    /// the node positions as eel layout JSON (see [`crate::pins`]); only when pins were given
+    pub layout: Option<String>,
+    /// node ids in the pins that the diagram does not have
+    pub unknown: Vec<String>,
+}
+
+/// The layout of `built`: laid out as usual, with the nodes in `pins` (id -> top-left) fixed where
+/// they are and the edges routed around them. With `Some`, an SVG carries its layout in a
+/// `<metadata>` block, so it can be given back as the next `pins`.
+pub fn layout_pinned(built: &Built, m: &Metrics, fast: bool, pins: Option<&crate::pins::Pins>) -> (Vec<flowdraw::Sized>, layered::Layout, Vec<String>) {
     let sized = flowdraw::size_nodes(&built.flow, m);
     let nodes: Vec<layered::Node> = sized.iter().map(|s| layered::Node { w: s.w, h: s.h }).collect();
     let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)), min_len: e.min_len }).collect();
+    let ids: Vec<Option<&str>> = built.flow.nodes.iter().map(|n| Some(n.id.as_str())).collect();
+    let (pinned, unknown) = pins.map_or((vec![], vec![]), |p| crate::pins::resolve(p, &ids));
+    let params = layered::Params { direction: built.direction, fast, pins: pinned, ..Default::default() };
+    (sized, layered::layout(&nodes, &edges, &built.clusters, &params), unknown)
+}
+
+pub fn render_pinned(built: &Built, palette: &Palette, fast: bool, m: &Metrics, format: Format, pins: Option<&crate::pins::Pins>) -> Result<Flowed, String> {
+    let t = crate::clock::Instant::now();
     let t1 = t.elapsed();
-    let params = layered::Params { direction: built.direction, fast, ..Default::default() };
-    let lay = layered::layout(&nodes, &edges, &built.clusters, &params);
+    let (sized, lay, unknown) = layout_pinned(built, m, fast, pins);
     let t2 = t.elapsed();
     let placed = flowdraw::Placed { pos: &lay.pos, routes: &lay.routes, labels: &lay.labels, clusters: &lay.clusters, size: lay.size };
-    let out = match format {
+    let layout = pins.map(|_| {
+        let list: Vec<_> = built.flow.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), lay.pos[i], (sized[i].w, sized[i].h))).collect();
+        crate::pins::layout_json(&list)
+    });
+    let mut out = match format {
         Format::Svg => flowdraw::draw(&built.flow, &sized, &placed, palette, m),
         Format::Drawio => crate::flow_export::drawio(&built.flow, &sized, &placed, palette),
         Format::Excalidraw => crate::flow_export::excalidraw(&built.flow, &sized, &placed, palette, m),
         Format::Tldraw => crate::flow_export::tldraw(&built.flow, &sized, &placed, palette),
     };
+    if let (Format::Svg, Some(j)) = (format, &layout) {
+        out = crate::pins::embed(&out, j);
+    }
     let t3 = t.elapsed();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-    Ok((out, Phases { size: ms(t1), layout: ms(t2 - t1), svg: ms(t3 - t2) }))
+    Ok(Flowed { out, phases: Phases { size: ms(t1), layout: ms(t2 - t1), svg: ms(t3 - t2) }, layout, unknown })
+}
+
+/// What is wrong with a laid-out flowchart: boxes on top of each other and lines through a box
+/// that is not one of their ends. Node and edge names are the ones in the diagram.
+#[derive(serde::Serialize, Debug, Default)]
+pub struct Check {
+    pub nodes: usize,
+    pub edges: usize,
+    /// pairs of nodes whose boxes overlap
+    pub overlaps: Vec<(String, String)>,
+    /// edges (`from->to`) drawn through the box of another node
+    pub through_boxes: Vec<ThroughBox>,
+}
+
+#[derive(serde::Serialize, Debug)]
+pub struct ThroughBox {
+    pub edge: String,
+    pub node: String,
+}
+
+/// lay out `built` (with `pins`) and report what is wrong with it
+pub fn check(built: &Built, m: &Metrics, fast: bool, pins: Option<&crate::pins::Pins>) -> Check {
+    let (sized, lay, _) = layout_pinned(built, m, fast, pins);
+    let n = built.flow.nodes.len();
+    let rect = |i: usize| crate::pinned::Rect { x0: lay.pos[i].0, y0: lay.pos[i].1, x1: lay.pos[i].0 + sized[i].w, y1: lay.pos[i].1 + sized[i].h };
+    let mut c = Check { nodes: n, edges: built.flow.edges.len(), ..Default::default() };
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let (a, b) = (rect(i), rect(j));
+            if a.x1.min(b.x1) - a.x0.max(b.x0) > 0.5 && a.y1.min(b.y1) - a.y0.max(b.y0) > 0.5 {
+                c.overlaps.push((built.flow.nodes[i].id.clone(), built.flow.nodes[j].id.clone()));
+            }
+        }
+    }
+    for (k, e) in built.flow.edges.iter().enumerate() {
+        let route = &lay.routes[k];
+        for v in 0..n {
+            if v != e.from && v != e.to && route.windows(2).any(|w| crate::pinned::seg_hits(w[0], w[1], rect(v), 2.0)) {
+                c.through_boxes.push(ThroughBox { edge: format!("{}->{}", built.flow.nodes[e.from].id, built.flow.nodes[e.to].id), node: built.flow.nodes[v].id.clone() });
+            }
+        }
+    }
+    c
 }
 
 #[cfg(test)]

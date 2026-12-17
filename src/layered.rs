@@ -91,11 +91,13 @@ pub struct Params {
     pub sweeps: usize,
     /// worker threads for independent components; 0 = available parallelism, 1 = never spawn
     pub threads: usize,
+    /// nodes fixed at a top-left position (node index, final orientation); see `pinned.rs`
+    pub pins: Vec<(usize, (f32, f32))>,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0 }
+        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0, pins: Vec::new() }
     }
 }
 
@@ -174,6 +176,14 @@ impl Dsu {
 
 /// Lays out the graph. See the module docs for the algorithm and [`Layout`] for the output.
 pub fn layout(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params) -> Layout {
+    let mut lay = layout_auto(nodes, edges, clusters, p);
+    if !p.pins.is_empty() {
+        crate::pinned::apply(nodes, edges, clusters, p, &mut lay);
+    }
+    lay
+}
+
+fn layout_auto(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params) -> Layout {
     let n_user = nodes.len();
     let nc = clusters.len();
     let swap = matches!(p.direction, Direction::LR | Direction::RL);

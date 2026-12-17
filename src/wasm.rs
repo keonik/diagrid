@@ -1,4 +1,4 @@
-//! The JavaScript surface of the WebAssembly build. Three string-in, string-out functions; a
+//! The JavaScript surface of the WebAssembly build. Six string-in, string-out functions; a
 //! failure is thrown as a JS `Error` carrying eel's message.
 
 use wasm_bindgen::prelude::*;
@@ -23,4 +23,24 @@ pub fn to_excalidraw(src: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = to_excalidraw_svg)]
 pub fn to_excalidraw_svg(src: &str, theme: &str) -> Result<String, JsError> {
     crate::api::to_excalidraw_svg(src, theme).map_err(js)
+}
+
+/// [`render_svg`] with boxes kept where `layout` puts them and the lines routed around them again;
+/// `layout` is eel layout JSON, an SVG eel wrote, or an Excalidraw scene with boxes moved ("" pins
+/// nothing, and the SVG then carries its layout in `<metadata id="eel-layout">`)
+#[wasm_bindgen(js_name = render_svg_with_layout)]
+pub fn render_svg_with_layout(src: &str, theme: &str, layout: &str) -> Result<String, JsError> {
+    crate::api::render_svg_with_layout(src, theme, layout).map_err(js)
+}
+
+/// [`to_excalidraw`] with boxes kept where `layout` puts them
+#[wasm_bindgen(js_name = to_excalidraw_with_layout)]
+pub fn to_excalidraw_with_layout(src: &str, layout: &str) -> Result<String, JsError> {
+    crate::api::to_excalidraw_with_layout(src, layout).map_err(js)
+}
+
+/// [`to_excalidraw_svg`] with boxes kept where `layout` puts them
+#[wasm_bindgen(js_name = to_excalidraw_svg_with_layout)]
+pub fn to_excalidraw_svg_with_layout(src: &str, theme: &str, layout: &str) -> Result<String, JsError> {
+    crate::api::to_excalidraw_svg_with_layout(src, theme, layout).map_err(js)
 }

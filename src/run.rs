@@ -164,14 +164,21 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
     let t_parse = t.elapsed();
     let format = crate::flow::Format::from_path(&job.output).unwrap_or(crate::flow::Format::Svg);
     let look = crate::look::Look::resolve(job.theme.as_deref(), Some(src), "paper")?;
-    let (svg, phases) = crate::flow::render_with(&built, &look, job.fast, &metrics, format)?;
+    // asked for a layout (to read or to write): pins, possibly none; the SVG then carries its layout
+    let pins = read_pins(job)?;
+    let flowed = crate::flow::render_pinned(&built, &look, job.fast, &metrics, format, pins.as_ref())?;
+    let (svg, phases) = (flowed.out, flowed.phases);
+    if let (Some(j), Some(layout)) = (&job.json_out, &flowed.layout) {
+        let pretty: serde_json::Value = serde_json::from_str(layout).map_err(|e| e.to_string())?;
+        std::fs::write(j, serde_json::to_string_pretty(&pretty).map_err(|e| e.to_string())?).map_err(|e| format!("{j}: {e}"))?;
+    }
     if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     if job.output.ends_with(".png") {
         write_png(&svg, job)?;
     } else if crate::excalidraw_svg::is_path(&job.output) {
-        let (scene, _) = crate::flow::render_with(&built, &look, job.fast, &metrics, crate::flow::Format::Excalidraw)?;
+        let scene = crate::flow::render_pinned(&built, &look, job.fast, &metrics, crate::flow::Format::Excalidraw, pins.as_ref())?.out;
         std::fs::write(&job.output, crate::excalidraw_svg::embed(&svg, &scene)).map_err(|e| format!("{}: {e}", job.output))?;
     } else if crate::flow::Format::from_path(&job.output).is_some() {
         std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
@@ -179,11 +186,27 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
         return Err("flowcharts are written as .svg, .png, .excalidraw, .drawio or .tldr".into());
     }
     let mut summary = String::new();
+    if let Some(n) = crate::pins::unknown_note(&flowed.unknown) {
+        summary += &format!("warning: {n}\n");
+    }
+    let report = if job.do_check { Some(serde_json::to_string_pretty(&crate::flow::check(&built, &metrics, job.fast, pins.as_ref())).map_err(|e| e.to_string())?) } else { None };
     if built.skipped > 0 {
         summary += &format!("note: {} in style lines are not drawn (fill, stroke, stroke-width, color and stroke-dasharray are)\n", built.skipped);
     }
     summary += &format!("{} nodes, {} edges | parse+build {:.1} ms, measure {:.1}, layout {:.1}, svg {:.1} ms", built.flow.nodes.len(), built.flow.edges.len(), t_parse.as_secs_f64() * 1000.0, phases.size, phases.layout, phases.svg);
-    Ok(Done { summary, report: None })
+    Ok(Done { summary, report })
+}
+
+/// The pins `--layout` asks for (an empty set when only `--json` asks for the layout), read from
+/// a JSON layout, an eel SVG or an Excalidraw file. None when neither is asked for.
+pub fn read_pins(job: &Job) -> Result<Option<crate::pins::Pins>, String> {
+    match &job.layout_in {
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("layout error: {path}: {e}"))?;
+            crate::pins::parse(&text).map(Some).map_err(|e| format!("layout error: {e}"))
+        }
+        None => Ok(job.json_out.as_ref().map(|_| Default::default())),
+    }
 }
 
 /// a diagram type whose module draws SVG itself (class, ...): write `.svg` or `.png`

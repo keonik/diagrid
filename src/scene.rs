@@ -78,16 +78,24 @@ pub struct Scene {
     pub groups: usize,
     /// a label for the file's page
     pub title: &'static str,
+    /// the shapes that stand for a node of the layout: (item, node id, the node's top-left in the
+    /// layout, which is not always the shape's own corner), so a moved shape can be read back
+    pub pins: Vec<(usize, String, (f32, f32))>,
 }
 
 impl Scene {
     pub fn new(x0: f32, y0: f32, w: f32, h: f32, bg: &str, title: &'static str) -> Scene {
-        Scene { x0, y0, w, h, bg: bg.to_string(), items: Vec::new(), groups: 0, title }
+        Scene { x0, y0, w, h, bg: bg.to_string(), items: Vec::new(), groups: 0, title, pins: Vec::new() }
     }
 
     pub fn group(&mut self) -> usize {
         self.groups += 1;
         self.groups - 1
+    }
+
+    /// records that `item` is the shape of node `id`, laid out with its top-left at `pos`
+    pub fn pin(&mut self, item: usize, id: &str, pos: (f32, f32)) {
+        self.pins.push((item, id.to_string(), pos));
     }
 
     /// adds a shape and returns its index
