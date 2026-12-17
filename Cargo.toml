@@ -2,11 +2,11 @@
 name = "eel"
 version = "0.5.0"
 edition = "2024"
-description = "A small, fast renderer for Mermaid syntax: every Mermaid 13 diagram type to SVG, PNG, Excalidraw, draw.io and tldraw. No browser."
+description = "A small, fast diagram engine for Mermaid syntax: every Mermaid 13 diagram type to SVG, PNG, Excalidraw, draw.io and tldraw. Install it, call it or plug it into other tools. No browser."
 license = "MIT"
 repository = "https://github.com/keonik/eel"
 readme = "README.md"
-keywords = ["mermaid", "diagram", "svg", "erd", "prisma"]
+keywords = ["mermaid", "diagram", "diagram-engine", "svg", "erd"]
 categories = ["command-line-utilities", "visualization"]
 
 include = [

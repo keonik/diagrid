@@ -1,8 +1,8 @@
 # eel
 
-A small, fast renderer for [Mermaid](https://mermaid.js.org) syntax: Mermaid's diagram text in, SVG, PNG or editable drawing files out, with no browser. Not affiliated with the Mermaid project.
+A small, fast diagram engine for [Mermaid](https://mermaid.js.org) syntax: Mermaid's diagram text in, SVG, PNG or editable drawing files out, with no browser. Install it to draw diagrams from a script, or plug it into other tools. Not affiliated with the Mermaid project.
 
-A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram types: entity-relationship, flowchart, class, state, sequence, gantt, git graph, charts, mind maps and more (every type in Mermaid 13, listed [below](#every-diagram-type)). No Node, no Puppeteer, no Chromium. Today it draws entity-relationship diagrams from a Prisma schema or Mermaid `erDiagram` text, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
+A small, fast diagram engine in a single 3 MB binary, for Mermaid's diagram types: entity-relationship, flowchart, class, state, sequence, gantt, git graph, charts, mind maps and more (every type in Mermaid 13, listed [below](#every-diagram-type)). No Node, no Puppeteer, no Chromium. It draws Mermaid text of any of those types, and any boxes-and-arrows graph from JSON; the layout and routing core is not tied to ER diagrams.
 
 ![shop schema, paper theme](docs/images/shop-paper.png)
 
@@ -35,20 +35,6 @@ eel <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.drawio |
 | `--json FILE` | also write the layout as JSON |
 | `--check` | print a JSON report: overlaps, edges through tables, crossings, density |
 
-### As a Prisma generator
-
-`eel` with no arguments speaks the Prisma generator protocol, so it reads your datamodel directly with no `.mmd` step:
-
-```prisma
-generator eel {
-  provider = "/path/to/eel"
-  output   = "../docs/ERD.svg"   // .svg, .png, .excalidraw, .drawio, .tldr or .md
-  theme    = "dark"
-}
-```
-
-Config names follow [prisma-erd-generator](https://github.com/keonik/prisma-erd-generator): `tableOnly`, `ignoreEnums`, `ignoreViews`, `ignorePattern`, `includeRelationFromFields`, `sortFields`, `usePrismaNames`, `showIndexes`, `disabled`, plus `theme`, `layout`, `layoutOut`, `fast` and `scale`. `theme` takes a preset or a theme file path; when it is unset the generator draws `forest`, as prisma-erd-generator always has.
-
 ### Layout as data
 
 Every SVG carries its own layout: `data-*` attributes on each table and relation, and a JSON block in `<metadata id="erd-layout">`. Edit the x/y of a table and feed it back with `--layout`; only positions are read, so a person, a script or a model can adjust a diagram and the routes are recomputed. `--check` tells you whether an edit made things worse. The same works through Excalidraw: write `ERD.excalidraw`, drag tables around, then `--layout ERD.excalidraw`.
@@ -62,7 +48,7 @@ Every SVG carries its own layout: `data-*` attributes on each table and relation
 | `.excalidraw` | [Excalidraw](https://excalidraw.com) | tables are groups and relations are arrows bound to them, so dragging a table drags its lines; round-trips with `--layout` |
 | `.drawio` | [draw.io / diagrams.net](https://app.diagrams.net), Confluence, VS Code, and tools that import its files | each table is one container with a cell per row and column; relations use draw.io's own ER arrow heads. Export only, no `--layout` round trip yet |
 | `.tldr` | [tldraw](https://tldraw.com) | each table is a group; relations are arrows following the routed path, bound to their tables at both ends. Colours are the nearest of tldraw's 13 and the heads are tldraw's (`bar`, `dot`, `inverted`), not crow's feet; the exact cardinality is in each arrow's `meta`. Export only. Written for tldraw 5.7's schema, which older versions migrate |
-| `.md` | GitHub, GitLab and other Markdown viewers that draw Mermaid | the diagram's Mermaid text in a code block, for any type; a Prisma schema is written as `erDiagram` text. The viewer draws it, so `--theme`, `--layout` and the other drawing options do nothing |
+| `.md` | GitHub, GitLab and other Markdown viewers that draw Mermaid | the diagram's Mermaid text in a code block, for any type. The viewer draws it, so `--theme`, `--layout` and the other drawing options do nothing |
 
 The `.drawio` output was checked by rendering it with draw.io's own viewer, and every file in the test corpus is checked for unique ids and resolved references. It has not been opened in the draw.io desktop app, Confluence or Lucidchart. The `.tldr` output is checked with tldraw's own schema (`scripts/validate_tldraw.mjs`, which needs `npm i tldraw`) and was rendered in tldraw itself.
 
@@ -70,9 +56,23 @@ The `.drawio` output was checked by rendering it with draw.io's own viewer, and 
 
 `eel graph.json -o graph.svg` draws any boxes-and-arrows graph. See [docs/NOTES.md](docs/NOTES.md#generic-box-and-edge-input) for the format.
 
+## Using eel with Prisma
+
+eel does not read Prisma schemas. [prisma-erd-generator](https://github.com/keonik/prisma-erd-generator) turns a Prisma schema into Mermaid ER text and can hand it to eel to draw:
+
+```prisma
+generator erd {
+  provider = "prisma-erd-generator"
+  renderer = "eel"
+  output   = "../docs/ERD.svg"
+}
+```
+
+Install eel next to it with `npm i -D @keonik/eel` (or `cargo install eel`, or put a release binary on your PATH).
+
 ## How it compares
 
-Cold process, one run per invocation, macOS arm64 (16 cores), SVG, median. Schemas are real open-source Prisma schemas; peak memory in brackets.
+Cold process, one run per invocation, macOS arm64 (16 cores), SVG, median. The inputs are Mermaid `erDiagram` text generated from real open-source Prisma schemas (eel only reads the text); peak memory in brackets.
 
 | schema | entities | mmdc (Chromium) | Mermaid 13 + resvg (Node) | eel |
 |---|---|---|---|---|
@@ -207,7 +207,7 @@ Known gaps are in each module's docs: markdown inside labels is drawn as plain t
 ```sh
 cargo test --release                  # unit tests, and the conformance tests below
 cargo build --release
-python3 scripts/fetch_schemas.py   # real schemas for benchmarking, into schemas/ (needs gh, and a prisma-erd-generator checkout to make .mmd)
+# bench/bench.py reads Mermaid ER text from schemas/*.mmd (not committed; generate them with prisma-erd-generator's .mmd output)
 ```
 
 **Conformance.** `tests/conformance.rs` parses every case in `tests/corpus/er.json` and compares the result with what Mermaid 13's own parser built for it; `tests/render_corpus.rs` draws every accepted case and fails on an overlap or an edge through a table. For more than the corpus, `scripts/fuzz_parity.sh` mutates the corpus and compares against a live Mermaid install (see `tests/corpus/NOTICE.md`).
