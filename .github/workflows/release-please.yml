@@ -1,0 +1,126 @@
+# One workflow does the whole release, because a tag or release made with the default GITHUB_TOKEN
+# does not trigger other workflows, and because crates.io / npm trusted publishing is tied to this filename.
+name: release-please
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Publish an existing release (for example v0.4.0) to crates.io and npm; skips builds, its assets must already exist"
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    strategy:
+      matrix:
+        include:
+          # musl links libc in, so the binary runs on any Linux, whatever its glibc (and on Alpine, which has none)
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl,  name: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
+          - { os: macos-latest,   target: aarch64-apple-darwin,      name: macos-arm64 }
+          - { os: macos-15-intel, target: x86_64-apple-darwin,       name: macos-x64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc,    name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.release-please.outputs.tag_name }}" }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - run: cargo build --release --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          EXT=""; [ "${{ matrix.os }}" = "windows-latest" ] && EXT=".exe"
+          cp target/${{ matrix.target }}/release/eel$EXT dist/
+          cp LICENSE README.md dist/
+          cd dist && tar czf ../eel-${{ needs.release-please.outputs.tag_name }}-${{ matrix.name }}.tar.gz *
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eel-${{ matrix.name }}
+          path: eel-*.tar.gz
+
+  assets:
+    needs: [release-please, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts, merge-multiple: true }
+      # release-please already made the release and wrote its notes from the changelog; this only adds the binaries
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.release-please.outputs.tag_name }}
+          files: artifacts/*.tar.gz
+
+  # Publishing waits for the assets: the npm package downloads them when installed.
+  # A manual run with a tag publishes that existing release instead.
+  publish-crate:
+    needs: [release-please, assets]
+    if: ${{ !cancelled() && (needs.assets.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.TAG }}" }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Already published?
+        id: check
+        run: |
+          v="${TAG#v}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'user-agent: eel-release-workflow' "https://crates.io/api/v1/crates/eel/$v")
+          if [ "$code" = 200 ]; then echo "eel $v is already on crates.io; skipping"; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - if: steps.check.outputs.skip != 'true'
+        run: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  publish-npm:
+    needs: [release-please, assets]
+    if: ${{ !cancelled() && (needs.assets.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.TAG }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, registry-url: "https://registry.npmjs.org" }
+      - name: Publish unless this version is already on npm
+        working-directory: npm
+        run: |
+          v=$(node -p 'require("./package.json").version')
+          if [ -n "$(npm view "@keonik/eel@$v" version 2>/dev/null)" ]; then
+            echo "@keonik/eel@$v is already on npm; skipping"
+          else
+            npm publish --provenance --access public
+          fi

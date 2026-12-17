@@ -9,6 +9,13 @@ readme = "README.md"
 keywords = ["mermaid", "diagram", "svg", "erd", "prisma"]
 categories = ["command-line-utilities", "visualization"]
 
+include = [
+    "/src/**",
+    "/assets/**",
+    "/README.md",
+    "/LICENSE",
+]
+
 [[bin]]
 name = "eel"
 path = "src/main.rs"
