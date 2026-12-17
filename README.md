@@ -219,4 +219,6 @@ python3 scripts/fetch_schemas.py   # real schemas for benchmarking, into schemas
 
 The Mermaid 13 comparison lives in the [prisma-erd-generator](https://github.com/keonik/prisma-erd-generator) `mermaid-v13` renderer ([#349](https://github.com/keonik/prisma-erd-generator/pull/349), tracked in [#348](https://github.com/keonik/prisma-erd-generator/issues/348)).
 
+**Contributing.** Pull requests are squash-merged and the PR title becomes the commit message and the release note, so it must be a [Conventional Commit](https://www.conventionalcommits.org/) (`feat: …`, `fix(er): …`, `feat!: …`); a check enforces it.
+
 MIT. The bundled Arimo font is under the SIL Open Font License (`assets/Arimo-OFL.txt`).

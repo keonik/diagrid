@@ -1,0 +1,17 @@
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|perf|revert|docs|chore|ci|refactor|test|build|style)(\([a-z0-9, -]+\))?!?: .+'
+          [[ $TITLE =~ $re ]] || { echo "::error::The PR title becomes the changelog entry. Use feat(scope): … or fix(scope): …; see README.md."; exit 1; }

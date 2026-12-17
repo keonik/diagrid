@@ -5,6 +5,7 @@
   "pull-request-title-pattern": "chore: release ${version}",
   "packages": {
     ".": {
+      "release-as": "0.5.0",
       "extra-files": [
         { "type": "json", "path": "npm/package.json", "jsonpath": "$.version" }
       ]
