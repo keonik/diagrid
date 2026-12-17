@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>eel playground</title>
+  <meta name="description" content="Write Mermaid, get a drawing you can drag around. Runs in your browser; nothing is sent anywhere.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='13' font-size='13'%3E%F0%9F%90%8D%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+  <header>
+    <h1>eel <span>playground</span></h1>
+    <select id="sample" aria-label="Sample diagram"><option value="">Samples…</option></select>
+    <select id="theme" aria-label="Theme"></select>
+    <button id="reset" type="button" title="Put every box back where eel lays it out" disabled>Reset layout</button>
+    <details id="export">
+      <summary>Export</summary>
+      <div class="menu">
+        <button id="x-svg" type="button">SVG</button>
+        <button id="x-png" type="button">PNG</button>
+        <button id="x-exc" type="button">.excalidraw.svg</button>
+      </div>
+    </details>
+    <button id="copy" type="button">Copy link</button>
+  </header>
+  <nav id="tabs" aria-label="View">
+    <button type="button" data-view="edit">Edit</button>
+    <button type="button" data-view="view" aria-pressed="true">Drawing</button>
+  </nav>
+  <main data-view="view">
+    <section id="editor">
+      <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Mermaid diagram text"></textarea>
+      <p id="error" role="alert" hidden></p>
+    </section>
+    <section id="stage" aria-label="Drawing">
+      <div id="preview"></div>
+      <p id="hint"></p>
+    </section>
+  </main>
+  <p id="toast" role="status" hidden></p>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

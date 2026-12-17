@@ -4,9 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:-pkg}
+# wasm-bindgen target: nodejs (the npm package, smoke test) or web (the playground)
+TARGET=${WASM_TARGET:-nodejs}
 cargo rustc --release --lib --crate-type cdylib --target wasm32-unknown-unknown --no-default-features
 RAW=target/wasm32-unknown-unknown/release/eel.wasm
-wasm-bindgen "$RAW" --target nodejs --out-dir "$OUT" --out-name eel
+wasm-bindgen "$RAW" --target "$TARGET" --out-dir "$OUT" --out-name eel
 echo "wasm-bindgen output: $(wc -c < "$OUT/eel_bg.wasm") bytes"
 if command -v wasm-opt >/dev/null; then
   wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals "$OUT/eel_bg.wasm" -o "$OUT/eel_bg.wasm"
