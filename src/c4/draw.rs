@@ -323,11 +323,11 @@ fn kind_colors(kind: &str, c4: &serde_json::Map<String, Value>) -> (String, Stri
 /// Draw a Mermaid C4 diagram as SVG. `theme` is a preset name or a theme file; `fast` is accepted
 /// for symmetry with the other diagrams (a grid has nothing to trade).
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let cfg = cfg_of(src);
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
     let mut notes: Vec<String> = vec![];
@@ -734,7 +734,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let oy = cfg.margin_y + title_row - y0;
     let width = content_w + 2.0 * cfg.margin_x;
     let height = title_row + content_h + 2.0 * cfg.margin_y;
-    let t2 = std::time::Instant::now();
+    let t2 = crate::clock::Instant::now();
 
     // ---- SVG
     let mut o = String::with_capacity(2048 + enodes.len() * 900 + rels.len() * 700);
@@ -840,7 +840,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
         o.push_str("</g>");
     }
     o.push_str("</svg>");
-    let t3 = std::time::Instant::now();
+    let t3 = crate::clock::Instant::now();
     Ok(Rendered { svg: o, notes, phases: ((t1 - t0).as_secs_f64() * 1e3, (t2 - t1).as_secs_f64() * 1e3, (t3 - t2).as_secs_f64() * 1e3) })
 }
 

@@ -216,14 +216,14 @@ fn read_config(src: &str, notes: &mut Vec<String>) -> Cfg {
 }
 
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let mut notes = Vec::new();
     let cfg = read_config(src, &mut notes);
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics, FONT);
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let pad = cfg.padding;
 
     // ---- the grid, in source order ----
@@ -608,8 +608,8 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
         }
     }
     o.push_str("</svg>");
-    let t2 = std::time::Instant::now();
-    let ms = |a: std::time::Instant, b: std::time::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+    let t2 = crate::clock::Instant::now();
+    let ms = |a: crate::clock::Instant, b: crate::clock::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
     let _: &Document = &doc;
     Ok(Rendered { svg: o, notes, phases: (ms(t0, t1), 0.0, ms(t1, t2)) })
 }

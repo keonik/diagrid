@@ -2,7 +2,7 @@
 //! chart, the title above, the quadrants tiling a square inset by the axis labels, the points
 //! placed by their coordinates, the x axis below the square once there is a point.
 
-use std::time::Instant;
+use crate::clock::Instant;
 
 use super::{Document, Text, parse_with};
 use crate::chartkit::svg::{self, Rendered, Tm, esc, num, plain};

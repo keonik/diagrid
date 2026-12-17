@@ -1723,7 +1723,7 @@ fn bar_label(o: &mut String, doc: &Document, b: &Bar, p: &Paint, look: &Look, cf
 // entry points
 
 fn now_ms() -> Ms {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+    crate::clock::unix_millis()
 }
 
 /// Draw a gantt chart as SVG, with the clock for `now` (the today line, and dates the text gives
@@ -1734,7 +1734,7 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
 
 /// [`render`] at a fixed instant, in milliseconds since the epoch.
 pub fn render_at(src: &str, theme: &str, _fast: bool, now: Ms) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let mut notes = Vec::new();
     let look = match Look::resolve(Some(theme), Some(src), "paper") {
         Ok(l) => l,

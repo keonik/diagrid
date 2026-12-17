@@ -29,7 +29,7 @@ const BAR_W: f32 = 4.0;
 /// [`crate::look`]), with the diagram's own `themeVariables` on top. `fast` changes nothing: the
 /// layout is linear already.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, usize::MAX, usize::MAX)?;
     let all = config_of(src);

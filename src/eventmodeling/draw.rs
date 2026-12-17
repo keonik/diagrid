@@ -129,14 +129,14 @@ fn data_text(o: &mut String, l: &Label, x: f64, top: f64, fill: &str, id: &str) 
 /// [`crate::look`]), with the diagram's own `themeVariables` on top. `fast` has no effect: the
 /// layout is linear.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let (st, lay) = layout::build(&doc);
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let svg = draw(&doc, &st, &lay, palette(look));
-    let t2 = std::time::Instant::now();
-    let ms = |a: std::time::Instant, b: std::time::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+    let t2 = crate::clock::Instant::now();
+    let ms = |a: crate::clock::Instant, b: crate::clock::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
     Ok(Rendered {
         svg,
         notes: notes(&doc),

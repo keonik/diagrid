@@ -2,6 +2,11 @@
 //! Excalidraw, with no browser. The binary (`src/main.rs`) is a thin command line over this.
 
 pub(crate) mod shared;
+pub(crate) mod clock;
+pub(crate) mod par;
+pub mod api;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 pub mod c4;
 pub mod c4beta;
 pub mod agentflow;

@@ -183,7 +183,7 @@ fn label_lines(name: &str, markdown: bool) -> Vec<String> {
 
 /// Draw a Mermaid `treeView-beta` diagram as SVG. `fast` has no effect: the layout is linear.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let doc = super::parse_with(src, &super::Limits::NONE)?;
     let t1 = t0.elapsed();
     let mut r = draw(&doc, Some(src), theme)?;
@@ -197,7 +197,7 @@ pub fn render_document(doc: &Document, theme: &str, _fast: bool) -> Result<Rende
 }
 
 fn draw(doc: &Document, src: Option<&str>, theme: &str) -> Result<Rendered, String> {
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), src, "paper")?;
     let opt = Options::of(src);
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
@@ -289,7 +289,7 @@ fn draw(doc: &Document, src: Option<&str>, theme: &str) -> Result<Rendered, Stri
     let line_ink = readable(&mix(&look.line, &look.bg, 0.7), &look.bg, 2.2);
     let icon_ink = readable(&mix(&look.text, &look.bg, 0.65), &look.bg, 3.0);
     let desc_ink = readable("#6a9955", &look.bg, 3.2);
-    let t2 = std::time::Instant::now();
+    let t2 = crate::clock::Instant::now();
     let mut o = String::with_capacity(512 + n * 220);
     o.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"");
     for (i, v) in [vx, vy, vw, vh].into_iter().enumerate() {

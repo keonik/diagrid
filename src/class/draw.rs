@@ -357,7 +357,7 @@ struct Laid {
     t2: std::time::Duration,
 }
 
-fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: std::time::Instant) -> Result<Laid, String> {
+fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: crate::clock::Instant) -> Result<Laid, String> {
     let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let mut skipped = 0usize;
@@ -469,7 +469,7 @@ fn left_out(l: &Laid) -> Vec<String> {
 /// parse, build, lay out and draw a class diagram. `theme` is a preset name or a theme file (see
 /// [`crate::look`]), with the diagram's own `themeVariables` on top; `fast` trades layout quality for speed on big diagrams.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
     let l = lay_out(src, theme, fast, &tm, t0)?;
@@ -482,7 +482,7 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
 /// The same drawing as a [`Scene`] for the other file formats: the same layout, the same routes
 /// and label places as [`render`]'s SVG.
 pub fn scene(src: &str, theme: &str, fast: bool) -> Result<(Scene, Vec<String>), String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
     let l = lay_out(src, theme, fast, &tm, t0)?;

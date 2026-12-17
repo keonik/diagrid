@@ -221,7 +221,7 @@ fn drop_crowded(pieces: &mut [Piece]) {
 }
 
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let mut notes = Vec::new();
@@ -229,7 +229,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics, LABEL_SIZE as f32);
     let tm_byte = Tm::new(&metrics, BYTE_SIZE as f32);
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let bpr = doc.bits_per_row as f64;
     let width = cfg.bit_width * bpr + 2.0 * MARGIN;
     if width > MAX_SIDE {
@@ -406,8 +406,8 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
         }
     }
     o.push_str("</svg>");
-    let t2 = std::time::Instant::now();
-    let ms = |a: std::time::Instant, b: std::time::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+    let t2 = crate::clock::Instant::now();
+    let ms = |a: crate::clock::Instant, b: crate::clock::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
     let _: &Document = &doc;
     Ok(Rendered { svg: o, notes, phases: (ms(t0, t1), 0.0, ms(t1, t2)) })
 }

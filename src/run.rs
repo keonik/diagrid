@@ -1,7 +1,7 @@
 //! model -> layout -> routed scene -> file. Shared by the CLI and the Prisma generator.
 
 use crate::{check, layout, layout_io, parse::Model, render, text};
-use std::time::Instant;
+use crate::clock::Instant;
 
 /// diagrams with more relations than this do not reserve room for labels
 const LABEL_ROOM_MAX_RELS: usize = 60;
@@ -32,27 +32,28 @@ pub struct Done {
     pub report: Option<String>,
 }
 
-pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
+/// Everything `run` and the string API need from one laid-out ER diagram.
+pub struct ErDrawn<'a> {
+    pub scene: render::Scene<'a>,
+    pub metrics: &'a text::Metrics<'a>,
+    pub svg: String,
+    pub doc: layout_io::LayoutDoc,
+    pub warnings: String,
+    pub layout_ms: f64,
+}
+
+/// theme, layout (pinned positions from `pinned`), routing and SVG for one ER diagram; `f` gets
+/// the result while the borrowed scene is alive
+pub fn lay_er<T>(model: &Model, job: &Job, pinned: &std::collections::HashMap<usize, (f32, f32)>, mut warnings: String, f: impl for<'a> FnOnce(ErDrawn<'a>) -> Result<T, String>) -> Result<T, String> {
     let theme = crate::theme::Theme::from_look(crate::look::Look::resolve(job.theme.as_deref(), job.source.as_deref(), "paper")?);
     let metrics = text::Metrics::new(FONT_DATA);
     let t = Instant::now();
     let boxes = render::size_boxes(model, &metrics);
     let sizes: Vec<_> = boxes.iter().map(|b| b.size).collect();
     let edges: Vec<_> = model.rels.iter().map(|r| (r.a, r.b)).collect();
-    let mut warnings = String::new();
     for n in &model.notes {
         warnings += &format!("note: {n}\n");
     }
-    let pinned = match &job.layout_in {
-        Some(path) => {
-            let (pinned, unknown) = layout_io::read(path, model).map_err(|e| format!("layout error: {e}"))?;
-            for id in unknown {
-                warnings += &format!("warning: layout names an entity that is not in the diagram: {id}\n");
-            }
-            pinned
-        }
-        None => Default::default(),
-    };
     let mut pos = if !model.entities.is_empty() && pinned.len() == model.entities.len() {
         vec![(0.0, 0.0); model.entities.len()]
     } else {
@@ -68,54 +69,74 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
             layout::layout(&sizes, &edges, &layout::Params { fast: job.fast, pair_extra: std::sync::Arc::new(extra), ..Default::default() })
         }
     };
-    for (&i, &p) in &pinned {
+    for (&i, &p) in pinned {
         pos[i] = p;
     }
     for p in pos.iter_mut() {
         *p = ((p.0 * 10.0).round() / 10.0, (p.1 * 10.0).round() / 10.0);
     }
-    let t_layout = t.elapsed();
+    let layout_ms = t.elapsed().as_secs_f64() * 1000.0;
 
     let routed = render::route(model, &pos, &boxes);
     let scene = render::Scene { model, boxes: &boxes, pos: &pos, edges: &routed, theme: &theme };
     let doc = layout_io::doc(&scene);
     let json = serde_json::to_string(&doc).map_err(|e| e.to_string())?;
     let svg = render::svg(&scene, &metrics, &json);
+    f(ErDrawn { scene, metrics: &metrics, svg, doc, warnings, layout_ms })
+}
 
-    if let Some(j) = &job.json_out {
-        std::fs::write(j, serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?).map_err(|e| format!("{j}: {e}"))?;
-    }
-    let report = if job.do_check { Some(serde_json::to_string_pretty(&check::check(&scene, &metrics)).map_err(|e| e.to_string())?) } else { None };
+pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
+    let mut warnings = String::new();
+    let pinned = match &job.layout_in {
+        Some(path) => {
+            let (pinned, unknown) = layout_io::read(path, model).map_err(|e| format!("layout error: {e}"))?;
+            for id in unknown {
+                warnings += &format!("warning: layout names an entity that is not in the diagram: {id}\n");
+            }
+            pinned
+        }
+        None => Default::default(),
+    };
+    lay_er(model, job, &pinned, warnings, |d| {
+        let ErDrawn { scene, metrics, svg, doc, warnings, layout_ms } = d;
+        let metrics = metrics;
+        if let Some(j) = &job.json_out {
+            std::fs::write(j, serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?).map_err(|e| format!("{j}: {e}"))?;
+        }
+        let report = if job.do_check { Some(serde_json::to_string_pretty(&check::check(&scene, metrics)).map_err(|e| e.to_string())?) } else { None };
 
-    if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    if crate::excalidraw_svg::is_path(&job.output) {
-        let embedded = crate::excalidraw_svg::embed(&svg, &crate::excalidraw::write(&scene, &metrics));
-        std::fs::write(&job.output, embedded).map_err(|e| format!("{}: {e}", job.output))?;
-    } else if job.output.ends_with(".excalidraw") {
-        std::fs::write(&job.output, crate::excalidraw::write(&scene, &metrics)).map_err(|e| format!("{}: {e}", job.output))?;
-    } else if job.output.ends_with(".tldr") {
-        std::fs::write(&job.output, crate::tldraw::write(&scene)).map_err(|e| format!("{}: {e}", job.output))?;
-    } else if job.output.ends_with(".drawio") {
-        std::fs::write(&job.output, crate::drawio::write(&scene)).map_err(|e| format!("{}: {e}", job.output))?;
-    } else if job.output.ends_with(".png") {
-        write_png(&svg, job)?;
-    } else {
-        std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
-    }
-    Ok(Done {
-        summary: format!(
-            "{warnings}{} entities, {} relations | layout {:.1} ms",
-            model.entities.len(),
-            model.rels.len(),
-            t_layout.as_secs_f64() * 1000.0
-        ),
-        report,
+        if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        if crate::excalidraw_svg::is_path(&job.output) {
+            let embedded = crate::excalidraw_svg::embed(&svg, &crate::excalidraw::write(&scene, metrics));
+            std::fs::write(&job.output, embedded).map_err(|e| format!("{}: {e}", job.output))?;
+        } else if job.output.ends_with(".excalidraw") {
+            std::fs::write(&job.output, crate::excalidraw::write(&scene, metrics)).map_err(|e| format!("{}: {e}", job.output))?;
+        } else if job.output.ends_with(".tldr") {
+            std::fs::write(&job.output, crate::tldraw::write(&scene)).map_err(|e| format!("{}: {e}", job.output))?;
+        } else if job.output.ends_with(".drawio") {
+            std::fs::write(&job.output, crate::drawio::write(&scene)).map_err(|e| format!("{}: {e}", job.output))?;
+        } else if job.output.ends_with(".png") {
+            write_png(&svg, job)?;
+        } else {
+            std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
+        }
+        Ok(Done {
+            summary: format!("{warnings}{} entities, {} relations | layout {:.1} ms", model.entities.len(), model.rels.len(), layout_ms),
+            report,
+        })
     })
 }
 
+/// without the `png` feature (the wasm build) there is no rasterizer
+#[cfg(not(feature = "png"))]
+pub fn write_png(_svg: &str, _job: &Job) -> Result<(), String> {
+    Err("this build of eel has no PNG output (built without the `png` feature)".into())
+}
+
 /// rasterize an SVG made by this crate (it uses the bundled font only) into `job.output`
+#[cfg(feature = "png")]
 pub fn write_png(svg: &str, job: &Job) -> Result<(), String> {
     let mut opt = resvg::usvg::Options::default();
     opt.font_family = "Arimo".to_string();

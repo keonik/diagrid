@@ -650,23 +650,23 @@ impl Pen<'_> {
 
 /// `theme`: a preset name. `fast` skips nothing here (the drawing is linear already).
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::MERMAID)?;
     let (cfg, overrides) = config(src, theme);
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics, cfg.font);
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let mut lay = Layout { cfg, tm: &tm, lays: Vec::with_capacity(64), kid_ix: Vec::new(), aux: Vec::new(), notes: vec![], markup: false };
     let roots: Vec<usize> = doc.rules.iter().map(|r| lay.expression(&r.definition)).collect();
-    let t2 = std::time::Instant::now();
+    let t2 = crate::clock::Instant::now();
     let svg = write_svg(&doc, &lay, &roots, &look, &tm, &overrides);
     let mut notes = std::mem::take(&mut lay.notes);
     if lay.markup {
         notes.push("a special's text with markup (`<br>`, `<b>`, Markdown) is drawn as written".into());
     }
-    let ms = |a: std::time::Instant, b: std::time::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
-    let t3 = std::time::Instant::now();
+    let ms = |a: crate::clock::Instant, b: crate::clock::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+    let t3 = crate::clock::Instant::now();
     Ok(Rendered { svg, notes, phases: (ms(t0, t1), ms(t1, t2), ms(t2, t3)) })
 }
 

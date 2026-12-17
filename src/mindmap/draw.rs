@@ -943,16 +943,16 @@ fn write_node(o: &mut String, nd: &Node, v: &View, cx: f64, cy: f64, p: &Paint, 
 
 /// Draw a Mermaid mindmap as SVG.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let cfg = read_cfg(src);
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
     let views: Vec<View> = doc.nodes.iter().map(|n| measure(n, &tm, &cfg)).collect();
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let placed = layout(&doc, &views);
-    let t2 = std::time::Instant::now();
+    let t2 = crate::clock::Instant::now();
 
     let mut notes = Vec::new();
     if doc.nodes.iter().any(|n| n.icon.is_some()) {
@@ -1013,7 +1013,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
         write_node(&mut o, nd, &views[i], placed.x[i] + ox, placed.y[i] + oy, p, sw);
     }
     o.push_str("</g></svg>");
-    let t3 = std::time::Instant::now();
-    let ms = |a: std::time::Instant, b: std::time::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+    let t3 = crate::clock::Instant::now();
+    let ms = |a: crate::clock::Instant, b: crate::clock::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
     Ok(Rendered { svg: o, notes, phases: (ms(t0, t1), ms(t1, t2), ms(t2, t3)) })
 }

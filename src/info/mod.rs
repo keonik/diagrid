@@ -458,7 +458,7 @@ fn esc(s: &str, o: &mut String) {
 /// preset name or theme file (see [`crate::look`]); `fast` changes nothing here.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
     use std::fmt::Write;
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse(src)?;
     let t1 = t0.elapsed();

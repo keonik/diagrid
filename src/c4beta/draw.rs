@@ -332,7 +332,7 @@ fn clip_into(pts: &mut Vec<(f32, f32)>, r: (f32, f32, f32, f32), from_end: bool)
 /// Draw a Mermaid c4-beta diagram as SVG. `theme` is a preset name or a theme file; `fast`
 /// trades layout quality for speed as in the other layered diagrams.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = super::parse_unlimited(src)?;
     let cfg = cfg_of(src);
@@ -518,7 +518,7 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
         clusters[frames[f].cluster].nodes.push(node);
     }
     let params = layered::Params { direction: dir_of(doc.direction), node_gap: NODE_SPACING, rank_gap: RANK_SPACING, edge_gap: EDGE_SPACING, fast, ..Default::default() };
-    let t2 = std::time::Instant::now();
+    let t2 = crate::clock::Instant::now();
     let lay = layered::layout(&sizes, &edges, &clusters, &params);
 
     // ---- routes, clipped at a boundary's frame
@@ -659,7 +659,7 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     let oy = cfg.padding + title_row - y0;
     let width = content_w + 2.0 * cfg.padding;
     let height = title_row + (y1 - y0) + legend_row + 2.0 * cfg.padding;
-    let t3 = std::time::Instant::now();
+    let t3 = crate::clock::Instant::now();
 
     // ---- SVG
     let mut o = String::with_capacity(2048 + leaves.len() * 900 + rels.len() * 700);
@@ -801,7 +801,7 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     if !bad_colours.is_empty() && notes.len() < 2 {
         notes.push(format!("not a colour, so the theme colour is drawn instead: {}", bad_colours.join(", ")));
     }
-    let t4 = std::time::Instant::now();
+    let t4 = crate::clock::Instant::now();
     Ok(Rendered { svg: o, notes, phases: ((t2 - t0).as_secs_f64() * 1e3, (t3 - t2).as_secs_f64() * 1e3, (t4 - t3).as_secs_f64() * 1e3) })
 }
 

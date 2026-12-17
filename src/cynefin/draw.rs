@@ -891,23 +891,23 @@ fn write_svg(l: &Layout, look: &Look, title: &str, desc: &str) -> String {
 /// shape the other diagram types share. The boundaries' random waves come from the `seed` of the
 /// `cynefin` config, or, with none, from a fixed seed (Mermaid seeds with the diagram's id).
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc: Document = parse_with(src, &Limits::NONE)?;
     let set = crate::shared::prep::settings(src, "cynefin");
     let opts = options(&set.section);
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let fonts = Fonts::new(&metrics);
     let lay = layout(&doc, opts, &fonts, "eel-cynefin");
-    let t2 = std::time::Instant::now();
+    let t2 = crate::clock::Instant::now();
     let _ = DOMAIN_NAMES;
     let svg = write_svg(&lay, &look, &doc.acc_title, &doc.acc_descr);
-    let t3 = std::time::Instant::now();
+    let t3 = crate::clock::Instant::now();
     let mut notes = vec![];
     if doc.domains.iter().any(|d| d.items.iter().any(|i| i.markdown)) || doc.transitions.iter().any(|t| t.markdown) {
         notes.push("markdown strings are drawn as plain text".into());
     }
-    let ms = |a: std::time::Instant, b: std::time::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+    let ms = |a: crate::clock::Instant, b: crate::clock::Instant| b.duration_since(a).as_secs_f64() * 1000.0;
     Ok(Rendered { svg, notes, phases: (ms(t0, t1), ms(t1, t2), ms(t2, t3)) })
 }

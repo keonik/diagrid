@@ -1015,7 +1015,7 @@ fn config_number(src: &str, key: &str) -> Option<f64> {
 /// [`crate::look`]), with the diagram's own `themeVariables` on top; `json.collapseDepth` and
 /// `json.maxValueWidth` are read from the front matter's `config` and `init` directives.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_unlimited(src)?;
     draw_doc(src, &look, &doc, &Cells::new(), "json", t0)
@@ -1024,7 +1024,7 @@ pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
 /// lay out and draw `doc`, which `src` says: the shared end of the JSON and the YAML diagram.
 /// `cells` has the rows whose text is not what their value alone gives; `kind` is the diagram's
 /// `aria-roledescription`.
-pub(crate) fn draw_doc(src: &str, look: &Look, doc: &Document, cells: &HashMap<String, RowCell>, kind: &str, t0: std::time::Instant) -> Result<Rendered, String> {
+pub(crate) fn draw_doc(src: &str, look: &Look, doc: &Document, cells: &HashMap<String, RowCell>, kind: &str, t0: crate::clock::Instant) -> Result<Rendered, String> {
     let (collapse, max_value) = if src.contains("json") && src.contains("config") || src.contains("init") {
         (config_number(src, "collapseDepth").filter(|d| *d >= 0.0).map(|d| d as usize), config_number(src, "maxValueWidth").filter(|w| *w > 0.0).map_or(300.0, |w| w as f32))
     } else {

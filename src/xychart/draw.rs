@@ -3,7 +3,7 @@
 //! band or linear axes with ticks every `d3.ticks(10)`, bars and lines at their category or
 //! value, the legend to the right of the plot. `chartOrientation: horizontal` swaps the axes.
 
-use std::time::Instant;
+use crate::clock::Instant;
 
 use super::{Document, Plot, XAxis, parse_with};
 use crate::chartkit::svg::{self, Rendered, Tm, esc, num, plain};
