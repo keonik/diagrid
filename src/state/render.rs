@@ -653,6 +653,26 @@ fn border_point(n: &DNode, (x, y): (f32, f32), cross: f32, far: bool, vertical: 
 
 type P = (f32, f32);
 
+/// The end `q` of a line that runs into the box of `n` (at `pos`) along `u`, brought to the outline
+/// of a round (start, end) or diamond (choice) shape; the line keeps its direction.
+fn snap_end(n: &DNode, pos: P, q: P, u: P) -> P {
+    if !matches!(n.sh, Sh::Start | Sh::End | Sh::Choice) {
+        return q;
+    }
+    // an end that is not on the box (already on the outline, or on a composite state's border) stays
+    let on_box = (q.0 - pos.0).abs() < 0.5 || (q.0 - pos.0 - n.w).abs() < 0.5 || (q.1 - pos.1).abs() < 0.5 || (q.1 - pos.1 - n.h).abs() < 0.5;
+    if !on_box {
+        return q;
+    }
+    let (cx, cy) = (pos.0 + n.w / 2.0, pos.1 + n.h / 2.0);
+    let horizontal = u.0.abs() > u.1.abs();
+    let (da, ha, hb) = if horizontal { (q.1 - cy, n.h / 2.0, n.w / 2.0) } else { (q.0 - cx, n.w / 2.0, n.h / 2.0) };
+    let da = da.clamp(-ha + 0.1, ha - 0.1);
+    let reach = if n.sh == Sh::Choice { hb * (1.0 - da.abs() / ha) } else { (ha * ha - da * da).max(0.0).sqrt() };
+    // u points into the box: the outline is `reach` before the centre
+    if horizontal { (cx - u.0.signum() * reach, cy + da) } else { (cx + da, cy - u.1.signum() * reach) }
+}
+
 /// The edge routes as drawn. Everything here is in flow space: `(a, b)` with `a` along the flow
 /// (down for TB, right for LR) and `b` across it.
 fn final_routes(d: &Drawing, g: &Geo, me: &Meas) -> (Vec<Vec<(f32, f32)>>, Vec<Option<(f32, f32)>>) {
@@ -700,7 +720,7 @@ fn final_routes(d: &Drawing, g: &Geo, me: &Meas) -> (Vec<Vec<(f32, f32)>>, Vec<O
     let mut ports: Vec<(u32, bool, f32, u32, bool)> = Vec::with_capacity(ne * 2);
     for (k, e) in d.edges.iter().enumerate() {
         let r = &g.routes[k];
-        if r.len() < 2 || e.from == e.to {
+        if r.len() < 2 || e.from == e.to || g.fixed[k] {
             continue;
         }
         for (end, node, other, nb) in [(false, e.from as usize, e.to as usize, r[1]), (true, e.to as usize, e.from as usize, r[r.len() - 2])] {
@@ -797,6 +817,17 @@ fn final_routes(d: &Drawing, g: &Geo, me: &Meas) -> (Vec<Vec<(f32, f32)>>, Vec<O
         }
         if r.len() < 2 {
             out.push(Vec::new());
+            continue;
+        }
+        if g.fixed[k] {
+            // re-routed after a drag: right-angled already, with its ends on the sides of the
+            // boxes; only the round and diamond shapes need the ends brought to their outline
+            let mut pts = r.clone();
+            let m = pts.len();
+            let (a, b) = (e.from as usize, e.to as usize);
+            pts[0] = snap_end(&d.nodes[a], g.pos[a], pts[0], (pts[0].0 - pts[1].0, pts[0].1 - pts[1].1));
+            pts[m - 1] = snap_end(&d.nodes[b], g.pos[b], pts[m - 1], (pts[m - 1].0 - pts[m - 2].0, pts[m - 1].1 - pts[m - 2].1));
+            out.push(pts);
             continue;
         }
         if e.from == e.to {
@@ -933,6 +964,8 @@ fn seg_dist(p: P, a: P, b: P) -> f32 {
 struct Geo {
     pos: Vec<(f32, f32)>,
     routes: Vec<Vec<(f32, f32)>>,
+    /// edges a drag re-routed end to end: drawn as the layout has them
+    fixed: Vec<bool>,
     labels: Vec<Option<(f32, f32)>>,
     /// (x, y, w, h) per drawn cluster, in `d.clusters` order
     cl_rect: Vec<(f32, f32, f32, f32)>,
@@ -1648,6 +1681,22 @@ pub fn scene_with(src: &str, theme: &str, fast: bool, pins: Option<&crate::pins:
     Ok((sc, notes))
 }
 
+/// What is wrong with the drawing of `src` laid out with `pins`: boxes on top of each other,
+/// lines through boxes, lines that meet a box at one point or run alongside each other, crossings,
+/// bends and detours, counted on the lines as drawn (see [`crate::flow::Check`]).
+pub fn check(src: &str, fast: bool, pins: Option<&crate::pins::Pins>) -> Result<crate::flow::Check, String> {
+    let palette = Palette::resolve(Some("paper"), Some(src), "paper")?;
+    let doc = super::parse_with(src, &Limits::NONE)?;
+    let (c, ..) = render_doc_with(&doc, &palette, fast, crate::clock::Instant::now(), pins, |doc, d, g, _, me| {
+        let (finals, _) = final_routes(d, g, me);
+        let names: Vec<String> = d.nodes.iter().enumerate().map(|(i, n)| if n.state != NONE { doc.states[n.state as usize].id.clone() } else { format!("#{i}") }).collect();
+        let rects: Vec<crate::pinned::Rect> = d.nodes.iter().enumerate().map(|(i, n)| crate::pinned::Rect { x0: g.pos[i].0, y0: g.pos[i].1, x1: g.pos[i].0 + n.w, y1: g.pos[i].1 + n.h }).collect();
+        let ends: Vec<(usize, usize)> = d.edges.iter().map(|e| (e.from as usize, e.to as usize)).collect();
+        crate::flow::measure(&names, &rects, &ends, &finals, crate::flow::EdgeStyle::Orthogonal)
+    })?;
+    Ok(c)
+}
+
 fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::clock::Instant, pins: Option<&crate::pins::Pins>, out: impl FnOnce(&Document, &Drawing, &Geo, &Palette, &Meas) -> T) -> Result<(T, Vec<String>, (f64, f64, f64), Option<String>), String> {
     let m = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let me = Meas::new(&m);
@@ -1703,7 +1752,34 @@ fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::
     if let Some(n) = crate::pins::unknown_note(&unknown) {
         notes.push(n);
     }
-    let params = layered::Params { direction: d.direction, fast, pins: pinned, ..Default::default() };
+    // a line to or from a composite state meets its border, which the drawing works out itself
+    let own_edges: Vec<bool> = lay_of.iter().map(|&k| d.edges[k].from_cluster != NONE || d.edges[k].to_cluster != NONE).collect();
+    let mut params = layered::Params { direction: d.direction, fast, pins: pinned, own_edges, ..Default::default() };
+    // the geometry of a layout as the drawing sees it
+    let geo_of = |lay: layered::Layout| -> Geo {
+        let mut cl_rect = vec![(0.0, 0.0, 0.0, 0.0); d.clusters.len()];
+        for (old, r) in cl_rect.iter_mut().enumerate() {
+            if let Some(&x) = lay.clusters.get(new_of[old]) {
+                *r = x;
+            }
+        }
+        // routes and label places by edge (a link to a composite state's own content has none)
+        let mut routes: Vec<Vec<(f32, f32)>> = vec![Vec::new(); d.edges.len()];
+        let mut labels: Vec<Option<(f32, f32)>> = vec![None; d.edges.len()];
+        let mut fixed = vec![false; d.edges.len()];
+        for (i, (r, l)) in lay.routes.into_iter().zip(lay.labels).enumerate() {
+            routes[lay_of[i]] = r;
+            labels[lay_of[i]] = l;
+            fixed[lay_of[i]] = lay.fixed.get(i).copied().unwrap_or(false);
+        }
+        Geo { pos: lay.pos, routes, fixed, labels, cl_rect, size: lay.size }
+    };
+    if !params.pins.is_empty() {
+        // the lines that a pin leaves alone stay as they are drawn without it
+        let natural = geo_of(layered::layout(&nodes, &edges, &lay_clusters, &layered::Params { pins: vec![], ..params.clone() }));
+        let (finals, labels) = final_routes(&d, &natural, &me);
+        params.drawn = Some(layered::Drawn { routes: lay_of.iter().map(|&k| finals[k].clone()).collect(), labels: lay_of.iter().map(|&k| labels[k]).collect() });
+    }
     let lay = layered::layout(&nodes, &edges, &lay_clusters, &params);
     let layout = pins.map(|_| {
         let list: Vec<_> = ids.iter().enumerate().filter_map(|(i, id)| id.map(|id| (id.to_string(), lay.pos[i], (nodes[i].w, nodes[i].h)))).collect();
@@ -1711,20 +1787,7 @@ fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::
     });
     let t2 = t0.elapsed();
 
-    let mut cl_rect = vec![(0.0, 0.0, 0.0, 0.0); d.clusters.len()];
-    for (old, r) in cl_rect.iter_mut().enumerate() {
-        if let Some(&x) = lay.clusters.get(new_of[old]) {
-            *r = x;
-        }
-    }
-    // routes and label places by edge (a link to a composite state's own content has none)
-    let mut routes: Vec<Vec<(f32, f32)>> = vec![Vec::new(); d.edges.len()];
-    let mut labels: Vec<Option<(f32, f32)>> = vec![None; d.edges.len()];
-    for (i, (r, l)) in lay.routes.into_iter().zip(lay.labels).enumerate() {
-        routes[lay_of[i]] = r;
-        labels[lay_of[i]] = l;
-    }
-    let geo = Geo { pos: lay.pos, routes, labels, cl_rect, size: lay.size };
+    let geo = geo_of(lay);
     let svg = out(doc, &d, &geo, palette, &me);
     let t3 = t0.elapsed();
     let ms = |x: std::time::Duration| x.as_secs_f64() * 1000.0;

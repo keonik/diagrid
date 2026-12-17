@@ -377,6 +377,11 @@ pub struct Check {
     pub overlaps: Vec<(String, String)>,
     /// edges (`from->to`) drawn through the box of another node
     pub through_boxes: Vec<ThroughBox>,
+    /// edge ends more than 1 px outside the box they belong to (an arrowhead floating off the box)
+    pub loose_ends: usize,
+    /// (edge, box) pairs where a straight run of at least 10 px lies along the side of a box, within
+    /// 3 px of it (a line hugging a border)
+    pub border_hugs: usize,
     /// pairs of edge ends that meet one box closer than `SHARED_PORT` (10 px) apart
     pub shared_ports: usize,
     /// pairs of edges with a stretch of at least 10 px that runs alongside the other's (within
@@ -386,7 +391,8 @@ pub struct Check {
     pub crossings: usize,
     /// corners over all edges
     pub bends: usize,
-    /// how much longer the edges are than the straight line between their ends, over all edges
+    /// how much longer the edges are than the shortest line in the diagram's own style (straight,
+    /// or right-angled) between their ends, over all edges
     pub excess_length_pct: f32,
     /// the same for the worst edge
     pub worst_excess_pct: f32,
@@ -398,54 +404,94 @@ pub struct ThroughBox {
     pub node: String,
 }
 
+/// how a diagram draws its lines: straight between the ends, or right-angled
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeStyle {
+    Straight,
+    Orthogonal,
+}
+
 /// lay out `built` (with `pins`) and report what is wrong with it
 pub fn check(built: &Built, m: &Metrics, fast: bool, pins: Option<&crate::pins::Pins>) -> Check {
     let (sized, lay, _) = layout_pinned(built, m, fast, pins);
-    let n = built.flow.nodes.len();
-    let rect = |i: usize| crate::pinned::Rect { x0: lay.pos[i].0, y0: lay.pos[i].1, x1: lay.pos[i].0 + sized[i].w, y1: lay.pos[i].1 + sized[i].h };
-    let mut c = Check { nodes: n, edges: built.flow.edges.len(), ..Default::default() };
+    let names: Vec<String> = built.flow.nodes.iter().map(|n| n.id.clone()).collect();
+    let rects: Vec<crate::pinned::Rect> = (0..names.len()).map(|i| crate::pinned::Rect { x0: lay.pos[i].0, y0: lay.pos[i].1, x1: lay.pos[i].0 + sized[i].w, y1: lay.pos[i].1 + sized[i].h }).collect();
+    let ends: Vec<(usize, usize)> = built.flow.edges.iter().map(|e| (e.from, e.to)).collect();
+    measure(&names, &rects, &ends, &lay.routes, EdgeStyle::Straight)
+}
+
+/// What is wrong with a drawing: `rects[i]` is the box of node `names[i]`, `ends[k]` the two nodes
+/// of edge `k` and `routes[k]` its line as drawn (empty when it is not drawn). `style` is what the
+/// excess length is measured against: the straight line between the ends, or the right-angled
+/// way between them.
+pub fn measure(names: &[String], rects: &[crate::pinned::Rect], ends: &[(usize, usize)], routes: &[Vec<(f32, f32)>], style: EdgeStyle) -> Check {
+    let n = names.len();
+    let rect = |i: usize| rects[i];
+    let mut c = Check { nodes: n, edges: ends.len(), ..Default::default() };
     for i in 0..n {
         for j in (i + 1)..n {
             let (a, b) = (rect(i), rect(j));
             if a.x1.min(b.x1) - a.x0.max(b.x0) > 0.5 && a.y1.min(b.y1) - a.y0.max(b.y0) > 0.5 {
-                c.overlaps.push((built.flow.nodes[i].id.clone(), built.flow.nodes[j].id.clone()));
+                c.overlaps.push((names[i].clone(), names[j].clone()));
             }
         }
     }
-    for (k, e) in built.flow.edges.iter().enumerate() {
-        let route = &lay.routes[k];
+    for (k, &(from, to)) in ends.iter().enumerate() {
+        let route = &routes[k];
         for v in 0..n {
-            if v != e.from && v != e.to && route.windows(2).any(|w| crate::pinned::seg_hits(w[0], w[1], rect(v), 2.0)) {
-                c.through_boxes.push(ThroughBox { edge: format!("{}->{}", built.flow.nodes[e.from].id, built.flow.nodes[e.to].id), node: built.flow.nodes[v].id.clone() });
+            if v != from && v != to && route.windows(2).any(|w| crate::pinned::seg_hits(w[0], w[1], rect(v), 2.0)) {
+                c.through_boxes.push(ThroughBox { edge: format!("{}->{}", names[from], names[to]), node: names[v].clone() });
             }
         }
     }
-    let ends = |k: usize| (built.flow.edges[k].from, built.flow.edges[k].to);
+    for (k, &(from, to)) in ends.iter().enumerate() {
+        let r = &routes[k];
+        if r.len() < 2 {
+            continue;
+        }
+        for (p, v) in [(r[0], from), (r[r.len() - 1], to)] {
+            let b = rect(v);
+            let off = (b.x0 - p.0).max(p.0 - b.x1).max(b.y0 - p.1).max(p.1 - b.y1);
+            c.loose_ends += (off > 1.0 && from != to) as usize;
+        }
+        for v in 0..n {
+            let b = rect(v);
+            let hug = r.windows(2).any(|w| {
+                let (vertical, horizontal) = ((w[0].0 - w[1].0).abs() < 0.5, (w[0].1 - w[1].1).abs() < 0.5);
+                let shared = |a0: f32, a1: f32, b0: f32, b1: f32| a1.min(b1) - a0.max(b0) >= 10.0;
+                (vertical && ((w[0].0 - b.x0).abs() < 3.0 || (w[0].0 - b.x1).abs() < 3.0) && shared(w[0].1.min(w[1].1), w[0].1.max(w[1].1), b.y0, b.y1))
+                    || (horizontal && ((w[0].1 - b.y0).abs() < 3.0 || (w[0].1 - b.y1).abs() < 3.0) && shared(w[0].0.min(w[1].0), w[0].0.max(w[1].0), b.x0, b.x1))
+            });
+            c.border_hugs += (hug && b.x1 > b.x0 && b.y1 > b.y0) as usize;
+        }
+    }
     // ends meeting one box
     let mut at: Vec<Vec<(usize, (f32, f32))>> = vec![vec![]; n];
-    for (k, r) in lay.routes.iter().enumerate() {
-        if r.len() >= 2 && ends(k).0 != ends(k).1 {
-            at[ends(k).0].push((k, r[0]));
-            at[ends(k).1].push((k, r[r.len() - 1]));
+    for (k, r) in routes.iter().enumerate() {
+        if r.len() >= 2 && ends[k].0 != ends[k].1 {
+            at[ends[k].0].push((k, r[0]));
+            at[ends[k].1].push((k, r[r.len() - 1]));
         }
     }
-    for list in &at {
+    for (v, list) in at.iter().enumerate() {
+        // on a box too small to keep ends 10 px apart, ends on different sides are not one port
+        let near = crate::pinned::SHARED_PORT.min(0.6 * (rects[v].x1 - rects[v].x0).min(rects[v].y1 - rects[v].y0));
         for i in 0..list.len() {
             for j in (i + 1)..list.len() {
-                if (list[i].1 .0 - list[j].1 .0).hypot(list[i].1 .1 - list[j].1 .1) < crate::pinned::SHARED_PORT {
+                if (list[i].1 .0 - list[j].1 .0).hypot(list[i].1 .1 - list[j].1 .1) < near {
                     c.shared_ports += 1;
                 }
             }
         }
     }
-    let segs: Vec<Vec<((f32, f32), (f32, f32))>> = lay.routes.iter().map(|r| r.windows(2).map(|w| (w[0], w[1])).collect()).collect();
+    let segs: Vec<Vec<((f32, f32), (f32, f32))>> = routes.iter().map(|r| r.windows(2).map(|w| (w[0], w[1])).collect()).collect();
     for i in 0..segs.len() {
         for j in (i + 1)..segs.len() {
             let (mut along, mut cross) = (false, false);
             for &(p, q) in &segs[i] {
                 for &(s, t) in &segs[j] {
                     along |= crate::pinned::alongside(p, q, s, t) >= 10.0;
-                    cross |= crate::pinned::crossing(p, q, s, t);
+                    cross |= crate::pinned::crossing(p, q, s, t) || (style == EdgeStyle::Orthogonal && crate::pinned::touching(p, q, s, t));
                 }
             }
             c.parallel_overlaps += along as usize;
@@ -453,12 +499,13 @@ pub fn check(built: &Built, m: &Metrics, fast: bool, pins: Option<&crate::pins::
         }
     }
     let (mut len, mut straight) = (0.0f32, 0.0f32);
-    for (k, r) in lay.routes.iter().enumerate() {
-        if r.len() < 2 || ends(k).0 == ends(k).1 {
+    for (k, r) in routes.iter().enumerate() {
+        if r.len() < 2 || ends[k].0 == ends[k].1 {
             continue;
         }
         let l: f32 = r.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
-        let d = (r[r.len() - 1].0 - r[0].0).hypot(r[r.len() - 1].1 - r[0].1).max(1.0);
+        let (dx, dy) = ((r[r.len() - 1].0 - r[0].0).abs(), (r[r.len() - 1].1 - r[0].1).abs());
+        let d = if style == EdgeStyle::Straight { dx.hypot(dy) } else { dx + dy }.max(1.0);
         len += l;
         straight += d;
         c.worst_excess_pct = c.worst_excess_pct.max((l / d - 1.0) * 100.0);
