@@ -65,6 +65,10 @@ Every SVG carries its own layout: `data-*` attributes on each table and relation
 | `.tldr` | [tldraw](https://tldraw.com) | each table is a group; relations are arrows following the routed path, bound to their tables at both ends. Colours are the nearest of tldraw's 13 and the heads are tldraw's (`bar`, `dot`, `inverted`), not crow's feet; the exact cardinality is in each arrow's `meta`. Export only. Written for tldraw 5.7's schema, which older versions migrate |
 | `.md` | GitHub, GitLab and other Markdown viewers that draw Mermaid | the diagram's Mermaid text in a code block, for any type; a Prisma schema is written as `erDiagram` text. The viewer draws it, so `--theme`, `--layout` and the other drawing options do nothing |
 
+![flowchart sample](docs/images/sample-flow.excalidraw.svg)
+
+The picture above is a `.excalidraw.svg` ([download](docs/images/sample-flow.excalidraw.svg), then drop it on excalidraw.com to edit it).
+
 The `.drawio` output was checked by rendering it with draw.io's own viewer, and every file in the test corpus is checked for unique ids and resolved references. It has not been opened in the draw.io desktop app, Confluence or Lucidchart. The `.tldr` output is checked with tldraw's own schema (`scripts/validate_tldraw.mjs`, which needs `npm i tldraw`) and was rendered in tldraw itself.
 
 ### Not just tables
