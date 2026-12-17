@@ -87,7 +87,10 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
     if let Some(dir) = std::path::Path::new(&job.output).parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    if job.output.ends_with(".excalidraw") {
+    if crate::excalidraw_svg::is_path(&job.output) {
+        let embedded = crate::excalidraw_svg::embed(&svg, &crate::excalidraw::write(&scene, &metrics));
+        std::fs::write(&job.output, embedded).map_err(|e| format!("{}: {e}", job.output))?;
+    } else if job.output.ends_with(".excalidraw") {
         std::fs::write(&job.output, crate::excalidraw::write(&scene, &metrics)).map_err(|e| format!("{}: {e}", job.output))?;
     } else if job.output.ends_with(".tldr") {
         std::fs::write(&job.output, crate::tldraw::write(&scene)).map_err(|e| format!("{}: {e}", job.output))?;
@@ -143,6 +146,9 @@ pub fn run_flow(src: &str, job: &Job) -> Result<Done, String> {
     }
     if job.output.ends_with(".png") {
         write_png(&svg, job)?;
+    } else if crate::excalidraw_svg::is_path(&job.output) {
+        let (scene, _) = crate::flow::render_with(&built, &look, job.fast, &metrics, crate::flow::Format::Excalidraw)?;
+        std::fs::write(&job.output, crate::excalidraw_svg::embed(&svg, &scene)).map_err(|e| format!("{}: {e}", job.output))?;
     } else if crate::flow::Format::from_path(&job.output).is_some() {
         std::fs::write(&job.output, &svg).map_err(|e| format!("{}: {e}", job.output))?;
     } else {

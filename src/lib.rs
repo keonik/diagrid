@@ -17,6 +17,7 @@ pub mod drawio;
 pub mod er;
 pub mod eventmodeling;
 pub mod excalidraw;
+pub mod excalidraw_svg;
 pub mod flow;
 pub mod flow_export;
 pub mod flowchart;
