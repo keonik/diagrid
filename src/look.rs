@@ -615,8 +615,9 @@ fn substitute(v: &Value, tokens: &std::collections::HashMap<String, String>) -> 
     })
 }
 
+/// a theme file is a path; on wasm there is no file system, so every spec is a preset name
 fn is_file(spec: &str) -> bool {
-    spec.ends_with(".json") || spec.contains('/') || spec.contains('\\')
+    !cfg!(target_arch = "wasm32") && (spec.ends_with(".json") || spec.contains('/') || spec.contains('\\'))
 }
 
 /// `theme` and `themeVariables` from a Mermaid config object

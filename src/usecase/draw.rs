@@ -132,7 +132,7 @@ fn style_of(doc: &Document, classes: &[String], own: &[String], skipped: &mut us
 /// (see [`crate::look`]), with the diagram's own `themeVariables` on top; `fast` trades layout
 /// quality for speed on big diagrams.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));

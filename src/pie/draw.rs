@@ -3,7 +3,7 @@
 //! drawn and the rest fill the circle, as in Mermaid.
 
 use std::f32::consts::{PI, TAU};
-use std::time::Instant;
+use crate::clock::Instant;
 
 use super::{Document, parse_with};
 use crate::chartkit::svg::{self, Rendered, Tm, esc, num, plain};

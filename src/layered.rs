@@ -416,7 +416,7 @@ pub fn layout(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params) 
     let mut done = vec![false; ncomp];
     if big.len() >= 2 && threads >= 2 {
         let next = AtomicUsize::new(0);
-        let results: Vec<(usize, CompOut)> = std::thread::scope(|sc| {
+        let results: Vec<(usize, CompOut)> = crate::par::scope(|sc| {
             let hs: Vec<_> = (0..threads.min(big.len()))
                 .map(|_| {
                     let (next, big, build) = (&next, &big, &build);
@@ -602,12 +602,12 @@ fn lca(cl: &[CInfo], depth: &[u32], mut x: u32, mut y: u32) -> u32 {
 }
 
 /// Phase timing to stderr when `EEL_LAYERED_PROF` is set (one `Instant` check otherwise).
-struct Prof(Option<std::time::Instant>, f64);
+struct Prof(Option<crate::clock::Instant>, f64);
 impl Prof {
     fn new() -> Prof {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let on = *ON.get_or_init(|| std::env::var_os("EEL_LAYERED_PROF").is_some());
-        Prof(if on { Some(std::time::Instant::now()) } else { None }, 0.0)
+        Prof(if on { Some(crate::clock::Instant::now()) } else { None }, 0.0)
     }
     /// ms since the last mark/lap (0 when profiling is off)
     fn lap(&mut self) -> f64 {
@@ -1327,7 +1327,7 @@ fn layout_comp(inp: &CompIn) -> CompOut {
             let chunk = m.div_ceil(t);
             let bounds: Vec<usize> = (0..=t).map(|i| (i * chunk).min(m)).collect();
             let (rc, lc) = (split_at_bounds(&mut out.routes, &bounds), split_at_bounds(&mut out.labels, &bounds));
-            std::thread::scope(|sc| {
+            crate::par::scope(|sc| {
                 for (i, (r, l)) in rc.into_iter().zip(lc).enumerate() {
                     let do_range = &do_range;
                     let e0 = bounds[i];
@@ -2124,7 +2124,7 @@ fn brandes_koepf(g: &G, sep_after: &[f32], p: &Params) -> Vec<f32> {
     prof.mark("BK conflicts");
     let variants: &[(bool, bool)] = if p.fast || (ni > 1_000_000 && p.sweeps == 0) { &[(true, false), (true, true)] } else { &[(true, false), (true, true), (false, false), (false, true)] };
     let xs: Vec<Vec<f32>> = if ni >= 40_000 && p.threads != 1 {
-        std::thread::scope(|sc| {
+        crate::par::scope(|sc| {
             let hs: Vec<_> = variants
                 .iter()
                 .map(|&(d, m)| {
@@ -3402,7 +3402,7 @@ fn relabel(g: &G, threads: usize) -> (G, Vec<u32>, Vec<u32>) {
                 }
             }
         };
-        std::thread::scope(|sc| {
+        crate::par::scope(|sc| {
             let mut it = (cw.into_iter().zip(ch).zip(cr).zip(cp).zip(ck)).zip((cun.into_iter().zip(cug).zip(cuw)).zip(cdn.into_iter().zip(cdg).zip(cdw)));
             let mut i = 0;
             while let Some((((((w, hh), rk), pr), kd), (((un, ug), uw), ((dn, dg), dw)))) = it.next() {

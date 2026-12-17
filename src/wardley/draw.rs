@@ -356,14 +356,14 @@ fn text_of(l: &Label) -> &str {
 
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
     let _ = fast;
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let m = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let mut notes = Vec::new();
     let svg = draw(src, &doc, &look, &m, &mut notes);
-    let t2 = std::time::Instant::now();
+    let t2 = crate::clock::Instant::now();
     Ok(Rendered { svg, notes, phases: ((t1 - t0).as_secs_f64() * 1e3, 0.0, (t2 - t1).as_secs_f64() * 1e3) })
 }
 

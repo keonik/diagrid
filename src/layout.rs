@@ -50,7 +50,7 @@ pub fn layout(sizes: &[Size], edges: &[(usize, usize)], p: &Params) -> Vec<(f32,
     };
     let mean_w = sizes.iter().map(|s| s.w).sum::<f32>() / sizes.len().max(1) as f32;
     // starts are independent, so run them on separate threads; ties go to the lowest seed
-    let mut results: Vec<(f32, Vec<P>)> = std::thread::scope(|sc| {
+    let mut results: Vec<(f32, Vec<P>)> = crate::par::scope(|sc| {
         let hs: Vec<_> = (0..starts)
             .map(|seed| {
                 let (unique, p) = (&unique, p);

@@ -4,7 +4,7 @@
 //! legend at the top right and the title above.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::time::Instant;
+use crate::clock::Instant;
 
 use super::{Document, parse_with};
 use crate::chartkit::svg::{self, Rendered, Tm, num, plain};

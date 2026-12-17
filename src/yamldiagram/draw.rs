@@ -144,7 +144,7 @@ fn convert(doc: &Document) -> (json::Document, HashMap<String, RowCell>) {
 /// [`crate::look`]), with the diagram's own `themeVariables` on top; `json.collapseDepth` and
 /// `json.maxValueWidth` are read from the front matter's `config` and `init` directives.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_unlimited(src)?;
     let (jdoc, cells) = convert(&doc);

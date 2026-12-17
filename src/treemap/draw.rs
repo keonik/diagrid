@@ -630,18 +630,18 @@ fn text_el(o: &mut String, class: &str, t: &Txt, fill: &str, extra: &[(String, S
 /// [`crate::look`]), with the diagram's own `themeVariables` on top. `fast` is accepted for
 /// symmetry with the other diagrams: the layout is linear either way.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let mut notes = vec![];
     let cfg = config(src, &mut notes);
-    let t1 = std::time::Instant::now();
+    let t1 = crate::clock::Instant::now();
     let (svg, skipped) = draw(&doc, &cfg, &look, &mut notes);
     if skipped > 0 {
         notes.push(format!("{skipped} classDef style(s) are not drawn (only fill, stroke, stroke-width, opacity, color, font-size and font-weight are)"));
     }
-    let t2 = std::time::Instant::now();
-    let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f64() * 1000.0;
+    let t2 = crate::clock::Instant::now();
+    let ms = |a: crate::clock::Instant, b: crate::clock::Instant| (b - a).as_secs_f64() * 1000.0;
     Ok(Rendered { svg, notes, phases: (ms(t0, t1), 0.0, ms(t1, t2)) })
 }
 

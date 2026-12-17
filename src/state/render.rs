@@ -1592,7 +1592,7 @@ fn text_line(o: &mut String, x: f32, y: f32, color: Option<&str>, text: &str) {
 /// [`crate::look`]); the diagram's own `themeVariables` apply on top. `fast` trades layout
 /// quality for speed.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = super::parse_with(src, &Limits::NONE)?;
     render_doc(&doc, &palette, fast, t0)
@@ -1601,10 +1601,10 @@ pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
 /// [`render`] for an already parsed diagram
 pub fn render_document(doc: &Document, theme: &str, fast: bool) -> Result<Rendered, String> {
     let palette = Palette::resolve(Some(theme), None, "paper")?;
-    render_doc(doc, &palette, fast, std::time::Instant::now())
+    render_doc(doc, &palette, fast, crate::clock::Instant::now())
 }
 
-fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: std::time::Instant) -> Result<Rendered, String> {
+fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: crate::clock::Instant) -> Result<Rendered, String> {
     let (svg, notes, phases) = render_doc_with(doc, palette, fast, t0, draw)?;
     Ok(Rendered { svg, notes, phases })
 }
@@ -1612,14 +1612,14 @@ fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: std::time::Inst
 /// the same drawing as a [`Scene`] for the other file formats: the same layout, routes and label
 /// places as [`render`]'s SVG
 pub fn scene(src: &str, theme: &str, fast: bool) -> Result<(Scene, Vec<String>), String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = super::parse_with(src, &Limits::NONE)?;
     let (sc, notes, _) = render_doc_with(&doc, &palette, fast, t0, to_scene)?;
     Ok((sc, notes))
 }
 
-fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: std::time::Instant, out: impl FnOnce(&Document, &Drawing, &Geo, &Palette, &Meas) -> T) -> Result<(T, Vec<String>, (f64, f64, f64)), String> {
+fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::clock::Instant, out: impl FnOnce(&Document, &Drawing, &Geo, &Palette, &Meas) -> T) -> Result<(T, Vec<String>, (f64, f64, f64)), String> {
     let m = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let me = Meas::new(&m);
     let mut notes = Vec::new();

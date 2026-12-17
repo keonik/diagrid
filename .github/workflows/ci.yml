@@ -29,6 +29,24 @@ jobs:
           $B examples/shop.mmd -o out.tldr
           test -s out.svg && test -s out.png && test -s out.excalidraw && test -s out.drawio && test -s out.tldr
           grep -q '"overlaps": \[\]' check.json
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli (same version as Cargo.lock) and binaryen
+        run: |
+          V=$(cargo metadata --format-version 1 | python3 -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='wasm-bindgen'))")
+          cargo install wasm-bindgen-cli --version "$V" --locked
+          sudo apt-get update && sudo apt-get install -y binaryen
+      - run: scripts/build-wasm.sh pkg
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/smoke-wasm.mjs pkg
   lint:
     runs-on: ubuntu-latest
     steps:

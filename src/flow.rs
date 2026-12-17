@@ -316,7 +316,7 @@ pub fn render(built: &Built, theme: &str, fast: bool, m: &Metrics, format: Forma
 
 /// [`render`] with a resolved theme (see [`crate::look::Look::resolve`])
 pub fn render_with(built: &Built, palette: &Palette, fast: bool, m: &Metrics, format: Format) -> Result<(String, Phases), String> {
-    let t = std::time::Instant::now();
+    let t = crate::clock::Instant::now();
     let sized = flowdraw::size_nodes(&built.flow, m);
     let nodes: Vec<layered::Node> = sized.iter().map(|s| layered::Node { w: s.w, h: s.h }).collect();
     let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)), min_len: e.min_len }).collect();

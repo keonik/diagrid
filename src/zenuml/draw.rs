@@ -901,7 +901,7 @@ fn config_flag(src: &str, key: &str) -> Option<serde_json::Value> {
 /// `zenuml.mirrorActors` and `zenuml.showSequenceNumbers` are read from the front matter's `config`
 /// and `init` directives.
 pub fn render(src: &str, theme: &str, _fast: bool) -> Result<Rendered, String> {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let look = Look::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_unlimited(src)?;
     let (mut actor_margin, mut mirror, mut numbers) = (ACTOR_MARGIN, false, false);
