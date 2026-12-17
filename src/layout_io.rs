@@ -111,19 +111,33 @@ pub fn doc(s: &Scene) -> LayoutDoc {
     }
 }
 
-/// Reads a layout from a `.json` file or from an `.svg` this tool wrote.
-/// Returns entity id -> top-left, and the ids it did not recognise.
+/// Reads a layout from a file: JSON, an `.svg` this tool wrote, or an `.excalidraw` (or
+/// `.excalidraw.svg`) scene. Returns entity id -> top-left, and the ids it did not recognise.
 pub fn read(path: &str, model: &Model) -> Result<(HashMap<usize, (f32, f32)>, Vec<String>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    if path.ends_with(".excalidraw") {
-        return crate::excalidraw::read(&text, model);
-    }
-    let json = if path.ends_with(".svg") {
-        let start = text.find("<metadata id=\"erd-layout\"><![CDATA[").ok_or("no erd-layout metadata in that SVG (was it written by eel?)")? + "<metadata id=\"erd-layout\"><![CDATA[".len();
-        let end = text[start..].find("]]>").ok_or("unterminated erd-layout metadata")? + start;
-        text[start..end].to_string()
+    read_text(&text, model)
+}
+
+/// [`read`] for text already in hand; the kind is told from the content, not a file name
+pub fn read_text(text: &str, model: &Model) -> Result<(HashMap<usize, (f32, f32)>, Vec<String>), String> {
+    let t = text.trim_start();
+    let json = if t.starts_with('<') {
+        const OPEN: &str = "<metadata id=\"erd-layout\"><![CDATA[";
+        match t.find(OPEN) {
+            Some(start) => {
+                let start = start + OPEN.len();
+                let end = t[start..].find("]]>").ok_or("unterminated erd-layout metadata")? + start;
+                t[start..end].to_string()
+            }
+            None => match crate::excalidraw_svg::extract(t) {
+                Ok(scene) => return crate::excalidraw::read(&scene, model),
+                Err(_) => return Err("no erd-layout metadata in that SVG (was it written by eel?)".into()),
+            },
+        }
+    } else if t.contains("\"elements\"") && serde_json::from_str::<serde_json::Value>(t).is_ok_and(|v| v.get("elements").is_some()) {
+        return crate::excalidraw::read(t, model);
     } else {
-        text
+        text.to_string()
     };
     let doc: LayoutDoc = serde_json::from_str(&json).map_err(|e| format!("layout JSON: {e}"))?;
     let index: HashMap<&str, usize> = model.entities.iter().enumerate().map(|(i, e)| (e.name.as_str(), i)).collect();

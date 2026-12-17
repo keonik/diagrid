@@ -303,7 +303,8 @@ pub fn excalidraw(flow: &Flow, sized: &[Sized], placed: &Placed, p: &Palette, m:
             be.push(json!({"id": format!("{id}-text"), "type": "text"}));
         }
         r.insert("boundElements".into(), Value::Array(be));
-        r.insert("customData".into(), json!({"eel": {"role": "node", "id": n.id}}));
+        let (rx, ry) = ((x as f64 * 10.0).round() / 10.0, (y as f64 * 10.0).round() / 10.0);
+        r.insert("customData".into(), json!({"eel": {"role": "node", "id": n.id, "pin": {"id": n.id, "x": rx, "y": ry, "at": [rx, ry]}}}));
         els.push(Value::Object(r));
         if has_text {
             els.push(Value::Object(ex_text(&format!("{id}-text"), x, y, sz.w, sz.h, &text, FONT, n.style.color.as_deref().unwrap_or(&p.text), Some(&id))));

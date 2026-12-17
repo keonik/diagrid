@@ -24,45 +24,84 @@ fn preset(theme: &str) -> Result<String, String> {
 /// the diagram as SVG
 pub fn render_svg(src: &str, theme: &str) -> Result<String, String> {
     let theme = preset(theme)?;
-    Ok(draw(src, &theme, false)?.0)
+    Ok(draw(src, &theme, false, None)?.0)
+}
+
+/// the diagram as SVG with some boxes kept where `layout` puts them and every line routed around
+/// them again: what the page calls after a box is dragged.
+///
+/// `layout` is the text of an eel layout (JSON, or an SVG eel wrote) or of an Excalidraw scene
+/// (`.excalidraw`, or an `.excalidraw.svg`) in which boxes were moved; boxes it does not name are
+/// laid out as usual. Flowchart, class, state and ER diagrams take it; other types are an error.
+/// An empty `layout` pins nothing, and the SVG then carries its layout in `<metadata
+/// id="eel-layout">` (ER diagrams always do), which is the text to pass back next time.
+pub fn render_svg_with_layout(src: &str, theme: &str, layout: &str) -> Result<String, String> {
+    let theme = preset(theme)?;
+    Ok(draw(src, &theme, false, Some(layout))?.0)
 }
 
 /// the diagram as an Excalidraw scene (the contents of a `.excalidraw` file)
 pub fn to_excalidraw(src: &str) -> Result<String, String> {
-    Ok(draw(src, "paper", true)?.1.unwrap_or_default())
+    Ok(draw(src, "paper", true, None)?.1.unwrap_or_default())
+}
+
+/// [`to_excalidraw`] with boxes kept where `layout` puts them (see [`render_svg_with_layout`])
+pub fn to_excalidraw_with_layout(src: &str, layout: &str) -> Result<String, String> {
+    Ok(draw(src, "paper", true, Some(layout))?.1.unwrap_or_default())
 }
 
 /// the diagram as SVG with its Excalidraw scene embedded (a `.excalidraw.svg` file)
 pub fn to_excalidraw_svg(src: &str, theme: &str) -> Result<String, String> {
     let theme = preset(theme)?;
-    let (svg, json) = draw(src, &theme, true)?;
+    let (svg, json) = draw(src, &theme, true, None)?;
+    Ok(crate::excalidraw_svg::embed(&svg, &json.unwrap_or_default()))
+}
+
+/// [`to_excalidraw_svg`] with boxes kept where `layout` puts them (see [`render_svg_with_layout`])
+pub fn to_excalidraw_svg_with_layout(src: &str, theme: &str, layout: &str) -> Result<String, String> {
+    let theme = preset(theme)?;
+    let (svg, json) = draw(src, &theme, true, Some(layout))?;
     Ok(crate::excalidraw_svg::embed(&svg, &json.unwrap_or_default()))
 }
 
 /// `(svg, excalidraw scene)`; the scene is built only when `want_scene`
-fn draw(src: &str, theme: &str, want_scene: bool) -> Result<(String, Option<String>), String> {
+fn draw(src: &str, theme: &str, want_scene: bool, layout: Option<&str>) -> Result<(String, Option<String>), String> {
     let excal = scene::ExportFormat::Excalidraw;
+    // ER diagrams read their layout in their own way (see `layout_io`)
+    let pins = || -> Result<Option<crate::pins::Pins>, String> {
+        match layout {
+            Some(text) if !text.trim().is_empty() => Ok(Some(crate::pins::parse(text).map_err(|e| format!("layout error: {e}"))?)),
+            Some(_) => Ok(Some(Default::default())),
+            None => Ok(None),
+        }
+    };
     match flow::detect(src)? {
         flow::Kind::Flowchart => {
+            let pins = pins()?;
             let metrics = text::Metrics::new(FONT_DATA);
             let doc = crate::flowchart::parse_with(src, &crate::flowchart::Limits::NONE)?;
             let built = flow::build(&doc, &metrics);
             let look = crate::look::Look::resolve(Some(theme), Some(src), "paper")?;
-            let (svg, _) = flow::render_with(&built, &look, false, &metrics, flow::Format::Svg)?;
-            let json = if want_scene { Some(flow::render_with(&built, &look, false, &metrics, flow::Format::Excalidraw)?.0) } else { None };
+            let svg = flow::render_pinned(&built, &look, false, &metrics, flow::Format::Svg, pins.as_ref())?.out;
+            let json = if want_scene { Some(flow::render_pinned(&built, &look, false, &metrics, flow::Format::Excalidraw, pins.as_ref())?.out) } else { None };
             Ok((svg, json))
         }
         flow::Kind::Class => {
-            let svg = crate::class::render(src, theme, false)?.svg;
-            let json = if want_scene { Some(scene_export::write(&crate::class::scene(src, theme, false)?.0, excal)) } else { None };
+            let pins = pins()?;
+            let svg = crate::class::render_with(src, theme, false, pins.as_ref())?.svg;
+            let json = if want_scene { Some(scene_export::write(&crate::class::scene_with(src, theme, false, pins.as_ref())?.0, excal)) } else { None };
             Ok((svg, json))
         }
         flow::Kind::State => {
-            let svg = crate::state::render(src, theme, false)?.svg;
-            let json = if want_scene { Some(scene_export::write(&crate::state::scene(src, theme, false)?.0, excal)) } else { None };
+            let pins = pins()?;
+            let svg = crate::state::render_with(src, theme, false, pins.as_ref())?.svg;
+            let json = if want_scene { Some(scene_export::write(&crate::state::scene_with(src, theme, false, pins.as_ref())?.0, excal)) } else { None };
             Ok((svg, json))
         }
         flow::Kind::Other(name) => {
+            if layout.is_some() {
+                return Err(format!("{name} diagrams cannot be given a layout; only flowchart, class, state and ER diagrams can"));
+            }
             if want_scene {
                 return Err(format!("{name} diagrams have no Excalidraw export; render them as SVG"));
             }
@@ -70,8 +109,12 @@ fn draw(src: &str, theme: &str, want_scene: bool) -> Result<(String, Option<Stri
         }
         flow::Kind::Er => {
             let model = crate::parse::parse(src).map_err(|e| format!("parse error: {e}"))?;
+            let pinned = match layout {
+                Some(text) if !text.trim().is_empty() => crate::layout_io::read_text(text, &model).map_err(|e| format!("layout error: {e}"))?.0,
+                _ => Default::default(),
+            };
             let job = run::Job { theme: Some(theme.to_string()), source: Some(src.to_string()), ..Default::default() };
-            run::lay_er(&model, &job, &Default::default(), String::new(), |d| {
+            run::lay_er(&model, &job, &pinned, String::new(), |d| {
                 let json = want_scene.then(|| crate::excalidraw::write(&d.scene, d.metrics));
                 Ok((d.svg, json))
             })

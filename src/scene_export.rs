@@ -26,6 +26,11 @@ pub fn write(s: &Scene, f: ExportFormat) -> String {
     }
 }
 
+/// rounded to a tenth, as a number that prints short
+fn r1d(v: f32) -> f64 {
+    (v as f64 * 10.0).round() / 10.0
+}
+
 fn r1(v: f32) -> f32 {
     let v = if v.is_finite() { v } else { 0.0 };
     (v * 10.0).round() / 10.0
@@ -251,7 +256,11 @@ pub fn excalidraw(s: &Scene) -> String {
     }
     for (i, it) in s.items.iter().enumerate() {
         let id = format!("i{i}");
-        let meta = json!({"eel": {"role": it.role, "name": it.name}});
+        let mut meta = json!({"eel": {"role": it.role, "name": it.name}});
+        if let Some((_, node, pos)) = s.pins.iter().find(|p| p.0 == i) {
+            let e = Scene::extent(&it.kind);
+            meta["eel"]["pin"] = json!({"id": node, "x": r1d(pos.0), "y": r1d(pos.1), "at": [r1d(e.0), r1d(e.1)]});
+        }
         let mut m = match &it.kind {
             Kind::Rect { x, y, w, h, radius, fill, stroke, sw, dash } => {
                 let mut m = ex_base(&id, "rectangle", *x, *y, *w, *h, stroke.as_deref().unwrap_or("transparent"), fill.as_deref().unwrap_or("transparent"), *sw, *dash, it.group);

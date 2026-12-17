@@ -54,7 +54,12 @@ fn main() {
         match eel::flow::detect(&src) {
             Ok(eel::flow::Kind::Flowchart) => {
                 return match run::run_flow(&src, &job) {
-                    Ok(done) => eprintln!("{}", done.summary),
+                    Ok(done) => {
+                        if let Some(r) = done.report {
+                            println!("{r}");
+                        }
+                        eprintln!("{}", done.summary)
+                    }
                     Err(e) => {
                         eprintln!("{e}");
                         std::process::exit(1);
@@ -63,11 +68,15 @@ fn main() {
             }
             Ok(eel::flow::Kind::Class) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
-                if let Some(f) = eel::scene::ExportFormat::from_path(&job.output) {
-                    return export("class", eel::class::scene(&src, &theme, job.fast), f, &job);
+                let pins = read_pins(&job);
+                if job.json_out.is_some() {
+                    write_layout(&job, eel::class::render_with(&src, &theme, job.fast, pins.as_ref()).ok().and_then(|r| r.layout));
                 }
-                let r = eel::class::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
-                let r = with_scene(r, &job, || eel::class::scene(&src, &theme, job.fast));
+                if let Some(f) = eel::scene::ExportFormat::from_path(&job.output) {
+                    return export("class", eel::class::scene_with(&src, &theme, job.fast, pins.as_ref()), f, &job);
+                }
+                let r = eel::class::render_with(&src, &theme, job.fast, pins.as_ref()).map(|r| (r.svg, r.notes, r.phases));
+                let r = with_scene(r, &job, || eel::class::scene_with(&src, &theme, job.fast, pins.as_ref()));
                 return match run::run_svg("class", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -78,11 +87,15 @@ fn main() {
             }
             Ok(eel::flow::Kind::State) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
-                if let Some(f) = eel::scene::ExportFormat::from_path(&job.output) {
-                    return export("state", eel::state::scene(&src, &theme, job.fast), f, &job);
+                let pins = read_pins(&job);
+                if job.json_out.is_some() {
+                    write_layout(&job, eel::state::render_with(&src, &theme, job.fast, pins.as_ref()).ok().and_then(|r| r.layout));
                 }
-                let r = eel::state::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
-                let r = with_scene(r, &job, || eel::state::scene(&src, &theme, job.fast));
+                if let Some(f) = eel::scene::ExportFormat::from_path(&job.output) {
+                    return export("state", eel::state::scene_with(&src, &theme, job.fast, pins.as_ref()), f, &job);
+                }
+                let r = eel::state::render_with(&src, &theme, job.fast, pins.as_ref()).map(|r| (r.svg, r.notes, r.phases));
+                let r = with_scene(r, &job, || eel::state::scene_with(&src, &theme, job.fast, pins.as_ref()));
                 return match run::run_svg("state", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -154,6 +167,24 @@ fn export(kind: &str, scene: Result<(eel::scene::Scene, Vec<String>), String>, f
             eprintln!("{e}");
             std::process::exit(1);
         }
+    }
+}
+
+/// the pins `--layout` names, or (when it is not given) none; a bad file ends the run
+fn read_pins(job: &run::Job) -> Option<eel::pins::Pins> {
+    run::read_pins(job).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1)
+    })
+}
+
+/// `--json`: the layout as a file
+fn write_layout(job: &run::Job, layout: Option<String>) {
+    let (Some(path), Some(layout)) = (&job.json_out, layout) else { return };
+    let pretty = serde_json::from_str::<serde_json::Value>(&layout).ok().and_then(|v| serde_json::to_string_pretty(&v).ok()).unwrap_or(layout);
+    if let Err(e) = std::fs::write(path, pretty) {
+        eprintln!("{path}: {e}");
+        std::process::exit(1);
     }
 }
 

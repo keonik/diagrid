@@ -15,6 +15,17 @@ for (const [name, src] of [["flowchart", flow], ["er", er]]) {
   assert.match(eel.to_excalidraw(src), /"elements"/, `${name}: excalidraw`);
   assert.match(eel.to_excalidraw_svg(src, ""), /^<svg/, `${name}: excalidraw.svg`);
 }
+// a dragged node: pin it with a layout and the SVG keeps it there
+const scene = JSON.parse(eel.to_excalidraw(flow));
+const node = scene.elements.find((e) => e.customData?.eel?.pin?.id === "B");
+node.x += 30;
+node.y += 90;
+const moved = eel.render_svg_with_layout(flow, "paper", JSON.stringify(scene));
+assert.match(moved, /<metadata id="eel-layout">/);
+assert.match(eel.render_svg_with_layout(flow, "", ""), /<metadata id="eel-layout">/);
+assert.match(eel.to_excalidraw_with_layout(flow, moved), /"elements"/);
+assert.match(eel.to_excalidraw_svg_with_layout(flow, "", moved), /^<svg/);
+assert.throws(() => eel.render_svg_with_layout(flow, "", "{"), /layout/);
 assert.throws(() => eel.render_svg("erDiagram\n A ||--o{ B\n ???", ""), /line|parse|expected/i);
 assert.throws(() => eel.render_svg(flow, "nope"), /unknown theme/);
 console.log("wasm smoke test ok");

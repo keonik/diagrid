@@ -39,6 +39,8 @@ pub struct Rendered {
     pub notes: Vec<String>,
     /// milliseconds spent parsing and building, laying out, and writing the SVG
     pub phases: (f64, f64, f64),
+    /// the node positions as eel layout JSON, when a layout was asked for (see [`crate::pins`])
+    pub layout: Option<String>,
 }
 
 /// text widths from the real font; ASCII is looked up in a table
@@ -353,11 +355,13 @@ struct Laid {
     cluster_titles: Vec<String>,
     lay: layered::Layout,
     skipped: usize,
+    /// ids in the layout that name no node
+    unknown: Vec<String>,
     t1: std::time::Duration,
     t2: std::time::Duration,
 }
 
-fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: crate::clock::Instant) -> Result<Laid, String> {
+fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: crate::clock::Instant, pins: Option<&crate::pins::Pins>) -> Result<Laid, String> {
     let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = parse_with(src, &Limits::NONE)?;
     let mut skipped = 0usize;
@@ -439,10 +443,16 @@ fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: crate::clock::Instan
     }
 
     let t1 = t0.elapsed();
-    let params = layered::Params { direction: direction(doc.direction), fast, ..Default::default() };
+    let (pinned, unknown) = pins.map_or((vec![], vec![]), |p| crate::pins::resolve(p, &views.iter().map(|v| Some(v.id.as_str())).collect::<Vec<_>>()));
+    let params = layered::Params { direction: direction(doc.direction), fast, pins: pinned, ..Default::default() };
     let lay = layered::layout(&nodes, &edges, &clusters, &params);
     let t2 = t0.elapsed();
-    Ok(Laid { doc, palette, views, nodes, edges, rel_labels, note_edges, cluster_titles, lay, skipped, t1, t2 })
+    Ok(Laid { doc, palette, views, nodes, edges, rel_labels, note_edges, cluster_titles, lay, skipped, unknown, t1, t2 })
+}
+
+fn layout_json(l: &Laid) -> String {
+    let nodes: Vec<_> = l.views.iter().enumerate().map(|(i, v)| (v.id.clone(), l.lay.pos[i], (l.nodes[i].w, l.nodes[i].h))).collect();
+    crate::pins::layout_json(&nodes)
 }
 
 /// what the drawing leaves out
@@ -463,29 +473,46 @@ fn left_out(l: &Laid) -> Vec<String> {
     if doc.title.is_some() {
         notes.push("the front matter title is not drawn".into());
     }
+    notes.extend(crate::pins::unknown_note(&l.unknown));
     notes
 }
 
 /// parse, build, lay out and draw a class diagram. `theme` is a preset name or a theme file (see
 /// [`crate::look`]), with the diagram's own `themeVariables` on top; `fast` trades layout quality for speed on big diagrams.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
+    render_with(src, theme, fast, None)
+}
+
+/// [`render`] with nodes pinned to the positions in `pins` (the rest laid out as usual, edges
+/// routed around the pinned boxes). With `Some`, the SVG carries its layout in a `<metadata>`
+/// block and `layout` has the same JSON.
+pub fn render_with(src: &str, theme: &str, fast: bool, pins: Option<&crate::pins::Pins>) -> Result<Rendered, String> {
     let t0 = crate::clock::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
-    let l = lay_out(src, theme, fast, &tm, t0)?;
-    let svg = write_svg(&l.doc, &l.views, &l.nodes, &l.edges, &l.rel_labels, &l.note_edges, &l.lay, &l.cluster_titles, &l.palette, &tm);
+    let l = lay_out(src, theme, fast, &tm, t0, pins)?;
+    let mut svg = write_svg(&l.doc, &l.views, &l.nodes, &l.edges, &l.rel_labels, &l.note_edges, &l.lay, &l.cluster_titles, &l.palette, &tm);
+    let layout = pins.map(|_| layout_json(&l));
+    if let Some(j) = &layout {
+        svg = crate::pins::embed(&svg, j);
+    }
     let t3 = t0.elapsed();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-    Ok(Rendered { svg, notes: left_out(&l), phases: (ms(l.t1), ms(l.t2 - l.t1), ms(t3 - l.t2)) })
+    Ok(Rendered { svg, notes: left_out(&l), phases: (ms(l.t1), ms(l.t2 - l.t1), ms(t3 - l.t2)), layout })
 }
 
 /// The same drawing as a [`Scene`] for the other file formats: the same layout, the same routes
 /// and label places as [`render`]'s SVG.
 pub fn scene(src: &str, theme: &str, fast: bool) -> Result<(Scene, Vec<String>), String> {
+    scene_with(src, theme, fast, None)
+}
+
+/// [`scene`] with nodes pinned (see [`render_with`])
+pub fn scene_with(src: &str, theme: &str, fast: bool, pins: Option<&crate::pins::Pins>) -> Result<(Scene, Vec<String>), String> {
     let t0 = crate::clock::Instant::now();
     let metrics = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let tm = Tm::new(&metrics);
-    let l = lay_out(src, theme, fast, &tm, t0)?;
+    let l = lay_out(src, theme, fast, &tm, t0, pins)?;
     let sc = to_scene(&l, &tm);
     Ok((sc, left_out(&l)))
 }
@@ -873,7 +900,9 @@ fn to_scene(l: &Laid, tm: &Tm) -> Scene {
                 let sw = width_of(&b.stroke_w, 2.0);
                 let g = sc.group();
                 let gr = Some(g);
-                shape.push(sc.push("class", &v.id, gr, Sk::Rect { x, y, w: nw, h: nh, radius: 0.0, fill: Some(fill), stroke: Some(stroke.clone()), sw, dash: dash_of(&b.dash) }));
+                let item = sc.push("class", &v.id, gr, Sk::Rect { x, y, w: nw, h: nh, radius: 0.0, fill: Some(fill), stroke: Some(stroke.clone()), sw, dash: dash_of(&b.dash) });
+                shape.push(item);
+                sc.pin(item, &v.id, (x, y));
                 for d in b.div {
                     sc.push("divider", &v.id, gr, Sk::Rule { x1: x, y1: y + d, x2: x + nw, y2: y + d, stroke: stroke.clone(), sw, dash: Dash::Solid });
                 }
@@ -899,11 +928,13 @@ fn to_scene(l: &Laid, tm: &Tm) -> Scene {
             Kind::Interface(label) => {
                 put_text(&mut sc, "interface", &v.id, None, tm, x + nw / 2.0, y + nh / 2.0 + 4.6, &one_line(label), FONT, false, false, false, Align::Center, &p.text);
                 shape.push(sc.items.len() - 1);
+                sc.pin(sc.items.len() - 1, &v.id, (x, y));
             }
             Kind::Note(text) => {
                 let g = sc.group();
                 let r = sc.push("note", &v.id, Some(g), Sk::Rect { x, y, w: nw, h: nh, radius: 0.0, fill: Some(p.note_fill.clone()), stroke: Some(p.note_stroke.clone()), sw: 2.0, dash: Dash::Solid });
                 shape.push(r);
+                sc.pin(r, &v.id, (x, y));
                 put_text(&mut sc, "note", &v.id, Some(g), tm, x + nw / 2.0, y + 6.0 + BASE, text, FONT, false, false, false, Align::Center, &p.note_text);
             }
         }

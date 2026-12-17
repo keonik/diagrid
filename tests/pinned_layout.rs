@@ -1,0 +1,157 @@
+//! Moving a node and drawing again: the node stays where it was put, the lines are routed around
+//! the boxes, and the position survives a round trip through `.excalidraw`, SVG and JSON.
+
+use eel::{api, flow, flowchart, pins, text::Metrics};
+use serde_json::Value;
+
+const FLOW: &str = "flowchart LR\n  A[Start] --> B{Ok?}\n  B -->|yes| C[Done]\n  B -->|no| D[Retry]\n  D --> A\n  C --> E[End]\n  D --> E\n";
+const CLASS: &str = "classDiagram\n  Animal <|-- Dog\n  Animal <|-- Cat\n  Dog --> Bone\n  Cat --> Bone\n";
+const STATE: &str = "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n  Busy --> Idle : done\n  Busy --> Failed\n  Failed --> [*]\n";
+
+fn built(src: &str) -> (flow::Built, Metrics<'static>) {
+    let m = Metrics::new(include_bytes!("../assets/Arimo.ttf"));
+    let doc = flowchart::parse_with(src, &flowchart::Limits::NONE).unwrap();
+    (flow::build(&doc, &m), m)
+}
+
+fn pos_of(layout: &str, id: &str) -> (f32, f32) {
+    pins::parse(layout).unwrap()[id]
+}
+
+fn near(a: (f32, f32), b: (f32, f32)) -> bool {
+    (a.0 - b.0).abs() < 0.11 && (a.1 - b.1).abs() < 0.11
+}
+
+/// the layout JSON of the diagram as laid out with no pins
+fn natural(src: &str) -> String {
+    let svg = api::render_svg_with_layout(src, "", "").unwrap();
+    assert!(svg.contains("<metadata id=\"eel-layout\">"));
+    svg
+}
+
+#[test]
+fn a_moved_flowchart_node_stays_pinned_and_no_line_crosses_a_box() {
+    let (b, m) = built(FLOW);
+    let before = flow::check(&b, &m, false, None);
+    assert!(before.overlaps.is_empty() && before.through_boxes.is_empty(), "{before:?}");
+
+    // drag D (Retry) down-left, under the others, and B up to the far right
+    let mut pins = pins::parse(&natural(FLOW)).unwrap();
+    let home = pins["D"];
+    pins.insert("D".into(), (home.0 - 120.0, home.1 + 260.0));
+    pins.insert("B".into(), (pins["B"].0 + 40.0, pins["B"].1 + 30.0));
+    let after = flow::check(&b, &m, false, Some(&pins));
+    assert!(after.overlaps.is_empty(), "{after:?}");
+    assert!(after.through_boxes.is_empty(), "{after:?}");
+
+    // the node is where it was put, in the layout and in the SVG that comes out
+    let (_, lay, unknown) = flow::layout_pinned(&b, &m, false, Some(&pins));
+    assert!(unknown.is_empty());
+    let (d, bb) = (b.flow.nodes.iter().position(|n| n.id == "D").unwrap(), b.flow.nodes.iter().position(|n| n.id == "B").unwrap());
+    assert!(near(lay.pos[d], pins["D"]) && near(lay.pos[bb], pins["B"]), "{:?}", lay.pos);
+    let layout = serde_json::to_string(&serde_json::json!({"nodes": pins.iter().map(|(k, v)| serde_json::json!({"id": k, "x": v.0, "y": v.1})).collect::<Vec<_>>()})).unwrap();
+    let svg = api::render_svg_with_layout(FLOW, "", &layout).unwrap();
+    assert!(near(pos_of(&svg, "D"), pins["D"]) && near(pos_of(&svg, "B"), pins["B"]));
+    // and feeding that SVG back changes nothing
+    assert_eq!(api::render_svg_with_layout(FLOW, "", &svg).unwrap(), svg);
+}
+
+#[test]
+fn lines_go_around_a_box_dragged_onto_their_path() {
+    // B sits between A and C; drag D (not on the chain) right into the gap between B and C
+    let src = "flowchart LR\n  A --> B --> C\n  A --> D\n";
+    let (b, m) = built(src);
+    let nat = pins::parse(&natural(src)).unwrap();
+    let mut pins = pins::Pins::new();
+    let (bx, by) = nat["B"];
+    pins.insert("D".into(), (bx, by));
+    // D now sits on B itself: B is unpinned, so it must be moved clear and the lines re-routed
+    let c = flow::check(&b, &m, false, Some(&pins));
+    assert!(c.overlaps.is_empty() && c.through_boxes.is_empty(), "{c:?}");
+}
+
+#[test]
+fn without_a_layout_the_output_is_the_same_as_before() {
+    for src in [FLOW, CLASS, STATE] {
+        let plain = api::render_svg(src, "").unwrap();
+        assert!(!plain.contains("eel-layout"), "metadata leaked into the plain SVG");
+        // the layout that was just computed is a fixed point
+        let with = api::render_svg_with_layout(src, "", "").unwrap();
+        let strip = |s: &str| {
+            let a = s.find("<metadata id=\"eel-layout\">").unwrap();
+            let z = a + s[a..].find("</metadata>").unwrap() + "</metadata>".len();
+            format!("{}{}", &s[..a], &s[z..])
+        };
+        assert_eq!(strip(&with), plain);
+        assert_eq!(strip(&api::render_svg_with_layout(src, "", &with).unwrap()), plain, "re-reading its own layout moved something");
+    }
+}
+
+/// moves the node `id` by (dx, dy) in an Excalidraw scene, the way a drag does
+fn drag(scene: &str, id: &str, dx: f64, dy: f64) -> String {
+    let mut v: Value = serde_json::from_str(scene).unwrap();
+    let mut hit = 0;
+    for el in v["elements"].as_array_mut().unwrap() {
+        if el.pointer("/customData/eel/pin/id").and_then(Value::as_str) == Some(id) {
+            el["x"] = (el["x"].as_f64().unwrap() + dx).into();
+            el["y"] = (el["y"].as_f64().unwrap() + dy).into();
+            hit += 1;
+        }
+    }
+    assert_eq!(hit, 1, "node {id} not found (once) in the scene");
+    v.to_string()
+}
+
+fn round_trip(src: &str, id: &str, dx: f64, dy: f64) {
+    let scene = api::to_excalidraw(src).unwrap();
+    let home = pos_of(&scene, id);
+    let dragged = drag(&scene, id, dx, dy);
+    let want = (home.0 + dx as f32, home.1 + dy as f32);
+    assert!(near(pos_of(&dragged, id), want));
+
+    // re-render from the dragged file: SVG, .excalidraw and .excalidraw.svg all keep the node there
+    let svg = api::render_svg_with_layout(src, "", &dragged).unwrap();
+    assert!(near(pos_of(&svg, id), want), "svg: {:?} want {want:?}", pos_of(&svg, id));
+    let again = api::to_excalidraw_with_layout(src, &dragged).unwrap();
+    assert!(near(pos_of(&again, id), want), "excalidraw: {:?} want {want:?}", pos_of(&again, id));
+    let both = api::to_excalidraw_svg_with_layout(src, "", &dragged).unwrap();
+    assert!(near(pos_of(&both, id), want), "excalidraw.svg");
+    // the other nodes did not go anywhere they were not sent (unpinned ones may be nudged clear)
+    let others = pins::parse(&again).unwrap();
+    assert_eq!(others.len(), pins::parse(&scene).unwrap().len());
+    // a second pass over the new file is stable
+    assert!(near(pos_of(&api::to_excalidraw_with_layout(src, &again).unwrap(), id), want));
+}
+
+#[test]
+fn a_flowchart_dragged_in_excalidraw_keeps_its_position() {
+    round_trip(FLOW, "D", -80.0, 230.0);
+}
+
+#[test]
+fn a_class_diagram_dragged_in_excalidraw_keeps_its_position() {
+    round_trip(CLASS, "Bone", 160.0, -120.0);
+}
+
+#[test]
+fn a_state_diagram_dragged_in_excalidraw_keeps_its_position() {
+    round_trip(STATE, "Failed", 200.0, -150.0);
+}
+
+#[test]
+fn a_flowchart_json_layout_and_unknown_ids() {
+    let svg = api::render_svg_with_layout(FLOW, "", r#"{"nodes":[{"id":"E","x":500,"y":400},{"id":"nope","x":1,"y":1}]}"#).unwrap();
+    assert!(near(pos_of(&svg, "E"), (500.0, 400.0)));
+    assert!(api::render_svg_with_layout(FLOW, "", "{").is_err());
+    assert!(api::render_svg_with_layout(FLOW, "", r#"{"nodes":[{"id":"E","x":"a","y":1}]}"#).unwrap_err().contains("finite"));
+    assert!(api::render_svg_with_layout("pie\n \"a\": 1", "", "").unwrap_err().contains("cannot be given a layout"));
+}
+
+#[test]
+fn an_er_diagram_takes_its_layout_as_text_too() {
+    let er = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ ITEM : has\n";
+    let svg = api::render_svg(er, "").unwrap();
+    assert!(api::render_svg_with_layout(er, "", &svg).is_ok());
+    let scene = api::to_excalidraw(er).unwrap();
+    assert!(api::render_svg_with_layout(er, "", &scene).is_ok());
+}

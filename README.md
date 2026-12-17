@@ -31,7 +31,7 @@ eel <in.mmd | in.json | -> -o <out.svg | out.png | out.excalidraw | out.excalidr
 | `--theme NAME\|FILE.json` | a [theme](#themes): a preset (default `paper`) or a company theme file |
 | `--fast` | one layout start and a short polish: about 3x quicker on big schemas, somewhat more crossings |
 | `--scale N` | PNG zoom, default 2 (capped near 50 megapixels) |
-| `--layout FILE` | pin table positions from a layout JSON, a previous SVG or an `.excalidraw` file |
+| `--layout FILE` | pin table (or, for flowcharts, class and state diagrams, node) positions from a layout JSON, a previous SVG or an `.excalidraw` / `.excalidraw.svg` file |
 | `--json FILE` | also write the layout as JSON |
 | `--check` | print a JSON report: overlaps, edges through tables, crossings, density |
 
@@ -52,6 +52,8 @@ Config names follow [prisma-erd-generator](https://github.com/keonik/prisma-erd-
 ### Layout as data
 
 Every SVG carries its own layout: `data-*` attributes on each table and relation, and a JSON block in `<metadata id="erd-layout">`. Edit the x/y of a table and feed it back with `--layout`; only positions are read, so a person, a script or a model can adjust a diagram and the routes are recomputed. `--check` tells you whether an edit made things worse. The same works through Excalidraw: write `ERD.excalidraw`, drag tables around, then `--layout ERD.excalidraw`.
+
+**Flowchart, class and state diagrams** work the same way. `--layout FILE` pins the nodes it names (by their Mermaid id, as `{"nodes":[{"id":"A","x":10,"y":20}]}`, the top-left corner) and lays out the rest as usual; every edge that touches a moved node, or that would now run through a box, is routed again as right angles around the boxes, and subgraphs are refitted. `--json FILE` writes the layout (and the SVG then carries it in `<metadata id="eel-layout">`; without `--layout` or `--json` the SVG is unchanged). The `.excalidraw` files tag each node with `customData.eel.pin`, so dragging nodes in Excalidraw and passing the file back works. `--check` on a flowchart lists boxes that overlap and edges drawn through a box. If a pin puts something left of or above the origin the whole drawing is shifted back by the same amount. In the WebAssembly build, `render_svg_with_layout(src, theme, layout)`, `to_excalidraw_with_layout(src, layout)` and `to_excalidraw_svg_with_layout(src, theme, layout)` take the layout as text (any of the above; "" pins nothing).
 
 **Opening it in other tools.** Pick the format by the extension of `-o`:
 
@@ -96,7 +98,7 @@ The layout is usually less tangled as well. On 8 real schemas it has fewer edge 
 eel flow.mmd -o flow.svg          # `flowchart` / `graph`; also .png, .excalidraw, .drawio, .tldr
 ```
 
-The type is read from the header, so the same command draws `erDiagram` and `flowchart`/`graph` text. Flowcharts use a layered (Sugiyama-style) layout written for speed: ranking, crossing minimisation, Brandes–Köpf coordinates, and subgraphs as contiguous blocks, in `LR`, `RL`, `TB` and `BT`. The parser is a port of Mermaid's own flowchart grammar and builds the same model as Mermaid 13 on all 1,209 cases of its test corpus (`tests/conformance_flowchart.rs`). Drawn: every classic shape and most of the `@{ shape: ... }` names, solid, thick, dotted and invisible links, arrow, circle and cross heads at either end, link labels, subgraphs (nested, with titles, and links to them), and `style`, `classDef`, `class`, `:::` and `linkStyle` for fill, stroke, stroke-width, color and dash. Not yet drawn: icons, images and click handlers, shapes with no drawing here (they fall back to a rectangle), `direction` inside a subgraph, and `config` in front matter. Excalidraw, draw.io and tldraw files hold the flowchart as the tool's own shapes with arrows bound to them; they are export only, with no `--layout` round trip.
+The type is read from the header, so the same command draws `erDiagram` and `flowchart`/`graph` text. Flowcharts use a layered (Sugiyama-style) layout written for speed: ranking, crossing minimisation, Brandes–Köpf coordinates, and subgraphs as contiguous blocks, in `LR`, `RL`, `TB` and `BT`. The parser is a port of Mermaid's own flowchart grammar and builds the same model as Mermaid 13 on all 1,209 cases of its test corpus (`tests/conformance_flowchart.rs`). Drawn: every classic shape and most of the `@{ shape: ... }` names, solid, thick, dotted and invisible links, arrow, circle and cross heads at either end, link labels, subgraphs (nested, with titles, and links to them), and `style`, `classDef`, `class`, `:::` and `linkStyle` for fill, stroke, stroke-width, color and dash. Not yet drawn: icons, images and click handlers, shapes with no drawing here (they fall back to a rectangle), `direction` inside a subgraph, and `config` in front matter. Excalidraw, draw.io and tldraw files hold the flowchart as the tool's own shapes with arrows bound to them; the Excalidraw ones round-trip with `--layout` (see [Layout as data](#layout-as-data)); draw.io and tldraw are export only.
 
 Cold process, SVG, one run per invocation (`python3 bench/flow_bench.py`, macOS arm64, 16 cores), against Mermaid 13 in Node:
 

@@ -21,6 +21,8 @@ pub struct Rendered {
     pub notes: Vec<String>,
     /// milliseconds spent on (parse and build, layout, writing the SVG)
     pub phases: (f64, f64, f64),
+    /// the node positions as eel layout JSON, when a layout was asked for (see [`crate::pins`])
+    pub layout: Option<String>,
 }
 
 const FONT: f32 = 14.0;
@@ -1399,6 +1401,13 @@ fn put_text(sc: &mut Scene, role: &'static str, name: &str, group: Option<usize>
     sc.push(role, name, group, Sk::Text { x: cx - w / 2.0, y: baseline - 12.67 * k, w, h: LH * k * lines.len() as f32, text: lines.join("\n"), size, line_h: LH * k, bold: false, italic: false, underline: false, align: Align::Center, color: color.to_string() });
 }
 
+/// a state's shape is the one that moves with it; notes have no id to pin
+fn pin_node(sc: &mut Scene, item: usize, name: &str, pos: (f32, f32)) {
+    if !name.is_empty() {
+        sc.pin(item, name, pos);
+    }
+}
+
 fn to_scene(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> Scene {
     let (finals, labels) = final_routes(d, g, me);
     let c = canvas(doc, d, g, &finals, &labels, me);
@@ -1468,17 +1477,21 @@ fn to_scene(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> Sce
         match n.sh {
             Sh::Start => {
                 node_item[i] = sc.push("start", &name, None, Sk::Ellipse { x: cx - 7.0, y: cy - 7.0, w: 14.0, h: 14.0, fill: Some(p.line.clone()), stroke: None, sw: 0.0 });
+                pin_node(&mut sc, node_item[i], &name, (x, y));
             }
             Sh::End => {
                 let gr = sc.group();
                 node_item[i] = sc.push("end", &name, Some(gr), Sk::Ellipse { x: cx - 7.0, y: cy - 7.0, w: 14.0, h: 14.0, fill: Some(p.node_fill.clone()), stroke: Some(p.line.clone()), sw: 2.0 });
+                pin_node(&mut sc, node_item[i], &name, (x, y));
                 sc.push("end", &name, Some(gr), Sk::Ellipse { x: cx - 2.5, y: cy - 2.5, w: 5.0, h: 5.0, fill: Some(p.node_stroke.clone()), stroke: Some(p.node_stroke.clone()), sw: 2.0 });
             }
             Sh::Fork => {
                 node_item[i] = sc.push("fork", &name, None, Sk::Rect { x, y, w: n.w, h: n.h, radius: 0.0, fill: Some(p.line.clone()), stroke: None, sw: 0.0, dash: Dash::Solid });
+                pin_node(&mut sc, node_item[i], &name, (x, y));
             }
             Sh::Choice => {
                 node_item[i] = sc.push("choice", &name, None, Sk::Diamond { x: cx - 14.0, y: cy - 14.0, w: 28.0, h: 28.0, fill: Some(fill), stroke: Some(stroke), sw });
+                pin_node(&mut sc, node_item[i], &name, (x, y));
             }
             Sh::Note => {
                 let gr = sc.group();
@@ -1490,6 +1503,7 @@ fn to_scene(doc: &Document, d: &Drawing, g: &Geo, p: &Palette, me: &Meas) -> Sce
             Sh::Box => {
                 let gr = sc.group();
                 node_item[i] = sc.push("state", &name, Some(gr), Sk::Rect { x, y, w: n.w, h: n.h, radius: 5.0, fill: Some(fill), stroke: Some(stroke.clone()), sw, dash });
+                pin_node(&mut sc, node_item[i], &name, (x, y));
                 let color = st.and_then(|s| s.color.as_deref()).unwrap_or(&p.node_text);
                 if n.nt > 0 {
                     put_text(&mut sc, "state-title", &name, Some(gr), me, cx, y + 8.0 + 12.67, &lines(n.t0, n.nt), FONT, color);
@@ -1592,34 +1606,49 @@ fn text_line(o: &mut String, x: f32, y: f32, color: Option<&str>, text: &str) {
 /// [`crate::look`]); the diagram's own `themeVariables` apply on top. `fast` trades layout
 /// quality for speed.
 pub fn render(src: &str, theme: &str, fast: bool) -> Result<Rendered, String> {
+    render_with(src, theme, fast, None)
+}
+
+/// [`render`] with states pinned to the positions in `pins` (the rest laid out as usual, edges
+/// routed around the pinned boxes). With `Some`, the SVG carries its layout in a `<metadata>`
+/// block and `layout` has the same JSON.
+pub fn render_with(src: &str, theme: &str, fast: bool, pins: Option<&crate::pins::Pins>) -> Result<Rendered, String> {
     let t0 = crate::clock::Instant::now();
     let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = super::parse_with(src, &Limits::NONE)?;
-    render_doc(&doc, &palette, fast, t0)
+    render_doc(&doc, &palette, fast, t0, pins)
 }
 
 /// [`render`] for an already parsed diagram
 pub fn render_document(doc: &Document, theme: &str, fast: bool) -> Result<Rendered, String> {
     let palette = Palette::resolve(Some(theme), None, "paper")?;
-    render_doc(doc, &palette, fast, crate::clock::Instant::now())
+    render_doc(doc, &palette, fast, crate::clock::Instant::now(), None)
 }
 
-fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: crate::clock::Instant) -> Result<Rendered, String> {
-    let (svg, notes, phases) = render_doc_with(doc, palette, fast, t0, draw)?;
-    Ok(Rendered { svg, notes, phases })
+fn render_doc(doc: &Document, palette: &Palette, fast: bool, t0: crate::clock::Instant, pins: Option<&crate::pins::Pins>) -> Result<Rendered, String> {
+    let (mut svg, notes, phases, layout) = render_doc_with(doc, palette, fast, t0, pins, draw)?;
+    if let Some(j) = &layout {
+        svg = crate::pins::embed(&svg, j);
+    }
+    Ok(Rendered { svg, notes, phases, layout })
 }
 
 /// the same drawing as a [`Scene`] for the other file formats: the same layout, routes and label
 /// places as [`render`]'s SVG
 pub fn scene(src: &str, theme: &str, fast: bool) -> Result<(Scene, Vec<String>), String> {
+    scene_with(src, theme, fast, None)
+}
+
+/// [`scene`] with states pinned (see [`render_with`])
+pub fn scene_with(src: &str, theme: &str, fast: bool, pins: Option<&crate::pins::Pins>) -> Result<(Scene, Vec<String>), String> {
     let t0 = crate::clock::Instant::now();
     let palette = Palette::resolve(Some(theme), Some(src), "paper")?;
     let doc = super::parse_with(src, &Limits::NONE)?;
-    let (sc, notes, _) = render_doc_with(&doc, &palette, fast, t0, to_scene)?;
+    let (sc, notes, _, _) = render_doc_with(&doc, &palette, fast, t0, pins, to_scene)?;
     Ok((sc, notes))
 }
 
-fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::clock::Instant, out: impl FnOnce(&Document, &Drawing, &Geo, &Palette, &Meas) -> T) -> Result<(T, Vec<String>, (f64, f64, f64)), String> {
+fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::clock::Instant, pins: Option<&crate::pins::Pins>, out: impl FnOnce(&Document, &Drawing, &Geo, &Palette, &Meas) -> T) -> Result<(T, Vec<String>, (f64, f64, f64), Option<String>), String> {
     let m = Metrics::new(include_bytes!("../../assets/Arimo.ttf"));
     let me = Meas::new(&m);
     let mut notes = Vec::new();
@@ -1668,8 +1697,18 @@ fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::
             layered::Cluster { nodes: c.nodes.clone(), children: c.children.iter().map(|&k| new_of[k]).collect(), pad, title }
         })
         .collect();
-    let params = layered::Params { direction: d.direction, fast, ..Default::default() };
+    // a state's id names its node; notes and hidden helpers cannot be pinned
+    let ids: Vec<Option<&str>> = d.nodes.iter().map(|n| (n.state != NONE && n.sh != Sh::Hidden).then(|| doc.states[n.state as usize].id.as_str())).collect();
+    let (pinned, unknown) = pins.map_or((vec![], vec![]), |p| crate::pins::resolve(p, &ids));
+    if let Some(n) = crate::pins::unknown_note(&unknown) {
+        notes.push(n);
+    }
+    let params = layered::Params { direction: d.direction, fast, pins: pinned, ..Default::default() };
     let lay = layered::layout(&nodes, &edges, &lay_clusters, &params);
+    let layout = pins.map(|_| {
+        let list: Vec<_> = ids.iter().enumerate().filter_map(|(i, id)| id.map(|id| (id.to_string(), lay.pos[i], (nodes[i].w, nodes[i].h)))).collect();
+        crate::pins::layout_json(&list)
+    });
     let t2 = t0.elapsed();
 
     let mut cl_rect = vec![(0.0, 0.0, 0.0, 0.0); d.clusters.len()];
@@ -1689,7 +1728,7 @@ fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::
     let svg = out(doc, &d, &geo, palette, &me);
     let t3 = t0.elapsed();
     let ms = |x: std::time::Duration| x.as_secs_f64() * 1000.0;
-    Ok((svg, notes, (ms(t1), ms(t2 - t1), ms(t3 - t2))))
+    Ok((svg, notes, (ms(t1), ms(t2 - t1), ms(t3 - t2)), layout))
 }
 
 /// the clusters with parents before children (breadth first from the roots); sets each one's depth
