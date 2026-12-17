@@ -19,7 +19,7 @@ Gate set beforehand: it has to clearly beat v13's *layout* on a large real schem
   marks are drawn as `PK` / `UK` / `?` text, so no emoji font is needed.
 - `bench/metrics.py` scores any layout the same way: our JSON geometry or a Mermaid v13 SVG.
 
-## Results (cal.com's public Prisma schema, via the generator's own `.mmd`; macOS arm64)
+## Results (cal.com's public Prisma schema, as `.mmd` from prisma-erd-generator; macOS arm64)
 
 Metrics are computed identically on both layouts. v13 draws bigger boxes (48 px rows vs our 26), so raw canvas size
 is not comparable: use density and the normalised lengths.
@@ -49,8 +49,7 @@ Binary: 2.94 MB with the font embedded (`resvg` with only the `fontdb` feature, 
 
 ## Eight real schemas
 
-Public Prisma schemas fetched with `scripts/fetch_schemas.py` (multi-file ones concatenated, passed through the generator branch to get
-`.mmd`), benchmarked with `bench/`; both layouts scored by `bench/metrics.py`.
+Public Prisma schemas, converted to Mermaid `.mmd` text with prisma-erd-generator (multi-file ones concatenated; the fetch script that did this has since been removed, and eel no longer reads Prisma schemas itself), benchmarked with `bench/`; both layouts scored by `bench/metrics.py`.
 
 | schema | entities | relations | crossings erd-rs / v13 | box density % | edge length (normalised) | through-table edges |
 |---|---|---|---|---|---|---|
@@ -116,7 +115,7 @@ reduce crossings. Whether a real model makes good edits from this is untested.
 - **Parser covers the generator's output, not all of Mermaid.** 167 of the 239 Mermaid ER fixtures parse; the 72
   failures are Mermaid-only syntax (25 `subgraph`, 17 aliases/quoted labels, 13 bare entity names, 10 inline
   blocks, 4 word cardinalities, 3 `1--1`/`u--o{`). Not checked: whether any generator option emits these.
-- Not done: Prisma generator protocol (it would read the DMMF JSON-RPC directly, no `.mmd`), themes (one fixed
+- Not done at the time: themes (one fixed
   palette), PDF, label collision avoidance, orthogonal routing option, Windows/Linux builds.
 
 ## Run
@@ -126,41 +125,9 @@ reduce crossings. Whether a real model makes good edits from this is untested.
     python3 metrics.py rs=geometry.json v13=some-v13.svg
 
 
-## As a Prisma generator (no `.mmd`, no Node)
-
-`erd` with no arguments speaks the Prisma generator protocol (JSON-RPC 2.0 on stdio; responses go to **stderr**, which is where
-`@prisma/generator-helper` writes them). It reads `dmmf.datamodel` and builds the diagram directly, mirroring what
-`prisma-erd-generator`'s `renderDml` emits (same relations, cardinalities, `PK` / `?` marks, `@@map` names, enums first).
-
-```prisma
-generator erd {
-  provider = "/path/to/erd"      // the binary itself
-  output   = "../docs/ERD.svg"   // .svg or .png
-  // optional: layout = "../docs/ERD.svg"   pin positions from a previous SVG or an erd-layout JSON
-  //           layoutOut = "../docs/layout.json"   also write the layout as JSON
-}
-```
-
-Supported config (same names as the JS generator): `tableOnly`, `ignoreEnums`, `ignoreViews`, `ignorePattern` (globs),
-`includeRelationFromFields`, `sortFields`, `usePrismaNames`, `showIndexes` (only the `UK` mark; `@@index` is not on the DMMF
-and the schema text is not parsed for it), `disabled` / `DISABLE_ERD`. Not supported: `theme`, `mermaidConfig`, `.md` / `.mmd` / `.pdf`
-output, `includeComments`, composite types are mapped but untested.
-
-Tested through real `prisma generate` (Prisma 7.x) on the 7 schemas that exist as `.prisma` files here (cal.com is `.mmd` only):
-entity count, relation count, ids, labels and cardinalities are identical to the `.mmd` route on all 7. Row counts are identical on 4;
-on rallly, formbricks and triggerdev the Rust path shows 1-2 fewer rows on some entities. Cause (checked on rallly `subscriptions`):
-the JS generator renames fields to their `@map` names *before* it filters out foreign-key columns, and the filter compares against
-the Prisma names, so `@map`ped FK columns (`user_id`, `space_id`) stay visible in the JS output. The Rust path hides them, which is
-what `includeRelationFromFields = false` says. Probably an upstream bug, not fixed here.
-
-Generation inside `prisma generate`: 40-55 ms for the SVG on 51 entities, 490 ms for a 6734x5548 PNG. Binary 3.2 MB.
-Pinned run (`layout = previous.svg`) is byte-identical to the original and skips the layout search (0.2 ms).
-`.pdf` and other extensions fail with a one-line error. `cargo test` has 4 unit tests for the DMMF mapping.
-
-
 ## Excalidraw export and round trip
 
-`erd schema.mmd -o ERD.excalidraw` (or `output = "ERD.excalidraw"` in the Prisma generator block) writes a native Excalidraw file:
+`erd schema.mmd -o ERD.excalidraw` writes a native Excalidraw file:
 per table a group of body rectangle, header rectangle, header text and one text per column (Helvetica = Liberation Sans, Arimo-metric,
 so boxes keep the widths the layout was computed for); per relation an arrow *bound* to both body rectangles, crow's-foot heads
 (`crowfoot_one`, `crowfoot_many`, `crowfoot_one_or_many`; zero-or-one is a hollow circle; "zero" on the many side is not
@@ -204,7 +171,7 @@ in real Excalidraw 0.18.1 with no errors; a moved node round-trips exactly.
 
 ## Themes
 
-`--theme default|forest|dark|neutral` (generator config `theme`, same names as `prisma-erd-generator`; unset = `forest`, which is the JS generator's default).
+`--theme default|forest|dark|neutral` (the same four names as Mermaid's built-in themes, which is what prisma-erd-generator's `theme` passes through).
 Palettes were sampled from Mermaid v13's own output per theme (`default` is a colour per table from a hash of its name, `forest` green, `neutral` grey,
 `dark` navy background). Applies to SVG, PNG and Excalidraw. `cargo test` checks WCAG contrast over 2,000 table names (every hue) in all four
 themes: text 7:1 or better, PK/?/UK marks 4.5:1 or better, lines 4.5:1 on the background. Looked at all four by eye on hoppscotch (`themes/`).
@@ -242,7 +209,7 @@ Honest reading:
 
 ## Fast mode
 
-`--fast` (or `"fast": true` in the Prisma generator block) uses one layout start and a 4-pass polish instead of up to 12 starts and 14 passes. The router also searches nearby corners first (this applies in both modes). Cold-process SVG, median of 7:
+`--fast` uses one layout start and a 4-pass polish instead of up to 12 starts and 14 passes. The router also searches nearby corners first (this applies in both modes). Cold-process SVG, median of 7:
 
 | schema | default | `--fast` | crossings default → fast |
 |---|---|---|---|

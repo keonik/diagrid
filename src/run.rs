@@ -1,4 +1,4 @@
-//! model -> layout -> routed scene -> file. Shared by the CLI and the Prisma generator.
+//! model -> layout -> routed scene -> file. Used by the CLI.
 
 use crate::{check, layout, layout_io, parse::Model, render, text};
 use crate::clock::Instant;

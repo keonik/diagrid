@@ -1,4 +1,4 @@
-//! eel: Mermaid `erDiagram` text, Prisma schemas and box-and-edge graphs to SVG, PNG and
+//! eel: a diagram engine. Mermaid text and box-and-edge graphs to SVG, PNG and
 //! Excalidraw, with no browser. The binary (`src/main.rs`) is a thin command line over this.
 
 pub(crate) mod shared;
@@ -17,7 +17,6 @@ pub mod check;
 pub(crate) mod chartkit;
 pub mod class;
 pub mod diagrams;
-pub mod dmmf;
 pub mod drawio;
 pub mod er;
 pub mod eventmodeling;
@@ -28,7 +27,6 @@ pub mod flow_export;
 pub mod flowchart;
 pub mod flowdraw;
 pub mod gantt;
-pub mod generator;
 pub mod gitgraph;
 pub mod graph;
 pub mod info;

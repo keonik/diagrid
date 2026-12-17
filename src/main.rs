@@ -1,11 +1,7 @@
-use eel::{generator, graph, parse, run};
+use eel::{graph, parse, run};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    // Prisma starts a generator with no arguments and talks JSON-RPC on stdio
-    if args.len() == 1 {
-        return generator::serve();
-    }
     let mut job = run::Job::default();
     let mut input = None;
     let mut output = None;
@@ -23,7 +19,7 @@ fn main() {
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        eprintln!("usage: eel <in.mmd> -o <out.svg|out.png|out.excalidraw|out.excalidraw.svg|out.drawio|out.tldr|out.md> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       eel        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", eel::look::PRESETS.join(", "));
+        eprintln!("usage: eel <in.mmd> -o <out.svg|out.png|out.excalidraw|out.excalidraw.svg|out.drawio|out.tldr|out.md> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\nthemes: {} (or a Mermaid config file with themeVariables)", eel::look::PRESETS.join(", "));
         std::process::exit(2);
     };
     job.output = output;
