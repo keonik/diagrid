@@ -93,11 +93,14 @@ pub struct Params {
     pub threads: usize,
     /// nodes fixed at a top-left position (node index, final orientation); see `pinned.rs`
     pub pins: Vec<(usize, (f32, f32))>,
+    /// give a moved edge end a short first leg on the line from the box centre, for drawings that
+    /// put the end where that line meets the shape (the flowchart's)
+    pub port_stubs: bool,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0, pins: Vec::new() }
+        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0, pins: Vec::new(), port_stubs: false }
     }
 }
 
