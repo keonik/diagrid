@@ -23,7 +23,7 @@ fn main() {
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        eprintln!("usage: eel <in.mmd> -o <out.svg|out.png|out.excalidraw|out.drawio|out.tldr|out.md> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       eel        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", eel::look::PRESETS.join(", "));
+        eprintln!("usage: eel <in.mmd> -o <out.svg|out.png|out.excalidraw|out.excalidraw.svg|out.drawio|out.tldr|out.md> [--layout layout.json|previous.svg] [--json layout.json] [--check] [--fast] [--scale N] [--theme NAME|theme.json]\n       eel        (no arguments: Prisma generator over JSON-RPC)\nthemes: {} (or a Mermaid config file with themeVariables)", eel::look::PRESETS.join(", "));
         std::process::exit(2);
     };
     job.output = output;
@@ -67,6 +67,7 @@ fn main() {
                     return export("class", eel::class::scene(&src, &theme, job.fast), f, &job);
                 }
                 let r = eel::class::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
+                let r = with_scene(r, &job, || eel::class::scene(&src, &theme, job.fast));
                 return match run::run_svg("class", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -81,6 +82,7 @@ fn main() {
                     return export("state", eel::state::scene(&src, &theme, job.fast), f, &job);
                 }
                 let r = eel::state::render(&src, &theme, job.fast).map(|r| (r.svg, r.notes, r.phases));
+                let r = with_scene(r, &job, || eel::state::scene(&src, &theme, job.fast));
                 return match run::run_svg("state", r, &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -91,6 +93,10 @@ fn main() {
             }
             Ok(eel::flow::Kind::Other(name)) => {
                 let theme = job.theme.clone().unwrap_or_else(|| "paper".into());
+                if eel::excalidraw_svg::is_path(&job.output) {
+                    eprintln!("{name} diagrams have no Excalidraw export, so {} cannot be written; use .svg or .png", job.output);
+                    std::process::exit(1);
+                }
                 return match run::run_svg(name, eel::diagrams::render(name, &src, &theme, job.fast), &job) {
                     Ok(done) => eprintln!("{}", done.summary),
                     Err(e) => {
@@ -149,4 +155,16 @@ fn export(kind: &str, scene: Result<(eel::scene::Scene, Vec<String>), String>, f
             std::process::exit(1);
         }
     }
+}
+
+type Rendered = Result<(String, Vec<String>, (f64, f64, f64)), String>;
+
+/// for `-o x.excalidraw.svg`: the rendered SVG with the diagram's Excalidraw scene embedded
+fn with_scene(r: Rendered, job: &run::Job, scene: impl FnOnce() -> Result<(eel::scene::Scene, Vec<String>), String>) -> Rendered {
+    if !eel::excalidraw_svg::is_path(&job.output) {
+        return r;
+    }
+    let (svg, notes, phases) = r?;
+    let json = eel::scene_export::write(&scene()?.0, eel::scene::ExportFormat::Excalidraw);
+    Ok((eel::excalidraw_svg::embed(&svg, &json), notes, phases))
 }
