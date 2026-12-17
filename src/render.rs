@@ -205,6 +205,47 @@ fn detour_in(rects: &[Rect], a: usize, b: usize, ca: P, cb: P, window: Option<f3
     None
 }
 
+/// Draw the relations in `vias` (key `A>B`, `A>B#1`, see `pins::edge_keys`) through their bend
+/// points instead of the route they got, border to border; a relation whose points would put the
+/// line through another table, or inside one of its own, keeps its route. Returns the keys used.
+pub fn apply_vias(model: &Model, pos: &[P], boxes: &[BoxGeom], routed: &mut [Edge], vias: &std::collections::HashMap<String, Vec<P>>) -> Vec<Option<(String, Vec<P>)>> {
+    let ends: Vec<(String, String)> = model.rels.iter().map(|r| (model.entities[r.a].name.clone(), model.entities[r.b].name.clone())).collect();
+    let keys = crate::pins::edge_keys(&ends);
+    let rect = |i: usize| (pos[i].0, pos[i].1, boxes[i].size.w, boxes[i].size.h);
+    let inside = |i: usize, q: P| {
+        let (x, y, w, h) = rect(i);
+        q.0 >= x && q.0 <= x + w && q.1 >= y && q.1 <= y + h
+    };
+    let mut used = vec![None; routed.len()];
+    for (k, key) in keys.iter().enumerate() {
+        let Some(via) = vias.get(key).filter(|v| !v.is_empty()) else { continue };
+        let (a, b) = (model.rels[k].a, model.rels[k].b);
+        if k >= routed.len() || a == b || via.iter().any(|q| !q.0.is_finite() || !q.1.is_finite() || inside(a, *q) || inside(b, *q)) {
+            continue;
+        }
+        let centre = |i: usize| {
+            let (x, y, w, h) = rect(i);
+            (x + w / 2.0, y + h / 2.0)
+        };
+        let (ra, rb) = (rect(a), rect(b));
+        let first = exit_point(ra.0, ra.1, ra.2, ra.3, centre(a), via[0]);
+        let last = exit_point(rb.0, rb.1, rb.2, rb.3, centre(b), via[via.len() - 1]);
+        let mut pts = vec![first];
+        pts.extend(via.iter().copied());
+        pts.push(last);
+        let clear = (0..boxes.len()).all(|v| {
+            let (x, y, w, h) = rect(v);
+            let r = crate::pinned::Rect { x0: x, y0: y, x1: x + w, y1: y + h };
+            !pts.windows(2).any(|s| crate::pinned::seg_hits(s[0], s[1], r, 1.0))
+        });
+        if clear {
+            routed[k].pts = pts;
+            used[k] = Some((key.clone(), via.clone()));
+        }
+    }
+    used
+}
+
 pub fn route(model: &Model, pos: &[P], boxes: &[BoxGeom]) -> Vec<Edge> {
     let rects: Vec<Rect> = (0..boxes.len()).map(|i| Rect { x0: pos[i].0, y0: pos[i].1, x1: pos[i].0 + boxes[i].size.w, y1: pos[i].1 + boxes[i].size.h }).collect();
     // parallel relations between one pair are fanned out

@@ -39,7 +39,8 @@ fn a_moved_flowchart_node_stays_pinned_and_no_line_crosses_a_box() {
     let mut pins = pins::parse(&natural(FLOW)).unwrap();
     let home = pins["D"];
     pins.insert("D".into(), (home.0 - 120.0, home.1 + 260.0));
-    pins.insert("B".into(), (pins["B"].0 + 40.0, pins["B"].1 + 30.0));
+    let bpos = pins["B"];
+    pins.insert("B".into(), (bpos.0 + 40.0, bpos.1 + 30.0));
     let after = flow::check(&b, &m, false, Some(&pins));
     assert!(after.overlaps.is_empty(), "{after:?}");
     assert!(after.through_boxes.is_empty(), "{after:?}");
@@ -210,7 +211,8 @@ fn the_metric_sees_what_it_counts() {
     let c = flow::check(&b, &m, false, None);
     assert_eq!((c.shared_ports, c.parallel_overlaps), (0, 0), "{c:?}");
     let mut pins = pins::parse(&natural("flowchart LR\n  A --> B\n  A --> C\n")).unwrap();
-    pins.insert("B".into(), pins["C"]);
+    let cpos = pins["C"];
+    pins.insert("B".into(), cpos);
     let c = flow::check(&b, &m, false, Some(&pins));
     assert!(!c.overlaps.is_empty(), "{c:?}");
 }

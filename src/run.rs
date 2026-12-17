@@ -44,7 +44,7 @@ pub struct ErDrawn<'a> {
 
 /// theme, layout (pinned positions from `pinned`), routing and SVG for one ER diagram; `f` gets
 /// the result while the borrowed scene is alive
-pub fn lay_er<T>(model: &Model, job: &Job, pinned: &std::collections::HashMap<usize, (f32, f32)>, mut warnings: String, f: impl for<'a> FnOnce(ErDrawn<'a>) -> Result<T, String>) -> Result<T, String> {
+pub fn lay_er<T>(model: &Model, job: &Job, pinned: &std::collections::HashMap<usize, (f32, f32)>, vias: &std::collections::HashMap<String, Vec<(f32, f32)>>, mut warnings: String, f: impl for<'a> FnOnce(ErDrawn<'a>) -> Result<T, String>) -> Result<T, String> {
     let theme = crate::theme::Theme::from_look(crate::look::Look::resolve(job.theme.as_deref(), job.source.as_deref(), "paper")?);
     let metrics = text::Metrics::new(FONT_DATA);
     let t = Instant::now();
@@ -77,9 +77,10 @@ pub fn lay_er<T>(model: &Model, job: &Job, pinned: &std::collections::HashMap<us
     }
     let layout_ms = t.elapsed().as_secs_f64() * 1000.0;
 
-    let routed = render::route(model, &pos, &boxes);
+    let mut routed = render::route(model, &pos, &boxes);
+    let used = if vias.is_empty() { vec![] } else { render::apply_vias(model, &pos, &boxes, &mut routed, vias) };
     let scene = render::Scene { model, boxes: &boxes, pos: &pos, edges: &routed, theme: &theme };
-    let doc = layout_io::doc(&scene);
+    let doc = layout_io::doc_with(&scene, &used);
     let json = serde_json::to_string(&doc).map_err(|e| e.to_string())?;
     let svg = render::svg(&scene, &metrics, &json);
     f(ErDrawn { scene, metrics: &metrics, svg, doc, warnings, layout_ms })
@@ -87,6 +88,7 @@ pub fn lay_er<T>(model: &Model, job: &Job, pinned: &std::collections::HashMap<us
 
 pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
     let mut warnings = String::new();
+    let vias = job.layout_in.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| layout_io::vias_text(&t)).unwrap_or_default();
     let pinned = match &job.layout_in {
         Some(path) => {
             let (pinned, unknown) = layout_io::read(path, model).map_err(|e| format!("layout error: {e}"))?;
@@ -97,7 +99,7 @@ pub fn run(model: &Model, job: &Job) -> Result<Done, String> {
         }
         None => Default::default(),
     };
-    lay_er(model, job, &pinned, warnings, |d| {
+    lay_er(model, job, &pinned, &vias, warnings, |d| {
         let ErDrawn { scene, metrics, svg, doc, warnings, layout_ms } = d;
         let metrics = metrics;
         if let Some(j) = &job.json_out {

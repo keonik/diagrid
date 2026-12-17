@@ -102,6 +102,8 @@ pub struct Params {
     /// the lines of the layout without pins as the drawing finishes them (right-angled, ends on
     /// the shapes), by edge; with `port_stubs` off the ones a pin leaves alone are kept as these
     pub drawn: Option<Drawn>,
+    /// bend points the user gave lines (edge index, points); see `pinned::apply_vias`
+    pub vias: Vec<(usize, Vec<(f32, f32)>)>,
 }
 
 /// see [`Params::drawn`]
@@ -113,7 +115,7 @@ pub struct Drawn {
 
 impl Default for Params {
     fn default() -> Self {
-        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0, pins: Vec::new(), port_stubs: false, own_edges: Vec::new(), drawn: None }
+        Params { direction: Direction::TB, node_gap: 50.0, rank_gap: 50.0, edge_gap: 20.0, fan: 10.0, fast: false, sweeps: 0, threads: 0, pins: Vec::new(), port_stubs: false, own_edges: Vec::new(), drawn: None, vias: Vec::new() }
     }
 }
 
@@ -131,6 +133,8 @@ pub struct Layout {
     /// edges whose route a drag has re-routed end to end (ends on the sides facing the other
     /// box, right-angled in the drawings that are): drawn as they are. Empty without pins.
     pub fixed: Vec<bool>,
+    /// edges whose route runs through the bend points they were given (the others were reset)
+    pub via_used: Vec<bool>,
 }
 
 type Pt = (f32, f32);
@@ -198,6 +202,9 @@ pub fn layout(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params) 
     let mut lay = layout_auto(nodes, edges, clusters, p);
     if !p.pins.is_empty() {
         crate::pinned::apply(nodes, edges, clusters, p, &mut lay);
+    }
+    if !p.vias.is_empty() {
+        crate::pinned::apply_vias(nodes, edges, p, &mut lay);
     }
     lay
 }
@@ -533,6 +540,7 @@ fn layout_auto(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params)
         clusters: vec![(0.0, 0.0, 0.0, 0.0); nc],
         size: if swap { (ih, iw) } else { (iw, ih) },
         fixed: Vec::new(),
+        via_used: Vec::new(),
     };
     for k in 0..ncomp {
         let (ox, oy) = off[k];

@@ -114,7 +114,8 @@ fn draw(src: &str, theme: &str, want_scene: bool, layout: Option<&str>) -> Resul
                 _ => Default::default(),
             };
             let job = run::Job { theme: Some(theme.to_string()), source: Some(src.to_string()), ..Default::default() };
-            run::lay_er(&model, &job, &pinned, String::new(), |d| {
+            let vias = layout.map(crate::layout_io::vias_text).unwrap_or_default();
+            run::lay_er(&model, &job, &pinned, &vias, String::new(), |d| {
                 let json = want_scene.then(|| crate::excalidraw::write(&d.scene, d.metrics));
                 Ok((d.svg, json))
             })

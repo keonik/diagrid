@@ -12,7 +12,7 @@
     <h1>eel <span>playground</span></h1>
     <select id="sample" aria-label="Sample diagram"><option value="">Samples…</option></select>
     <select id="theme" aria-label="Theme"></select>
-    <button id="reset" type="button" title="Put every box back where eel lays it out" disabled>Reset layout</button>
+    <button id="reset" type="button" title="Put every box and line back where eel lays it out" disabled>Reset layout</button>
     <details id="export">
       <summary>Export</summary>
       <div class="menu">
@@ -34,6 +34,12 @@
     </section>
     <section id="stage" aria-label="Drawing">
       <div id="preview"></div>
+      <div id="linebar" hidden>
+        <strong id="linename"></strong>
+        <span id="linebody"></span>
+        <button id="linereset" type="button" title="Forget the bends of this line">Straighten</button>
+        <button id="lineclose" type="button" aria-label="Done with this line">Done</button>
+      </div>
       <p id="hint"></p>
     </section>
   </main>
