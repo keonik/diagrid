@@ -1754,7 +1754,11 @@ fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::
     }
     // a line to or from a composite state meets its border, which the drawing works out itself
     let own_edges: Vec<bool> = lay_of.iter().map(|&k| d.edges[k].from_cluster != NONE || d.edges[k].to_cluster != NONE).collect();
-    let mut params = layered::Params { direction: d.direction, fast, pins: pinned, own_edges, ..Default::default() };
+    // lines are named by the states at their ends; a start or end marker is `[*]`
+    let ends: Vec<(String, String)> = lay_of.iter().map(|&k| (ids[d.edges[k].from as usize].unwrap_or("[*]").to_string(), ids[d.edges[k].to as usize].unwrap_or("[*]").to_string())).collect();
+    let keys: Vec<Option<String>> = crate::pins::edge_keys(&ends).into_iter().enumerate().map(|(i, key)| (!d.edges[lay_of[i]].note).then_some(key)).collect();
+    let vias = pins.map_or(vec![], |p| crate::pins::resolve_vias(&p.vias, &keys).0);
+    let mut params = layered::Params { direction: d.direction, fast, pins: pinned, own_edges, vias, ..Default::default() };
     // the geometry of a layout as the drawing sees it
     let geo_of = |lay: layered::Layout| -> Geo {
         let mut cl_rect = vec![(0.0, 0.0, 0.0, 0.0); d.clusters.len()];
@@ -1776,18 +1780,22 @@ fn render_doc_with<T>(doc: &Document, palette: &Palette, fast: bool, t0: crate::
     };
     if !params.pins.is_empty() {
         // the lines that a pin leaves alone stay as they are drawn without it
-        let natural = geo_of(layered::layout(&nodes, &edges, &lay_clusters, &layered::Params { pins: vec![], ..params.clone() }));
+        let natural = geo_of(layered::layout(&nodes, &edges, &lay_clusters, &layered::Params { pins: vec![], vias: vec![], ..params.clone() }));
         let (finals, labels) = final_routes(&d, &natural, &me);
         params.drawn = Some(layered::Drawn { routes: lay_of.iter().map(|&k| finals[k].clone()).collect(), labels: lay_of.iter().map(|&k| labels[k]).collect() });
     }
     let lay = layered::layout(&nodes, &edges, &lay_clusters, &params);
-    let layout = pins.map(|_| {
-        let list: Vec<_> = ids.iter().enumerate().filter_map(|(i, id)| id.map(|id| (id.to_string(), lay.pos[i], (nodes[i].w, nodes[i].h)))).collect();
-        crate::pins::layout_json(&list)
-    });
+    let via_used = lay.via_used.clone();
     let t2 = t0.elapsed();
 
     let geo = geo_of(lay);
+    let layout = pins.map(|_| {
+        let list: Vec<_> = ids.iter().enumerate().filter_map(|(i, id)| id.map(|id| (id.to_string(), geo.pos[i], (nodes[i].w, nodes[i].h)))).collect();
+        let (finals, _) = final_routes(&d, &geo, &me);
+        let routes: Vec<Vec<(f32, f32)>> = lay_of.iter().map(|&k| finals[k].clone()).collect();
+        let lines: Vec<_> = crate::pins::edges_out(&ends, &routes, &via_used, pins.map(|p| &p.vias), true).into_iter().zip(&keys).filter_map(|(e, k)| k.as_ref().map(|_| e)).collect();
+        crate::pins::layout_json_with(&list, &lines)
+    });
     let svg = out(doc, &d, &geo, palette, &me);
     let t3 = t0.elapsed();
     let ms = |x: std::time::Duration| x.as_secs_f64() * 1000.0;

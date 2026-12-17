@@ -24,6 +24,10 @@ pub struct LayoutDoc {
     pub entities: Vec<EntityPos>,
     #[serde(default)]
     pub relations: Vec<RelationOut>,
+    /// each line by key (see `pins::edge_keys`) with its route and the bend points it was given;
+    /// the bend points are what reads back
+    #[serde(default)]
+    pub edges: Vec<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -77,6 +81,22 @@ fn r1(v: f32) -> f32 {
 }
 
 pub fn doc(s: &Scene) -> LayoutDoc {
+    doc_with(s, &[])
+}
+
+/// [`doc`] with the bend points of lines the user shaped (by relation, as `render::apply_vias` returns)
+pub fn doc_with(s: &Scene, used: &[Option<(String, Vec<(f32, f32)>)>]) -> LayoutDoc {
+    let ends: Vec<(String, String)> = s.model.rels.iter().map(|r| (s.model.entities[r.a].name.clone(), s.model.entities[r.b].name.clone())).collect();
+    let keys = crate::pins::edge_keys(&ends);
+    let pts = |v: &[(f32, f32)]| v.iter().map(|p| serde_json::json!([r1(p.0), r1(p.1)])).collect::<Vec<_>>();
+    let lines: Vec<serde_json::Value> = keys
+        .iter()
+        .enumerate()
+        .map(|(k, key)| {
+            let via = used.get(k).and_then(|u| u.as_ref()).map(|(_, v)| pts(v)).unwrap_or_default();
+            serde_json::json!({"id": key, "from": ends[k].0, "to": ends[k].1, "route": pts(&s.edges[k].pts), "via": via, "ortho": false})
+        })
+        .collect();
     let (x0, y0, x1, y1) = crate::render::bounds(s);
     LayoutDoc {
         format: "erd-layout".into(),
@@ -91,6 +111,7 @@ pub fn doc(s: &Scene) -> LayoutDoc {
             .enumerate()
             .map(|(i, e)| EntityPos { id: e.name.clone(), x: r1(s.pos[i].0), y: r1(s.pos[i].1), w: r1(s.boxes[i].size.w), h: r1(s.boxes[i].size.h), rows: e.attrs.len() })
             .collect(),
+        edges: lines,
         relations: s
             .model
             .rels
@@ -109,6 +130,30 @@ pub fn doc(s: &Scene) -> LayoutDoc {
             })
             .collect(),
     }
+}
+
+/// The bend points a layout gives lines (key -> points); anything unreadable gives none, as
+/// [`read_text`] has already said what is wrong with the layout.
+pub fn vias_text(text: &str) -> HashMap<String, Vec<(f32, f32)>> {
+    let t = text.trim_start();
+    let json = if t.starts_with('<') {
+        const OPEN: &str = "<metadata id=\"erd-layout\"><![CDATA[";
+        let Some(start) = t.find(OPEN).map(|s| s + OPEN.len()) else { return HashMap::new() };
+        let Some(end) = t[start..].find("]]>") else { return HashMap::new() };
+        &t[start..start + end]
+    } else {
+        t
+    };
+    let mut out = HashMap::new();
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return out };
+    for e in v.get("edges").and_then(|e| e.as_array()).into_iter().flatten() {
+        let Some(key) = e.get("id").and_then(|k| k.as_str()) else { continue };
+        let pts: Vec<(f32, f32)> = e.get("via").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|p| Some((p.get(0)?.as_f64()? as f32, p.get(1)?.as_f64()? as f32))).collect();
+        if !pts.is_empty() {
+            out.insert(key.to_string(), pts);
+        }
+    }
+    out
 }
 
 /// Reads a layout from a file: JSON, an `.svg` this tool wrote, or an `.excalidraw` (or

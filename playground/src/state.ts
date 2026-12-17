@@ -2,10 +2,13 @@
 // Nothing leaves the page; the link is the whole document.
 
 export type Pins = Record<string, [number, number]>;
+/** the bend points the owner gave a line, by line key (`A>B`, `A>B#1`), in order along the line */
+export type Vias = Record<string, [number, number][]>;
 export interface Doc {
   src: string;
   theme: string;
   pins: Pins;
+  vias: Vias;
 }
 
 const PREFIX = "#v1=";
@@ -29,7 +32,9 @@ function fromB64Url(t: string): Uint8Array {
 }
 
 export async function encode(doc: Doc): Promise<string> {
-  const json = JSON.stringify({ s: doc.src, t: doc.theme, p: doc.pins });
+  // `v` is left out when no line was shaped, so a link without lines is the one the page always wrote
+  const v = Object.keys(doc.vias).length ? { v: doc.vias } : {};
+  const json = JSON.stringify({ s: doc.src, t: doc.theme, p: doc.pins, ...v });
   return PREFIX + toB64Url(await pipe(new TextEncoder().encode(json), new CompressionStream("deflate-raw")));
 }
 
@@ -44,7 +49,13 @@ export async function decode(hash: string): Promise<Doc | null> {
     for (const [id, p] of Object.entries(v.p ?? {})) {
       if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) pins[id] = [p[0], p[1]];
     }
-    return { src: v.s, theme: typeof v.t === "string" ? v.t : "", pins };
+    const vias: Vias = {};
+    for (const [id, list] of Object.entries(v.v ?? {})) {
+      if (!Array.isArray(list)) continue;
+      const pts = list.filter((p): p is [number, number] => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p): [number, number] => [p[0], p[1]]);
+      if (pts.length) vias[id] = pts;
+    }
+    return { src: v.s, theme: typeof v.t === "string" ? v.t : "", pins, vias };
   } catch {
     return null;
   }

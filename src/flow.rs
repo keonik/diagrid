@@ -339,8 +339,15 @@ pub fn layout_pinned(built: &Built, m: &Metrics, fast: bool, pins: Option<&crate
     let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)), min_len: e.min_len }).collect();
     let ids: Vec<Option<&str>> = built.flow.nodes.iter().map(|n| Some(n.id.as_str())).collect();
     let (pinned, unknown) = pins.map_or((vec![], vec![]), |p| crate::pins::resolve(p, &ids));
-    let params = layered::Params { direction: built.direction, fast, pins: pinned, port_stubs: true, ..Default::default() };
+    let keys: Vec<Option<String>> = crate::pins::edge_keys(&flow_ends(built)).into_iter().map(Some).collect();
+    let vias = pins.map_or(vec![], |p| crate::pins::resolve_vias(&p.vias, &keys).0);
+    let params = layered::Params { direction: built.direction, fast, pins: pinned, port_stubs: true, vias, ..Default::default() };
     (sized, layered::layout(&nodes, &edges, &built.clusters, &params), unknown)
+}
+
+/// the node ids at the two ends of each line
+fn flow_ends(built: &Built) -> Vec<(String, String)> {
+    built.flow.edges.iter().map(|e| (built.flow.nodes[e.from].id.clone(), built.flow.nodes[e.to].id.clone())).collect()
 }
 
 pub fn render_pinned(built: &Built, palette: &Palette, fast: bool, m: &Metrics, format: Format, pins: Option<&crate::pins::Pins>) -> Result<Flowed, String> {
@@ -351,7 +358,8 @@ pub fn render_pinned(built: &Built, palette: &Palette, fast: bool, m: &Metrics, 
     let placed = flowdraw::Placed { pos: &lay.pos, routes: &lay.routes, labels: &lay.labels, clusters: &lay.clusters, size: lay.size };
     let layout = pins.map(|_| {
         let list: Vec<_> = built.flow.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), lay.pos[i], (sized[i].w, sized[i].h))).collect();
-        crate::pins::layout_json(&list)
+        let lines = crate::pins::edges_out(&flow_ends(built), &lay.routes, &lay.via_used, pins.map(|p| &p.vias), false);
+        crate::pins::layout_json_with(&list, &lines)
     });
     let mut out = match format {
         Format::Svg => flowdraw::draw(&built.flow, &sized, &placed, palette, m),

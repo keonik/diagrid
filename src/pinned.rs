@@ -425,6 +425,114 @@ fn fit_cluster(c: usize, cl: &[Cluster], boxes: &[Rect], moved: &[bool], state: 
     out[c]
 }
 
+/// Lines the user shaped: each edge in `p.vias` is drawn through its bend points, in place of the
+/// route it had. In the right-angled drawings (`port_stubs` off) the points are corners and the
+/// line leaves each box straight out of the side that faces its first (last) corner; elsewhere
+/// the line is the polyline through them, from border to border. A line that would run through
+/// another box, or that the points cannot make a clean route of, keeps its own route and is not
+/// marked in `via_used`, so the caller can tell the page to forget the points.
+pub fn apply_vias(nodes: &[Node], edges: &[Edge], p: &Params, lay: &mut Layout) {
+    let n_e = edges.len();
+    lay.via_used = vec![false; n_e];
+    lay.fixed.resize(n_e, false);
+    let boxes: Vec<Rect> = (0..lay.pos.len()).map(|i| Rect::of(lay.pos[i], &nodes[i])).collect();
+    let ortho = !p.port_stubs;
+    for (k, via) in &p.vias {
+        let k = *k;
+        if k >= n_e || edges[k].from == edges[k].to || edges[k].from >= boxes.len() || edges[k].to >= boxes.len() || lay.routes[k].len() < 2 {
+            continue;
+        }
+        let (a, b) = (edges[k].from, edges[k].to);
+        let Some(route) = via_route(boxes[a], boxes[b], via, ortho) else { continue };
+        if route.iter().any(|q| !q.0.is_finite() || !q.1.is_finite() || q.0 < 0.0 || q.1 < 0.0) {
+            continue;
+        }
+        if (0..boxes.len()).any(|v| route_hits(&route, boxes[v], 1.0)) {
+            continue;
+        }
+        lay.routes[k] = route;
+        lay.fixed[k] = true;
+        lay.via_used[k] = true;
+        if let (Some((w, h)), Some(l)) = (edges[k].label, lay.labels.get_mut(k)) {
+            let m = long_mid(&lay.routes[k]);
+            *l = Some((m.0 - w * 0.5, m.1 - h * 0.5));
+        }
+        for q in &lay.routes[k] {
+            lay.size.0 = lay.size.0.max(q.0);
+            lay.size.1 = lay.size.1.max(q.1);
+        }
+    }
+}
+
+/// the middle of the longest leg
+fn long_mid(route: &[Pt]) -> Pt {
+    let mut best = (route[0], route[0], -1.0f32);
+    for w in route.windows(2) {
+        let l = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+        if l > best.2 {
+            best = (w[0], w[1], l);
+        }
+    }
+    ((best.0 .0 + best.1 .0) * 0.5, (best.0 .1 + best.1 .1) * 0.5)
+}
+
+/// the end of a right-angled line on `r` that meets corner `c` straight on, if there is one
+fn ortho_port(r: Rect, c: Pt) -> Option<Pt> {
+    const INSET: f32 = 4.0;
+    if r.contains(c) {
+        return None;
+    }
+    if c.0 > r.x0 + INSET && c.0 < r.x1 - INSET {
+        return Some((c.0, if c.1 < r.y0 { r.y0 } else { r.y1 }));
+    }
+    if c.1 > r.y0 + INSET && c.1 < r.y1 - INSET {
+        return Some((if c.0 < r.x0 { r.x0 } else { r.x1 }, c.1));
+    }
+    None
+}
+
+fn via_route(a: Rect, b: Rect, via: &[Pt], ortho: bool) -> Option<Vec<Pt>> {
+    if via.is_empty() || via.iter().any(|q| !q.0.is_finite() || !q.1.is_finite() || a.contains(*q) || b.contains(*q)) {
+        return None;
+    }
+    let mut pts: Vec<Pt> = via.to_vec();
+    let (first, last) = if ortho {
+        // corners line up with their neighbours exactly, or the points are not a right-angled line
+        for i in 1..pts.len() {
+            let (dx, dy) = ((pts[i].0 - pts[i - 1].0).abs(), (pts[i].1 - pts[i - 1].1).abs());
+            if dx <= 0.6 {
+                pts[i].0 = pts[i - 1].0;
+            } else if dy <= 0.6 {
+                pts[i].1 = pts[i - 1].1;
+            } else {
+                return None;
+            }
+        }
+        (ortho_port(a, pts[0])?, ortho_port(b, pts[pts.len() - 1])?)
+    } else {
+        (border(a, pts[0]), border(b, pts[pts.len() - 1]))
+    };
+    let mut route = vec![first];
+    route.extend(pts);
+    route.push(last);
+    route.dedup_by(|q, p| (q.0 - p.0).abs() < 0.05 && (q.1 - p.1).abs() < 0.05);
+    // a corner in the middle of a straight run is no corner
+    let mut out: Vec<Pt> = vec![];
+    for q in route {
+        while out.len() >= 2 {
+            let (p0, p1) = (out[out.len() - 2], out[out.len() - 1]);
+            let cross = (p1.0 - p0.0) * (q.1 - p1.1) - (p1.1 - p0.1) * (q.0 - p1.0);
+            if cross.abs() < 0.01 && (p1.0 - p0.0) * (q.0 - p1.0) + (p1.1 - p0.1) * (q.1 - p1.1) > 0.0 {
+                out.pop();
+            } else {
+                break;
+            }
+        }
+        out.push(q);
+    }
+    (out.len() >= 2).then_some(out)
+}
+
 /// the point half way along the polyline
 pub fn midpoint(route: &[Pt]) -> Pt {
     let total: f32 = route.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();

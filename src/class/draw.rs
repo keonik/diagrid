@@ -444,10 +444,13 @@ fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: crate::clock::Instan
 
     let t1 = t0.elapsed();
     let (pinned, unknown) = pins.map_or((vec![], vec![]), |p| crate::pins::resolve(p, &views.iter().map(|v| Some(v.id.as_str())).collect::<Vec<_>>()));
-    let mut params = layered::Params { direction: direction(doc.direction), fast, pins: pinned, ..Default::default() };
+    let ends: Vec<(String, String)> = edges.iter().map(|e| (views[e.from].id.clone(), views[e.to].id.clone())).collect();
+    let keys: Vec<Option<String>> = crate::pins::edge_keys(&ends).into_iter().enumerate().map(|(k, key)| (k < doc.relations.len()).then_some(key)).collect();
+    let vias = pins.map_or(vec![], |p| crate::pins::resolve_vias(&p.vias, &keys).0);
+    let mut params = layered::Params { direction: direction(doc.direction), fast, pins: pinned, vias, ..Default::default() };
     if !params.pins.is_empty() {
         // the lines that a pin leaves alone stay as they are drawn without it
-        let natural = layered::layout(&nodes, &edges, &clusters, &layered::Params { pins: vec![], ..params.clone() });
+        let natural = layered::layout(&nodes, &edges, &clusters, &layered::Params { pins: vec![], vias: vec![], ..params.clone() });
         let vertical = matches!(doc.direction, "TB" | "BT");
         params.drawn = Some(layered::Drawn { routes: (0..edges.len()).map(|k| final_route(&natural, &nodes, &edges, k, vertical).unwrap_or_default()).collect(), labels: natural.labels.clone() });
     }
@@ -456,9 +459,14 @@ fn lay_out(src: &str, theme: &str, fast: bool, tm: &Tm, t0: crate::clock::Instan
     Ok(Laid { doc, palette, views, nodes, edges, rel_labels, note_edges, cluster_titles, lay, skipped, unknown, t1, t2 })
 }
 
-fn layout_json(l: &Laid) -> String {
+fn layout_json(l: &Laid, pins: Option<&crate::pins::Pins>) -> String {
     let nodes: Vec<_> = l.views.iter().enumerate().map(|(i, v)| (v.id.clone(), l.lay.pos[i], (l.nodes[i].w, l.nodes[i].h))).collect();
-    crate::pins::layout_json(&nodes)
+    let n = l.doc.relations.len();
+    let ends: Vec<(String, String)> = l.edges.iter().take(n).map(|e| (l.views[e.from].id.clone(), l.views[e.to].id.clone())).collect();
+    let vertical = matches!(l.doc.direction, "TB" | "BT");
+    let routes: Vec<Vec<(f32, f32)>> = (0..n).map(|k| final_route(&l.lay, &l.nodes, &l.edges, k, vertical).unwrap_or_default()).collect();
+    let lines = crate::pins::edges_out(&ends, &routes, &l.lay.via_used, pins.map(|p| &p.vias), true);
+    crate::pins::layout_json_with(&nodes, &lines)
 }
 
 /// what the drawing leaves out
@@ -498,7 +506,7 @@ pub fn render_with(src: &str, theme: &str, fast: bool, pins: Option<&crate::pins
     let tm = Tm::new(&metrics);
     let l = lay_out(src, theme, fast, &tm, t0, pins)?;
     let mut svg = write_svg(&l.doc, &l.views, &l.nodes, &l.edges, &l.rel_labels, &l.note_edges, &l.lay, &l.cluster_titles, &l.palette, &tm);
-    let layout = pins.map(|_| layout_json(&l));
+    let layout = pins.map(|_| layout_json(&l, pins));
     if let Some(j) = &layout {
         svg = crate::pins::embed(&svg, j);
     }
