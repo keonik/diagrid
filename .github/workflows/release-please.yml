@@ -113,14 +113,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ env.TAG }}" }
+      # No registry-url: it makes setup-node write an .npmrc that sets a placeholder NODE_AUTH_TOKEN, which npm
+      # can send as the credential instead of the OIDC token. The default registry is already registry.npmjs.org.
       - uses: actions/setup-node@v4
-        with: { node-version: 24, registry-url: "https://registry.npmjs.org" }
+        with: { node-version: 24 }
+      - name: Use an npm that supports trusted publishing (11.5.1 or later)
+        run: npm install -g npm@latest && npm --version
       - name: Publish unless this version is already on npm
         working-directory: npm
+        env:
+          NODE_AUTH_TOKEN: ""
         run: |
+          # npm checks repository.url against the GitHub repo. Older tags (v0.4.0) have it as a string, so set the
+          # object form in the checkout before packing; this is a no-op once package.json already has it.
+          npm pkg set repository.type=git repository.url=git+https://github.com/keonik/eel.git repository.directory=npm
           v=$(node -p 'require("./package.json").version')
           if [ -n "$(npm view "@keonik/eel@$v" version 2>/dev/null)" ]; then
             echo "@keonik/eel@$v is already on npm; skipping"
           else
-            npm publish --provenance --access public
+            npm publish --access public --loglevel verbose
           fi
