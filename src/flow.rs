@@ -339,7 +339,7 @@ pub fn layout_pinned(built: &Built, m: &Metrics, fast: bool, pins: Option<&crate
     let edges: Vec<layered::Edge> = built.flow.edges.iter().map(|e| layered::Edge { from: e.from, to: e.to, label: (!e.label.is_empty()).then(|| flowdraw::label_size(m, &e.label)), min_len: e.min_len }).collect();
     let ids: Vec<Option<&str>> = built.flow.nodes.iter().map(|n| Some(n.id.as_str())).collect();
     let (pinned, unknown) = pins.map_or((vec![], vec![]), |p| crate::pins::resolve(p, &ids));
-    let params = layered::Params { direction: built.direction, fast, pins: pinned, ..Default::default() };
+    let params = layered::Params { direction: built.direction, fast, pins: pinned, port_stubs: true, ..Default::default() };
     (sized, layered::layout(&nodes, &edges, &built.clusters, &params), unknown)
 }
 
@@ -377,6 +377,19 @@ pub struct Check {
     pub overlaps: Vec<(String, String)>,
     /// edges (`from->to`) drawn through the box of another node
     pub through_boxes: Vec<ThroughBox>,
+    /// pairs of edge ends that meet one box closer than `SHARED_PORT` (10 px) apart
+    pub shared_ports: usize,
+    /// pairs of edges with a stretch of at least 10 px that runs alongside the other's (within
+    /// `PARALLEL` px, nearly parallel)
+    pub parallel_overlaps: usize,
+    /// pairs of edges that cross
+    pub crossings: usize,
+    /// corners over all edges
+    pub bends: usize,
+    /// how much longer the edges are than the straight line between their ends, over all edges
+    pub excess_length_pct: f32,
+    /// the same for the worst edge
+    pub worst_excess_pct: f32,
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -407,6 +420,51 @@ pub fn check(built: &Built, m: &Metrics, fast: bool, pins: Option<&crate::pins::
             }
         }
     }
+    let ends = |k: usize| (built.flow.edges[k].from, built.flow.edges[k].to);
+    // ends meeting one box
+    let mut at: Vec<Vec<(usize, (f32, f32))>> = vec![vec![]; n];
+    for (k, r) in lay.routes.iter().enumerate() {
+        if r.len() >= 2 && ends(k).0 != ends(k).1 {
+            at[ends(k).0].push((k, r[0]));
+            at[ends(k).1].push((k, r[r.len() - 1]));
+        }
+    }
+    for list in &at {
+        for i in 0..list.len() {
+            for j in (i + 1)..list.len() {
+                if (list[i].1 .0 - list[j].1 .0).hypot(list[i].1 .1 - list[j].1 .1) < crate::pinned::SHARED_PORT {
+                    c.shared_ports += 1;
+                }
+            }
+        }
+    }
+    let segs: Vec<Vec<((f32, f32), (f32, f32))>> = lay.routes.iter().map(|r| r.windows(2).map(|w| (w[0], w[1])).collect()).collect();
+    for i in 0..segs.len() {
+        for j in (i + 1)..segs.len() {
+            let (mut along, mut cross) = (false, false);
+            for &(p, q) in &segs[i] {
+                for &(s, t) in &segs[j] {
+                    along |= crate::pinned::alongside(p, q, s, t) >= 10.0;
+                    cross |= crate::pinned::crossing(p, q, s, t);
+                }
+            }
+            c.parallel_overlaps += along as usize;
+            c.crossings += cross as usize;
+        }
+    }
+    let (mut len, mut straight) = (0.0f32, 0.0f32);
+    for (k, r) in lay.routes.iter().enumerate() {
+        if r.len() < 2 || ends(k).0 == ends(k).1 {
+            continue;
+        }
+        let l: f32 = r.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
+        let d = (r[r.len() - 1].0 - r[0].0).hypot(r[r.len() - 1].1 - r[0].1).max(1.0);
+        len += l;
+        straight += d;
+        c.worst_excess_pct = c.worst_excess_pct.max((l / d - 1.0) * 100.0);
+        c.bends += r.len() - 2;
+    }
+    c.excess_length_pct = if straight > 0.0 { (len / straight - 1.0) * 100.0 } else { 0.0 };
     c
 }
 
