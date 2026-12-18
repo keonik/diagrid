@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.0](https://github.com/keonik/eel/compare/v0.5.0...v0.6.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* remove the Prisma generator mode, eel is a diagram engine ([#18](https://github.com/keonik/eel/issues/18))
+
+### Features
+
+* free static playground with drag-to-move, shareable links and exports ([#16](https://github.com/keonik/eel/issues/16)) ([89bdabc](https://github.com/keonik/eel/commit/89bdabcb74604542bcc04b41990fa17a64ec678f))
+* re-route flowchart, class and state edges from moved node positions ([#12](https://github.com/keonik/eel/issues/12)) ([2820060](https://github.com/keonik/eel/commit/2820060c10f0d08370a93f8eb73be0f90a4286b9))
+* remove the Prisma generator mode, eel is a diagram engine ([#18](https://github.com/keonik/eel/issues/18)) ([2f11a67](https://github.com/keonik/eel/commit/2f11a67b2a5dd2fb6d9a6b045fd766da8e51ca0a))
+* reshape and retype connection lines in the playground ([#17](https://github.com/keonik/eel/issues/17)) ([102ee48](https://github.com/keonik/eel/commit/102ee48a4e39131497c2626e90f75f93157c82b4))
+
+
+### Bug Fixes
+
+* route class and state edges like flowcharts after a drag, and check them ([#15](https://github.com/keonik/eel/issues/15)) ([f59c06c](https://github.com/keonik/eel/commit/f59c06ce044eb9aa078f0cfcb202271475217861))
+* route pinned edges in the layout's own style, with spread ports and routing metrics ([#14](https://github.com/keonik/eel/issues/14)) ([c655884](https://github.com/keonik/eel/commit/c655884b4a423a16db6122a6723b3a787b2e35bc))
+
 ## [0.5.0](https://github.com/keonik/eel/compare/v0.4.0...v0.5.0) (2026-12-17)
 
 
