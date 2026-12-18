@@ -5,6 +5,7 @@
   "pull-request-title-pattern": "chore: release ${version}",
   "packages": {
     ".": {
+      "bump-minor-pre-major": true,
       "extra-files": [
         { "type": "json", "path": "npm/package.json", "jsonpath": "$.version" }
       ]
