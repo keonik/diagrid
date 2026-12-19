@@ -2,8 +2,6 @@
 
 use eel::layered::{layout, Cluster, Direction, Edge, Layout, Node, Params};
 
-// ---------------------------------------------------------------- generators
-
 struct Rng(u64);
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -159,8 +157,6 @@ fn nested_system(n: usize, r: &mut Rng) -> Graph {
     cl.push(Cluster { nodes: vec![], children: ch, pad: 12.0, title: (90.0, 18.0) });
     Graph { nodes: sizes(n, r), edges, clusters: cl, dag: false }
 }
-
-// ---------------------------------------------------------------- checks
 
 type Box4 = (f32, f32, f32, f32);
 

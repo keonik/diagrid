@@ -323,7 +323,6 @@ fn layout_auto(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params)
         })
         .collect();
 
-    // ---- components: edges and cluster membership connect
     let mut dsu = Dsu::new(n_total + nc);
     let mut e_ok = vec![false; edges.len()];
     for (e, ed) in edges.iter().enumerate() {
@@ -514,7 +513,6 @@ fn layout_auto(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params)
     }
     let (iw, ih) = (tot_w.max(0.0), if ncomp == 0 { 0.0 } else { cy + row_h });
 
-    // ---- assemble in final orientation
     let dir = p.direction;
     let tp = |x: f32, y: f32| -> Pt {
         match dir {
@@ -567,10 +565,6 @@ fn layout_auto(nodes: &[Node], edges: &[Edge], clusters: &[Cluster], p: &Params)
     }
     out
 }
-
-// ======================================================================================
-// per-component layered layout
-// ======================================================================================
 
 /// The layered graph: real nodes, dummies (long-edge tracks, labels) and cluster placeholders as
 /// "items", ranked, with segments only between consecutive ranks, in CSR form both ways.
@@ -680,7 +674,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let ncl = inp.cl.len();
     let cl = &inp.cl;
 
-    // ---------------------------------------------------------------- self loops
     let mut is_loop = vec![false; m];
     let mut loop_cnt = vec![0u32; n];
     let mut loop_idx = vec![0u32; m];
@@ -712,7 +705,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
         })
         .collect();
 
-    // ---------------------------------------------------------------- ranking (cycles broken per level)
     let mut cdepth = vec![0u32; ncl];
     for c in 0..ncl {
         if cl[c].parent != NONE {
@@ -722,7 +714,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let (rev, nrank) = rank_levels(inp, &is_loop, &cdepth, p);
 
     prof.mark("rank");
-    // ---------------------------------------------------------------- layout edges (merge unlabelled parallels)
     let oriented = |e: usize| -> (u32, u32) {
         let (a, b) = inp.edges[e];
         if rev[e] { (b, a) } else { (a, b) }
@@ -784,7 +775,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let nr = nrank.iter().copied().max().unwrap_or(0) as usize + 1;
 
     prof.mark("layout edges");
-    // ---------------------------------------------------------------- items: nodes, dummies, placeholders
     let extra: usize = (0..nl).map(|le| (nrank[le_b[le] as usize] - nrank[le_a[le] as usize]) as usize - 1).sum();
     // clusters laid out level by level (edges through cluster ports, per-cluster x refinement) up
     // to this many items; past it the refinement would cost several times the rest of the layout,
@@ -988,7 +978,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     g.n = ni;
 
     prof.mark("items");
-    // ---------------------------------------------------------------- segments, CSR both ways
     // counts first (a chain dummy has exactly one segment each way), then one fill pass
     let seg_weight = |g: &G, u: u32, d: u32, gs: u32| -> u32 {
         let (ku, kd) = (g.kind[u as usize] != 0, g.kind[d as usize] != 0);
@@ -1044,7 +1033,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
 
     prof.mark("segments+csr");
-    // ---------------------------------------------------------------- initial order (DFS pre-order)
     g.rs = vec![0u32; nr + 1];
     for i in 0..ni {
         g.rs[g.rank[i] as usize + 1] += 1;
@@ -1100,7 +1088,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     g.set_pos();
 
     prof.mark("initial order");
-    // ---------------------------------------------------------------- crossing minimisation
     // big graphs: renumber the items in rank-major order so that sweeps, crossing counts and
     // alignments walk memory sequentially (the dummies are ~99% of the items on long-edge DAGs)
     let mut relabeled: Option<(G, Vec<u32>, Vec<u32>)> = if ni > 30_000 { Some(relabel(&g, p.threads)) } else { None };
@@ -1115,7 +1102,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
 
     prof.mark("ordering");
-    // ---------------------------------------------------------------- x coordinates
     let mut sep_after = vec![0f32; ni];
     for r in 0..nr {
         let rg = gm.rank_range(r);
@@ -1156,7 +1142,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
 
 
     prof.mark("sep+bk");
-    // ---------------------------------------------------------------- y coordinates (+ cluster rects)
     let mut hmax = vec![0f32; nr];
     let mut has_real = vec![false; nr];
     for i in 0..ni {
@@ -1244,13 +1229,11 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     }
 
     prof.mark("y");
-    // ---------------------------------------------------------------- cluster x extents
     let mut cl_lr: Vec<(f32, f32)> = vec![(0.0, 0.0); ncl];
     if ncl > 0 {
         cluster_fix(&g, cl, &cdepth, p, hier, &mut xc, &mut cl_lr);
     }
 
-    // ---------------------------------------------------------------- bounds and shift
     let (mut minx, mut maxx) = (f32::INFINITY, f32::NEG_INFINITY);
     for i in 0..ni {
         minx = minx.min(xc[i] - g.w[i] * 0.5);
@@ -1268,7 +1251,6 @@ fn layout_comp(inp: &CompIn) -> CompOut {
     let (sx, sy) = (-minx, -miny);
 
     prof.mark("bounds");
-    // ---------------------------------------------------------------- output
     let mut out = CompOut { w: maxx - minx, h: maxy - miny, ..Default::default() };
     out.pos = (0..n).map(|v| (xc[v] - g.w[v] * 0.5 + sx, yc[v] - g.h[v] * 0.5 + sy)).collect();
     out.clusters = (0..ncl).map(|c| (cl_lr[c].0 + sx, ctop[c] + sy, cl_lr[c].1 - cl_lr[c].0, cbot[c] - ctop[c])).collect();
@@ -1390,10 +1372,6 @@ fn clip(c: Pt, sz: Pt, toward: Pt) -> Pt {
     let t = tx.min(ty);
     (c.0 + dx * t, c.1 + dy * t)
 }
-
-// ======================================================================================
-// crossing minimisation
-// ======================================================================================
 
 /// Weighted number of crossings between consecutive ranks (accumulator via Fenwick tree).
 fn count_crossings(g: &G, fen: &mut Vec<u64>) -> u64 {
@@ -1600,8 +1578,6 @@ fn order_plain_lim(g: &mut G, p: &Params, stall_lim: Option<usize>) {
     g.ord.copy_from_slice(&best_ord);
     g.set_pos();
 }
-
-// ---- hierarchical (cluster-aware) ordering
 
 const CL_FLAG: u32 = 1 << 31;
 
@@ -1986,10 +1962,6 @@ fn order_hier(g: &mut G, p: &Params, cl: &[CInfo], cdepth: &[u32]) {
     g.set_pos();
 }
 
-// ======================================================================================
-// x coordinates: Brandes-Koepf
-// ======================================================================================
-
 /// One of the four BK alignments (`down`: align to the rank above; `mirror`: scan right to left).
 /// Returns centre x of every item in real (un-mirrored) coordinates.
 fn bk_variant(g: &G, sep_after: &[f32], marked: &[bool], down: bool, mirror: bool) -> Vec<f32> {
@@ -2207,9 +2179,7 @@ fn brandes_koepf(g: &G, sep_after: &[f32], p: &Params) -> Vec<f32> {
         .collect()
 }
 
-// ======================================================================================
 // clusters: enforce rectangles that contain their members and exclude everything else
-// ======================================================================================
 
 /// `x` are item centres from BK. Builds the difference-constraint DAG over items and cluster
 /// borders (rank neighbours at the same nesting level, membership with padding, minimum width),
@@ -2914,10 +2884,6 @@ fn refine_hier(g: &G, cl: &[CInfo], cdepth: &[u32], c: &Cons, fast: bool, x: &mu
     }
 }
 
-// ======================================================================================
-// routing helpers
-// ======================================================================================
-
 struct Routing<'a> {
     g: &'a G,
     xc: &'a [f32],
@@ -3002,9 +2968,7 @@ fn push_seg(pts: &mut Vec<Pt>, rt: &Routing, p: Pt, q: Pt, s: Option<usize>, t: 
     pts.push(q);
 }
 
-// ======================================================================================
 // ranking: one level per cluster, clusters are rigid bodies of their parent's level
-// ======================================================================================
 
 /// Ranks the entities (nodes and child clusters) of every cluster, innermost first, then the top
 /// level. An edge belongs to the level of the lowest cluster holding both ends and constrains the
